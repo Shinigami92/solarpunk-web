@@ -26,7 +26,9 @@ export function naturalHeight(x: number, z: number): number {
   const outside = Math.max(Math.abs(x), -z) - (HALF - 60);
   if (outside > 0) {
     const ridge = 46 + 60 * (0.5 + fbm2(x / 210, z / 210, SEED + 31, 4));
-    h += smoothstep(0, 280, outside) * ridge * (1 - smoothstep(700, 1100, z) * 0.8);
+    // The river comes through a wide valley in the west, otherwise it would cut a gorge.
+    const valley = x < 0 ? smoothstep(20, 90, outside) * Math.exp(-(((z + 285) / 190) ** 2)) : 0;
+    h += smoothstep(0, 280, outside) * ridge * (1 - smoothstep(700, 1100, z) * 0.8) * (1 - valley);
   }
   h = Math.max(h, 1.1);
   return lerp(h, -5, smoothstep(HALF - 40, HALF + 60, z + fbm2(x / 120, 3, SEED + 47, 2) * 60));
