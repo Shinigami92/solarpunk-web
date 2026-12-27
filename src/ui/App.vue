@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { storeToRefs } from 'pinia';
-import { onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import type { Destination, FrameStats, GameHandle, HudState } from '../core/bridge.ts';
 import { probeGpu, type GpuSupport } from '../core/gpu.ts';
 import DebugOverlay from './DebugOverlay.vue';
+import { useGamepadMenu } from './gamepad-menu.ts';
 import Hud from './Hud.vue';
 import LoadingScreen from './LoadingScreen.vue';
 import MapScreen from './MapScreen.vue';
@@ -79,6 +80,13 @@ function travel(id: string): void {
   game.value?.travelTo(id);
   play();
 }
+
+useGamepadMenu(
+  computed(() => ['start', 'paused', 'map', 'failed'].includes(phase.value)),
+  () => {
+    if (phase.value === 'paused' || phase.value === 'map') play();
+  },
+);
 
 function startOver(): void {
   game.value?.resetSave();
