@@ -1,0 +1,12 @@
+import vue from '@vitejs/plugin-vue';
+import { defineConfig } from 'vitest/config';
+
+export default defineConfig({
+  base: '/solarpunk-web/',
+  plugins: [vue()],
+  server: { port: 47920, strictPort: true, host: '127.0.0.1' },
+  preview: { port: 47921, strictPort: true, host: '127.0.0.1' },
+  build: { target: 'esnext', chunkSizeWarningLimit: 4000 },
+  worker: { format: 'es' },
+  test: { include: ['tests/**/*.test.ts'], environment: 'node' },
+});
