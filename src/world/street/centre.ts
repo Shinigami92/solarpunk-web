@@ -99,8 +99,8 @@ const WEAVES: readonly Weave[] = [
     swirl: 0.55,
     base: ['paving', [0.92, 0.94, 0.95]],
     petal: ['mosaic', [0.9, 1, 1]],
-    heart: ['ceramic', [0.84, 0.86, 0.85]],
-    edge: ['ceramic', [1, 1, 0.98]],
+    heart: ['mosaic', [1.08, 0.94, 0.7]],
+    edge: PALE,
     cool: false,
   },
   {
@@ -136,7 +136,7 @@ const WEAVES: readonly Weave[] = [
     base: ['paving', [0.94, 0.97, 0.98]],
     petal: ['solar', [1, 1.05, 1.1]],
     heart: ['mosaic', [0.66, 0.92, 1]],
-    edge: ['ceramic', [1, 1, 0.98]],
+    edge: PALE,
     cool: true,
   },
   {
@@ -277,8 +277,14 @@ export function floor(
   };
   const around = d.by(arms * 6, arms * 2, 1, 1);
   lay(edge, 5);
-  ring(outer - rim + (d.lod ? 0 : 0.05), outer, around);
-  if (d.lod > 0) return;
+  if (d.lod > 0) {
+    ring(outer - rim, outer, around);
+    return;
+  }
+  ring(outer - rim + 0.05, outer - 0.42, around);
+  ring(outer - 0.18, outer, around);
+  lay(heart, 6);
+  ring(outer - 0.42, outer - 0.18, around);
   light();
   ring(outer - rim, outer - rim + 0.05, around);
 }
