@@ -163,6 +163,7 @@ export class City {
     geometry.computeBoundingSphere();
     geometry.boundingSphere ??= new Sphere(new Vector3(), Infinity);
     const mesh = new Mesh(geometry, material);
+    mesh.static = true;
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     mesh.matrixAutoUpdate = false;

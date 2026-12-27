@@ -14,6 +14,7 @@ import { Gear } from '../rendering/gear.ts';
 import { GoalView } from '../rendering/goal-view.ts';
 import { QUALITY, ResolutionGuard } from '../rendering/quality.ts';
 import { Motion } from '../rendering/motion.ts';
+import { useStillObjects } from '../rendering/still.ts';
 import { createPrepass, Pipeline } from '../rendering/pipeline.ts';
 import { Effects } from '../rendering/effects.ts';
 import { SkyLife } from '../rendering/sky-life.ts';
@@ -80,6 +81,7 @@ export async function createGame(
     throw new Error('The renderer did not start with WebGPU.');
   }
   renderer.shadowMap.enabled = true;
+  useStillObjects();
 
   onProgress({ value: 0.15, label: 'Laying out streets and canals' });
   const city = await City.create();

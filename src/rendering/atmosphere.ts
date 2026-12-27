@@ -44,6 +44,7 @@ import {
   type Node,
   type WebGPURenderer,
 } from 'three/webgpu';
+import { refreshStill } from './still.ts';
 import { SunLight } from 'three/addons/lights/SunLight.js';
 import { SunLightNode } from 'three/addons/lights/SunLightNode.js';
 import { SkyMesh, SkyNode } from 'three/addons/objects/SkyMesh.js';
@@ -58,6 +59,7 @@ const TAU = Math.PI * 2;
 const SUN_AZIMUTH = 3.45;
 const DAY_ELEVATION = 0.34;
 const DUSK_ELEVATION = 0.045;
+const DUSK_STEPS = 500;
 
 type SkySettings = Pick<
   SkyNode,
@@ -210,9 +212,11 @@ export class Atmosphere {
   }
 
   setDusk(value: number): void {
-    const dusk = clampNumber(value, 0, 1);
+    // Steps too small to see, because every change refreshes all the chunks.
+    const dusk = Math.round(clampNumber(value, 0, 1) * DUSK_STEPS) / DUSK_STEPS;
     if (dusk === this.shown) return;
     this.shown = dusk;
+    refreshStill();
     this.dusk.value = dusk;
     const elevation = lerp(DAY_ELEVATION, DUSK_ELEVATION, dusk ** 0.8);
     const direction = this.sunDirection.value.set(
@@ -271,6 +275,7 @@ export class Atmosphere {
     if (!force && this.shadowDirection.angleTo(this.sunDirection.value) < 0.008) return;
     this.shadowDirection.copy(this.sunDirection.value);
     this.farShadow.render(this.shadowDirection);
+    refreshStill();
   }
 
   update(camera: Camera): void {
