@@ -21,15 +21,21 @@ import {
   TorusGeometry,
   Vector3,
   type Material,
+  type Node,
 } from 'three/webgpu';
 import {
   attribute,
+  cameraViewMatrix,
   color as tone,
+  fract,
   instanceIndex,
   mix,
+  normalView,
+  normalize,
   positionGeometry,
   positionLocal,
   sin,
+  smoothstep,
   vec2,
   vec3,
 } from 'three/tsl';
@@ -57,6 +63,7 @@ import type { Furniture } from '../world/street/furniture.ts';
 import type { Vec3 } from '../world/surface.ts';
 import { Currents, LOOK } from './currents.ts';
 import { ceramic, glowing, merged, metal, PALETTE, turned, wing } from './kit.ts';
+import { hexagons } from './paving.ts';
 import { gust, windTime } from './wind.ts';
 
 const UP = new Vector3(0, 1, 0);
@@ -82,6 +89,29 @@ const RILLS = [
 ] as const;
 
 type Turner = { x: number; y: number; z: number; angle: number; goal: number };
+
+/**
+ * Mirror of many small hexagons in golden joints, like those of a solar tower. Each is tilted a
+ * little and rather upwards, so that they show different parts of the sky and hardly any ground.
+ */
+function mirrorMaterial(): MeshStandardNodeMaterial {
+  const material = new MeshStandardNodeMaterial({ metalness: 1 });
+  const facet = hexagons(positionGeometry.zy.sub(vec2(0, BEAM)), 0.17);
+  const chance = (salt: number): Node<'float'> =>
+    fract(facet.random.mul(salt)) as unknown as Node<'float'>;
+  const joint = smoothstep(0.011, 0.007, facet.joint);
+  const tilt = vec3(
+    chance(7.3).sub(0.5).mul(0.16),
+    chance(3.1).mul(0.14).add(0.3),
+    chance(11.7).sub(0.5).mul(0.16),
+  );
+  const facing = cameraViewMatrix.transformDirection(tilt) as unknown as Node<'vec3'>;
+  material.normalNode = normalize(normalView.add(facing.mul(tilt.length()))) as Node<'vec3'>;
+  const glass = mix(vec3(0.74, 0.86, 0.94), vec3(0.93, 0.96, 0.98), chance(5.9));
+  material.colorNode = mix(glass, vec3(0.95, 0.68, 0.32), joint);
+  material.roughnessNode = mix(chance(2.3).mul(0.05).add(0.04), 0.34, joint);
+  return material;
+}
 
 /** The machines of the five puzzles: everything there that moves, turns or lights up. */
 export class SiteView {
@@ -481,17 +511,12 @@ export class SiteView {
         .rotateY(Math.PI / 2)
         .translate(0, BEAM, 0);
     });
-    const polished = new MeshStandardNodeMaterial({
-      color: 0xf4f8ff,
-      roughness: 0.03,
-      metalness: 1,
-    });
     const glass = this.many(
       merged(
         new CylinderGeometry(0.8, 0.8, 0.035, 36).rotateZ(Math.PI / 2).translate(0, BEAM, 0),
         ...petals,
       ),
-      polished,
+      mirrorMaterial(),
       list.length,
     );
     const frame = this.many(
