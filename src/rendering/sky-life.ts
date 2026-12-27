@@ -148,7 +148,7 @@ export class SkyLife {
     const turn = windTime.mul(0.22).add(column(3).x);
     const away = cameraPosition.sub(column(3).xyz).length();
     // Thin lines flicker far away, so distant rings get thicker and then vanish.
-    const thick = normalGeometry.mul(clamp(away.sub(60).mul(0.0009), 0, 0.12));
+    const thick = normalGeometry.mul(clamp(away.sub(25).mul(0.0014), 0, 0.24));
     const p = positionGeometry.add(thick);
     const spun = vec3(
       p.x.mul(cos(turn)).sub(p.y.mul(sin(turn))),

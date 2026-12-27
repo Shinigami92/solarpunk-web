@@ -620,10 +620,10 @@ const ISLES: readonly Scene[] = [
 ];
 
 const CHANCE: Record<PlannedStreet['kind'], number> = {
-  avenue: 0.75,
-  promenade: 0.62,
-  street: 0.52,
-  lane: 0.2,
+  avenue: 0.92,
+  promenade: 0.76,
+  street: 0.7,
+  lane: 0.36,
 };
 
 function furnishStreets(free: FreeGround): void {

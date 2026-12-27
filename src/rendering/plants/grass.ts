@@ -523,7 +523,7 @@ export class GrassField {
         2 * CELL,
       );
       const steep = length(slope);
-      If(steep.greaterThan(0.95), () => {
+      If(steep.greaterThan(1.2), () => {
         Return();
       });
       const position = vec3(place.x, here.x, place.y).toVar();

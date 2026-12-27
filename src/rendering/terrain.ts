@@ -111,7 +111,7 @@ export function createTerrainMaterial(options: TerrainOptions): MeshStandardNode
   // Open ground: lawn, soil near water, rock on steep slopes.
   const patches = noise4(place.mul(0.045)).x.mul(0.6).add(medium.x.mul(0.4));
   const lawn = surfaces.sample(float(surfaceId('grass')), place);
-  const rough = smoothstep(0.17, 0.31, steep.add(wobble.mul(0.06)));
+  const rough = smoothstep(0.27, 0.4, steep.add(wobble.mul(0.07)));
   const bank = smoothstep(1.6, -0.6, shore.add(wobble));
   // Seen from above, rock on a slope would be stretched, so it gets its texture from the side.
   const across = normalWorldGeometry.x.abs().greaterThan(normalWorldGeometry.z.abs());
@@ -168,6 +168,7 @@ export function createTerrainMaterial(options: TerrainOptions): MeshStandardNode
     isGravel.max(isHex).oneMinus(),
     steep,
     slope,
+    shore,
     wide,
   );
   const setts = step(0.5, inlay.setts).toVar();

@@ -63,6 +63,7 @@ export function streetInlay(
   slabs: Node<'float'>,
   steep: Node<'float'>,
   slope: Node<'float'>,
+  shore: Node<'float'>,
   wide: Node<'vec4'>,
 ): { color: Node<'vec3'>; gold: Node<'float'>; setts: Node<'float'> } {
   const middle = smoothstep(-1.03, -1.06, street);
@@ -120,7 +121,9 @@ export function streetInlay(
   const ribbon = smoothstep(0.14, 0.13, abs(off))
     .mul(smoothstep(0.55, 0.8, slope))
     // On slopes the lines of equal distance bend, so the ribbon ends before them.
-    .mul(smoothstep(0.075, 0.045, steep));
+    .mul(smoothstep(0.075, 0.045, steep))
+    // Along the canals slabs lie on the edge of the street and would cut it into pieces.
+    .mul(smoothstep(4.5, 5.5, shore));
   const golden = smoothstep(0.024, 0.017, abs(off.add(curl)));
   const glass = mix(vec3(0.3, 0.62, 0.62), vec3(0.42, 0.56, 0.72), step(0.6, grain));
   const mosaic = mix(glass, vec3(1.25, 0.98, 0.52), golden)
