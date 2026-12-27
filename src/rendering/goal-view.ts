@@ -9,25 +9,21 @@ import {
   Matrix4,
   Mesh,
   MeshStandardNodeMaterial,
-  Object3D,
   Quaternion,
-  SphereGeometry,
   TorusGeometry,
   Vector3,
   type BufferGeometry,
   type Material,
 } from 'three/webgpu';
 import { attribute } from 'three/tsl';
-import type { Control, Director } from '../gameplay/director.ts';
-import { SITES } from '../world/plan/layout.ts';
+import type { Director } from '../gameplay/director.ts';
 import { Blossoms } from './blossoms.ts';
-import { ceramic, glowing, merged, metal, PALETTE, turned, wing } from './kit.ts';
+import { ceramic, glowing, merged, PALETTE, turned } from './kit.ts';
+import { SiteView } from './site-view.ts';
 
 const UP = new Vector3(0, 1, 0);
 const HIDDEN = new Matrix4().makeScale(0, 0, 0);
 const GOLDEN = 0.618034;
-
-type Glow = Mesh<BufferGeometry, MeshStandardNodeMaterial>;
 
 /** Everything the player can collect, plant or use. */
 export class GoalView {
@@ -39,13 +35,7 @@ export class GoalView {
   private readonly rims: InstancedMesh;
   private readonly flowers: Blossoms;
   private readonly vines: Blossoms;
-  private readonly controls = new Map<string, Object3D>();
-  private readonly lights = new Map<string, Glow>();
-  private readonly beam: InstancedMesh;
-  private readonly blades = new Object3D();
-  private readonly head = new Object3D();
-  private readonly basins: Glow[] = [];
-  private readonly receiver: Glow;
+  private readonly sites: SiteView;
   private readonly shafts: { pads: InstancedMesh; lines: InstancedMesh; power: Float32Array };
   private readonly cabin: Group;
   private readonly matrix = new Matrix4();
@@ -54,7 +44,6 @@ export class GoalView {
   private readonly size = new Vector3();
   private readonly tumble = new Euler();
   private time = 0;
-  private spin = 0;
 
   constructor(director: Director) {
     this.director = director;
@@ -122,20 +111,11 @@ export class GoalView {
       goals.vine.map(({ x, y, z }) => ({ x, y: y + 0.25, z, size: 0.8, hue: 0.93 })),
     );
     this.addTrellises();
-    this.beam = this.many(
-      new CylinderGeometry(0.045, 0.045, 1, 8, 1, true),
-      glowing(0xffdf8c, 9),
-      16,
-    );
-    this.beam.castShadow = false;
     this.group.add(this.flowers.mesh, this.vines.mesh);
 
-    for (const control of director.controls) {
-      if (control.site !== 'tower') this.addControl(control);
-    }
     this.shafts = this.addTowerLifts();
     this.cabin = this.createCabin();
-    this.receiver = this.addSites();
+    this.sites = new SiteView(director, this.group);
     this.refresh(true);
   }
 
@@ -199,108 +179,6 @@ export class GoalView {
     const mesh = new Mesh(geometry, material);
     mesh.castShadow = mesh.receiveShadow = true;
     return mesh;
-  }
-
-  private addControl({ id, site, index, x, y, z }: Control): void {
-    const place = new Group();
-    place.position.set(x, y, z);
-    const head = new Object3D();
-    const light = new Mesh(
-      new TorusGeometry(0.17, 0.016, 8, 40).rotateX(Math.PI / 2),
-      glowing(site === 'stop' ? 0x7fe8c8 : PALETTE.gold, 2.5),
-    ) as Glow;
-    if (site === 'solar') {
-      place.add(
-        this.solid(
-          turned([
-            [0, 0],
-            [0.5, 0],
-            [0.46, 0.05],
-            [0.16, 0.16],
-            [0.075, 0.5],
-            [0.06, 1.2],
-          ]),
-          ceramic(),
-        ),
-      );
-      const mirror = new MeshStandardNodeMaterial({
-        color: 0xf4f8ff,
-        roughness: 0.03,
-        metalness: 1,
-      });
-      const dish = this.solid(
-        new CylinderGeometry(0.78, 0.78, 0.035, 64).rotateZ(Math.PI / 2),
-        mirror,
-      );
-      const ring = this.solid(
-        new TorusGeometry(0.8, 0.045, 12, 72).rotateY(Math.PI / 2),
-        metal(PALETTE.metal),
-      );
-      const fork = this.solid(
-        new TorusGeometry(0.92, 0.035, 10, 48, Math.PI).rotateZ(Math.PI).rotateY(Math.PI / 2),
-        ceramic(),
-      );
-      head.position.y = 1.95;
-      head.add(dish, ring, fork);
-      light.position.y = 1.08;
-      light.scale.setScalar(0.62);
-    } else {
-      const height = site === 'stop' ? 1.25 : 0.98;
-      place.add(
-        this.solid(
-          turned([
-            [0, 0],
-            [0.32, 0],
-            [0.3, 0.05],
-            [0.13, 0.2],
-            [0.1, height * 0.6],
-            [0.2, height * 0.94],
-            [0.24, height],
-            [0.2, height + 0.03],
-            [0, height + 0.035],
-          ]),
-          ceramic(site === 'tram' ? 0xf0dcc0 : PALETTE.ceramic),
-        ),
-      );
-      head.position.y = height + 0.1;
-      if (site === 'water') {
-        const wheel = merged(
-          new TorusGeometry(0.34, 0.028, 10, 48).rotateY(Math.PI / 2),
-          new BoxGeometry(0.03, 0.64, 0.035),
-          new BoxGeometry(0.03, 0.035, 0.64),
-          new SphereGeometry(0.06, 16, 12),
-        );
-        const mesh = this.solid(wheel, metal());
-        mesh.position.y = 0.32;
-        head.add(mesh);
-      } else if (site === 'stop') {
-        const sail = this.solid(
-          wing(
-            1.5,
-            (t) => 0.5 * Math.sin(Math.PI * (0.12 + t * 0.86)),
-            (t) => t * 0.7,
-            (t) => t * t * 0.3,
-            0.12,
-          ),
-          ceramic(PALETTE.teal),
-        );
-        head.add(sail);
-      } else {
-        const lever = this.solid(
-          merged(
-            new CylinderGeometry(0.022, 0.03, 0.52, 12).translate(0, 0.26, 0),
-            new SphereGeometry(0.062, 20, 14).translate(0, 0.54, 0),
-          ),
-          metal(),
-        );
-        head.add(lever);
-      }
-      light.position.y = height + 0.03;
-    }
-    place.add(head, light);
-    this.group.add(place);
-    this.controls.set(id, head);
-    if (index >= 0) this.lights.set(id, light);
   }
 
   /** Light pads in front of the towers and the line of light that their lifts follow. */
@@ -381,140 +259,6 @@ export class GoalView {
     this.cabin.position.set(x, y, z);
   }
 
-  /** The larger machines of the five sites. Returns the light that receives the sun beam. */
-  private addSites(): Glow {
-    const { director } = this;
-    const at = (id: string) => SITES.find((site) => site.id === id)!;
-    const ground = (x: number, z: number): number =>
-      director.controls.find((c) => Math.hypot(c.x - x, c.z - z) < 40)?.y ?? 0;
-
-    const target = director.gridPlace(director.solar.target.x, director.solar.target.z);
-    const tower = new Group();
-    tower.position.set(target.x, ground(target.x, target.z), target.z);
-    tower.add(
-      this.solid(
-        turned(
-          [
-            [0, 0],
-            [1.5, 0],
-            [1.3, 0.2],
-            [0.6, 0.9],
-            [0.42, 1.5],
-          ],
-          64,
-        ),
-        ceramic(),
-      ),
-    );
-    for (let i = 0; i < 6; i++) {
-      const petal = this.solid(
-        wing(
-          5.2,
-          (t) => 1.25 * Math.sin(Math.PI * Math.min(1, 0.1 + t * 0.9)) ** 0.8,
-          () => Math.PI / 2,
-          (t) => 0.5 + Math.sin(t * 2.6) * 1.35,
-          0.05,
-        ),
-        i % 2 === 0 ? ceramic() : metal(0x2f6a72),
-      );
-      petal.position.y = 0.6;
-      petal.rotation.y = (i / 6) * Math.PI * 2;
-      tower.add(petal);
-    }
-    const receiver = new Mesh(new SphereGeometry(0.42, 40, 28), glowing(0x7fffe0, 0.4)) as Glow;
-    receiver.position.y = 1.95;
-    tower.add(receiver);
-
-    const wind = at('wind');
-    const base = ground(wind.x, wind.z);
-    const mast = this.solid(
-      turned(
-        [
-          [0, 0],
-          [3.4, 0],
-          [2.5, 0.8],
-          [1.7, 4],
-          [1.25, 14],
-          [0.95, 30],
-          [0.8, 46],
-        ],
-        64,
-      ),
-      ceramic(),
-    );
-    mast.position.set(wind.x, base, wind.z);
-    this.head.position.set(wind.x, base + 47, wind.z);
-    const blade = wing(
-      19,
-      (t) => 2.1 * (1 - t) ** 0.55 * (0.35 + 0.65 * Math.min(1, t * 6)) + 0.18,
-      (t) => 1.1 * (1 - t) ** 1.8 + 0.12,
-      (t) => t * t * -1.5,
-      0.16,
-      40,
-    ).rotateY(Math.PI / 2);
-    for (let i = 0; i < 3; i++) {
-      const mesh = this.solid(blade, ceramic());
-      mesh.rotation.x = (i / 3) * Math.PI * 2;
-      this.blades.add(mesh);
-    }
-    this.blades.add(this.solid(new SphereGeometry(1.15, 40, 24).scale(1.5, 1, 1), metal()));
-    this.blades.position.x = 2.8;
-    this.head.add(
-      this.blades,
-      this.solid(new SphereGeometry(1.35, 48, 28).scale(2.1, 0.85, 0.9), ceramic()),
-      this.solid(
-        wing(
-          3.4,
-          (t) => 2.2 * (1 - t * 0.6),
-          () => 0,
-          () => 0,
-          0.08,
-        ).translate(-2.3, 0.6, 0),
-        ceramic(PALETTE.coral),
-      ),
-    );
-
-    const water = at('water');
-    for (let i = 0; i < 3; i++) {
-      const angle = (i / 3) * Math.PI * 2;
-      const place = new Group();
-      place.position.set(
-        water.x + Math.cos(angle) * 7,
-        ground(water.x, water.z),
-        water.z + Math.sin(angle) * 7,
-      );
-      place.add(
-        this.solid(
-          turned(
-            [
-              [0, 0],
-              [2.1, 0],
-              [2.3, 0.1],
-              [3, 0.62],
-              [3.14, 0.7],
-              [3.08, 0.76],
-              [2.92, 0.7],
-              [2.5, 0.3],
-              [0, 0.22],
-            ],
-            72,
-          ),
-          ceramic(),
-        ),
-      );
-      const surface = new Mesh(
-        new CylinderGeometry(2.86, 2.86, 0.02, 64),
-        new MeshStandardNodeMaterial({ color: 0x123238, roughness: 0.04 }),
-      ) as Glow;
-      surface.position.y = 0.66;
-      place.add(surface);
-      this.basins.push(surface);
-      this.group.add(place);
-    }
-    this.group.add(tower, mast, this.head);
-    return receiver;
-  }
-
   /** Shows the current state after something changed. */
   refresh(now = false): void {
     const { director } = this;
@@ -532,54 +276,13 @@ export class GoalView {
     if (this.hearts.instanceColor) this.hearts.instanceColor.needsUpdate = true;
     goals.vine.forEach((_, i) => this.vines.set(i, i < director.vine.reached, now));
 
-    const { path, solved } = director.solar.trace();
-    const y = (director.controls.find(({ site }) => site === 'solar')?.y ?? 0) + 1.95;
-    for (let i = 0; i < 16; i++) {
-      const from = path[i];
-      const to = path[i + 1];
-      if (!from || !to) {
-        this.beam.setMatrixAt(i, HIDDEN);
-        continue;
-      }
-      const a = director.gridPlace(from.x, from.z);
-      const b = director.gridPlace(to.x, to.z);
-      const span = new Vector3(b.x - a.x, 0, b.z - a.z);
-      const length = span.length();
-      this.matrix.compose(
-        this.spot.set((a.x + b.x) / 2, y, (a.z + b.z) / 2),
-        this.turn.setFromUnitVectors(UP, span.normalize()),
-        this.size.set(1, length, 1),
-      );
-      this.beam.setMatrixAt(i, this.matrix);
-    }
-    this.beam.instanceMatrix.needsUpdate = true;
-    this.receiver.material.emissiveIntensity = solved ? 7 : 0.4;
-
-    const flow = director.water.flow().basins;
-    this.basins.forEach(({ material }, i) => {
-      material.emissive.set(flow.has(i) ? 0x1fa7b8 : 0x000000);
-      material.emissiveIntensity = 0.55;
-    });
-    const { powered } = director.tram.route();
-    const lit = (id: string, on: boolean): void => {
-      const light = this.lights.get(id);
-      if (light) light.material.emissiveIntensity = on ? 5 : 0.5;
-    };
-    director.controls.forEach(({ id, site, index }) => {
-      if (site === 'tram') lit(id, powered.includes(index));
-      else if (site === 'tower') return;
-      else if (site === 'stop') lit(id, progress.has('tram'));
-      else if (site === 'wind')
-        lit(id, index < 3 ? director.wind.clamps[index]! : director.wind.free);
-      else lit(id, progress.sites.has(site) || site === 'solar');
-    });
+    this.sites.refresh(now);
   }
 
   update(delta: number): void {
     this.time += delta;
     const { director, time } = this;
     const { goals, progress } = director;
-    const ease = 1 - Math.exp(-7 * delta);
     this.updateTowerLifts(delta);
     this.flowers.update(delta);
     this.vines.update(delta);
@@ -600,25 +303,6 @@ export class GoalView {
     }
     this.seeds.instanceMatrix.needsUpdate = true;
     this.rings.instanceMatrix.needsUpdate = true;
-    director.solar.mirrors.forEach(({ turn }, i) => {
-      const handle = this.controls.get(`solar-${i}`)!;
-      const goal = (-turn * Math.PI) / 4;
-      handle.rotation.y +=
-        Math.atan2(Math.sin(goal - handle.rotation.y), Math.cos(goal - handle.rotation.y)) * ease;
-    });
-    const swing = (id: string, angle: number): void => {
-      const handle = this.controls.get(id);
-      if (handle) handle.rotation.x += (angle - handle.rotation.x) * ease;
-    };
-    director.water.gates.forEach((gate, i) => swing(`water-${i}`, gate * Math.PI));
-    director.tram.points.forEach((point, i) => swing(`tram-${i}`, point === 1 ? 0.6 : -0.6));
-    director.wind.clamps.forEach((open, i) => swing(`wind-${i}`, open ? 0.7 : -0.7));
-    const goal = (-director.wind.heading / 8) * Math.PI * 2;
-    this.head.rotation.y +=
-      Math.atan2(Math.sin(goal - this.head.rotation.y), Math.cos(goal - this.head.rotation.y)) *
-      (1 - Math.exp(-2 * delta));
-    this.spin +=
-      ((progress.sites.has('wind') ? 1.5 : 0) - this.spin) * (1 - Math.exp(-0.6 * delta));
-    this.blades.rotation.x += this.spin * delta;
+    this.sites.update(delta);
   }
 }

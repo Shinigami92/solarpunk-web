@@ -1,0 +1,478 @@
+import type { Vec3 } from '../surface.ts';
+import type { Draft } from '../towers/draft.ts';
+import { grow } from '../street/green.ts';
+import { boards, brass, coolLine, glow, shell, wood } from '../street/kinds.ts';
+import { ball, disc, hoop, lathe, TAU } from '../street/shapes.ts';
+import {
+  band,
+  bed,
+  bedShape,
+  drawPetal,
+  DUSK,
+  lay,
+  LIFT,
+  PALE,
+  ribbon,
+  SAND,
+  SEA,
+  terrace,
+  type Reach,
+  type Site,
+} from './common.ts';
+import { BASINS, DUCT_ENDS, DUCTS, SLUICES, SPRING, waterRoutes } from './routes.ts';
+
+/** Two wheels lift the water from the sluices into the aqueducts. */
+export const WHEEL = 2.1;
+export const WHEELS = ([0, 1] as const).map((i) => {
+  const [a, b] = DUCT_ENDS[i];
+  const angle = Math.atan2(b[1] - a[1], b[0] - a[0]);
+  // The wheel stands beside the first trough.
+  const side = i === 0 ? 0.95 : -0.95;
+  return {
+    x: a[0] + Math.cos(angle) * 1.5 - Math.sin(angle) * side,
+    z: a[1] + Math.sin(angle) * 1.5 + Math.cos(angle) * side,
+    y: LIFT + WHEEL + 0.35,
+    angle,
+  };
+});
+
+const DARK = [0.1, 0.24, 0.27] as const;
+
+function aqueduct(d: Draft, i: 0 | 1): void {
+  const [a, b] = DUCT_ENDS[i];
+  const dx = b[0] - a[0];
+  const dz = b[1] - a[1];
+  const l = Math.hypot(dx, dz);
+  const c = dx / l;
+  const s = dz / l;
+  const top = DUCTS[i] + LIFT;
+  const put = (along: number, side: number, y: number): Vec3 => [
+    a[0] + c * along - s * side,
+    y,
+    a[1] + s * along + c * side,
+  ];
+  const n = d.by(36, 12, 4, 2);
+  // Trough with a round belly
+  const cut: readonly (readonly [number, number])[] =
+    d.lod > 1
+      ? [
+          [0.5, 0],
+          [0, -0.6],
+          [-0.5, 0],
+        ]
+      : [
+          [0.36, -0.06],
+          [0.4, 0.04],
+          [0.52, 0.04],
+          [0.54, -0.1],
+          [0.4, -0.38],
+          [0, -0.52],
+          [-0.4, -0.38],
+          [-0.54, -0.1],
+          [-0.52, 0.04],
+          [-0.4, 0.04],
+          [-0.36, -0.06],
+        ];
+  shell(d, 0.3);
+  d.grid(cut.length - 1, n, false, (k, j, p) => {
+    const [side, y] = cut[k]!;
+    p.set(put((l * j) / n, side, top + y));
+    p[3] = k * 0.2;
+    p[4] = (l * j) / n;
+  });
+  d.use('ceramic', DARK, 0, 0.3);
+  ribbon(
+    d,
+    Array.from({ length: n + 1 }, (_, k) => put((l * k) / n, 0, top - 0.09)),
+    0.37,
+  );
+  // Slender arches with leaves as capitals
+  const spans = 4;
+  const steps = d.by(12, 6, 3, 2);
+  for (let k = 0; k < spans; k++) {
+    const from = (l * k) / spans;
+    const to = (l * (k + 1)) / spans;
+    if (d.lod > 2) continue;
+    for (const side of [-0.42, 0.42]) {
+      shell(d);
+      d.tube(
+        Array.from({ length: steps + 1 }, (_, j) => {
+          const t = j / steps;
+          const high = Math.sin(Math.PI * t) ** 0.55;
+          return put(
+            from + (to - from) * t,
+            side * (1.5 - 0.5 * high),
+            LIFT + 1 + (top - LIFT - 1.4) * high,
+          );
+        }),
+        (t) => 0.1 + 0.06 * Math.abs(t * 2 - 1),
+        d.by(6, 4, 3, 3),
+      );
+    }
+  }
+  for (let k = 0; k <= spans; k++) {
+    const [x, , z] = put((l * k) / spans, 0, 0);
+    if (d.lod > 1) {
+      shell(d);
+      d.tube(
+        [
+          [x, 0, z],
+          [x, top - 0.4, z],
+        ],
+        0.24,
+        3,
+      );
+      continue;
+    }
+    shell(d);
+    lathe(
+      d,
+      x,
+      z,
+      [
+        [0.62, LIFT - 0.02],
+        [0.56, LIFT + 0.14],
+        [0.3, LIFT + 0.5],
+        [0.2, LIFT + 1.3],
+        [0.17, top - 1.1],
+        [0.34, top - 0.45],
+      ],
+      d.by(16, 7, 4, 4),
+      { plain: true },
+    );
+    if (d.lod > 0) continue;
+    brass(d);
+    d.tube(hoop(x, LIFT + 1.3, z, 0.22, 14), 0.04, 4);
+  }
+  if (d.lod > 0) return;
+  coolLine(d);
+  for (const side of [-0.55, 0.55])
+    d.tube(
+      Array.from({ length: 13 }, (_, k) => put((l * k) / 12, side, top - 0.08)),
+      0.016,
+      3,
+    );
+}
+
+/** Steps lead down to a basin like to the edge of a pond. */
+function around(d: Draft, x: number, z: number, k: number): void {
+  const n = d.by(56, 20, 8, 6);
+  if (d.lod > 1) {
+    lay(d, PALE, 0.3);
+    band(
+      d,
+      [
+        [3.9, LIFT],
+        [3.14, LIFT + 0.7],
+        [2.9, LIFT + 0.7],
+      ],
+      n,
+      0,
+      TAU,
+      x,
+      z,
+    );
+    d.use('ceramic', DARK, 0, 0.3);
+    disc(d, x, LIFT + 0.55, z, 2.95, n);
+    return;
+  }
+  lay(d, SAND, 0.3 + k * 0.2);
+  band(
+    d,
+    [
+      [3.95, LIFT],
+      [3.95, LIFT + 0.13],
+      [3.92, LIFT + 0.16],
+      [3.56, LIFT + 0.16],
+    ],
+    n,
+    0,
+    TAU,
+    x,
+    z,
+  );
+  lay(d, PALE, 0.5);
+  band(
+    d,
+    [
+      [3.56, LIFT + 0.16],
+      [3.56, LIFT + 0.33],
+      [3.53, LIFT + 0.36],
+      [3.1, LIFT + 0.36],
+    ],
+    n,
+    0,
+    TAU,
+    x,
+    z,
+  );
+  // Lotus in the middle, from which the fountain rises
+  for (const [count, far, high, wide] of [
+    [9, 1.35, 0.5, 0.95],
+    [7, 0.8, 1, 0.72],
+  ] as const) {
+    for (let i = 0; i < d.by(count, count, 1, 1); i++)
+      drawPetal(
+        d,
+        {
+          x,
+          z,
+          angle: ((i + far) / count) * TAU,
+          spine: (t) => [0.12 + far * t, LIFT + 0.4 + high * t ** 1.6 + 0.22 * t],
+          width: wide,
+          cup: 0.2,
+        },
+        d.by(4, 2, 1, 1),
+        d.by(5, 2, 1, 1),
+        () => d.use('ceramic', [1, 0.86, 0.84], 0.05, 0.3),
+        () => d.use('ceramic', [0.98, 0.74, 0.74], 0.05, 0.3),
+      );
+  }
+  if (d.lod > 0) return;
+  coolLine(d);
+  band(
+    d,
+    [
+      [3.575, LIFT + 0.2],
+      [3.575, LIFT + 0.235],
+    ],
+    n,
+    0,
+    TAU,
+    x,
+    z,
+  );
+}
+
+function mount(d: Draft, { x, z, y, angle }: (typeof WHEELS)[number], i: number): void {
+  if (d.lod > 1) return;
+  const c = Math.cos(angle);
+  const s = Math.sin(angle);
+  const put = (along: number, side: number, h: number): Vec3 => [
+    x + c * along - s * side,
+    h,
+    z + s * along + c * side,
+  ];
+  wood(d, 0.2 + i * 0.3);
+  for (const side of [-0.62, 0.62]) {
+    for (const foot of [-1.15, 1.15])
+      d.tube([put(foot, side * 1.15, LIFT - 0.05), put(0, side, y + 0.1)], 0.09, d.by(6, 3, 3, 3));
+    d.tube(
+      [put(-0.62, side * 1.08, LIFT + 1.1), put(0.62, side * 1.08, LIFT + 1.1)],
+      0.055,
+      d.by(5, 3, 3, 3),
+    );
+  }
+  brass(d);
+  d.tube([put(0, -0.75, y), put(0, 0.75, y)], 0.13, d.by(10, 4, 3, 3));
+  // Dark pool below the wheel
+  shell(d);
+  band(
+    d,
+    [
+      [1.75, LIFT],
+      [1.7, LIFT + 0.24],
+      [1.5, LIFT + 0.24],
+      [1.45, LIFT + 0.08],
+    ],
+    d.by(32, 12, 4, 4),
+    0,
+    TAU,
+    x,
+    z,
+  );
+  d.use('ceramic', DARK, 0, 0.3);
+  disc(d, x, LIFT + 0.12, z, 1.5, d.by(28, 12, 4, 4));
+}
+
+/** Distance from a point to the edge of the terrace. */
+const shore =
+  (reach: Reach, x: number, z: number): Reach =>
+  (angle) => {
+    let near = 0;
+    let far = 40;
+    for (let i = 0; i < 14; i++) {
+      const r = (near + far) / 2;
+      const px = x + Math.cos(angle) * r;
+      const pz = z + Math.sin(angle) * r;
+      if (Math.hypot(px, pz) < reach(Math.atan2(pz, px)) - 1.4) near = r;
+      else far = r;
+    }
+    return near;
+  };
+
+export const water: Site = {
+  draw(stage) {
+    const { d, rng } = stage;
+    terrace(d, stage.reach, [PALE, SAND, PALE], [11.6, 11.4]);
+    if (d.lod < 2) {
+      // Rings spread from every basin and cross each other, as after rain.
+      for (const [k, [x, z]] of BASINS.entries()) {
+        const most = shore(stage.reach, x, z);
+        for (let i = 0; i < d.by(6, 3, 0, 0); i++) {
+          const r = 4.75 + i * 1.15;
+          lay(d, i % 2 ? DUSK : SEA, 0.2 + k * 0.2 + i * 0.05);
+          band(
+            d,
+            [
+              [(a) => Math.min(r + 0.2 - i * 0.022, most(a)), LIFT + 0.004 + k * 0.002],
+              [(a) => Math.min(r, most(a)), LIFT + 0.004 + k * 0.002],
+            ],
+            d.by(48, 24, 4, 4),
+            0,
+            TAU,
+            x,
+            z,
+          );
+        }
+      }
+      for (const { points } of waterRoutes) {
+        if (points[0]![1] > 1) continue;
+        shell(d, 0.4);
+        ribbon(d, points, 0.52, 0.014);
+        d.use('ceramic', DARK, 0, 0.3);
+        ribbon(d, points, 0.36, 0.02);
+      }
+      for (const [x, z] of SLUICES) {
+        shell(d, 0.4);
+        disc(d, x, LIFT + 0.024, z, 1.35, d.by(32, 12, 4, 4));
+        d.use('ceramic', DARK, 0, 0.3);
+        disc(d, x, LIFT + 0.03, z, 1.12, d.by(32, 12, 4, 4));
+        brass(d);
+        band(
+          d,
+          [
+            [1.4, LIFT + 0.03],
+            [1.32, LIFT + 0.03],
+          ],
+          d.by(32, 12, 4, 4),
+          0,
+          TAU,
+          x,
+          z,
+        );
+      }
+    }
+    for (const [k, [x, z]] of BASINS.entries()) around(d, x, z, k);
+    aqueduct(d, 0);
+    aqueduct(d, 1);
+    if (d.lod < 2) {
+      const n = d.by(36, 14, 4, 4);
+      shell(d, 0.3);
+      lathe(
+        d,
+        SPRING[0],
+        SPRING[1],
+        [
+          [1.25, LIFT],
+          [1.2, LIFT + 0.34],
+          [1.12, LIFT + 0.4],
+          [0.98, LIFT + 0.4],
+          [0.92, LIFT + 0.3],
+        ],
+        n,
+        { sharp: true },
+      );
+      d.use('ceramic', DARK, 0, 0.3);
+      disc(d, SPRING[0], LIFT + 0.3, SPRING[1], 0.95, n);
+      for (let k = 0; k < 7; k++)
+        drawPetal(
+          d,
+          {
+            x: SPRING[0],
+            z: SPRING[1],
+            angle: 0.86 + Math.PI + ((k + 0.5) / 7 - 0.5) * 4.4 + Math.PI,
+            spine: (t) => [1.05 + 0.75 * t, LIFT + 0.1 + 2.1 * t - 0.5 * t * t],
+            width: 1,
+            cup: 0.16,
+          },
+          d.by(3, 2, 1, 1),
+          d.by(6, 3, 1, 1),
+          () => d.use('ceramic', [0.5, 0.9, 0.86], 0.05, 0.3),
+          () => shell(d),
+        );
+    }
+    for (const [i, item] of WHEELS.entries()) mount(d, item, i);
+    for (const [r0, r1, from, to] of BEDS) bed(stage, r0, r1, from, to, 'willow', 0.62);
+    if (d.lod > 1) return;
+    for (const [a, r] of SEATS) {
+      boards(d);
+      const c = Math.cos(a);
+      const s = Math.sin(a);
+      d.tube(
+        [-1.3, 0, 1.3].map((side): Vec3 => [c * r - s * side, LIFT + 0.42, s * r + c * side]),
+        0.24,
+        d.by(8, 4, 3, 3),
+        0.28,
+      );
+      shell(d);
+      for (const side of [-0.9, 0.9])
+        d.block(c * r - s * side, LIFT, s * r + c * side, 0.16, LIFT + 0.38, 0.08, a);
+    }
+    if (d.lod > 0) return;
+    for (const [x, z] of BASINS)
+      for (let k = 0; k < 5; k++) {
+        const a = k * 1.31 + x;
+        grow(d, rng, 'lily', x + Math.cos(a) * 2.25, LIFT + 0.4, z + Math.sin(a) * 2.25, 0.34);
+      }
+    glow(d);
+    for (const [r0, , from] of BEDS)
+      ball(
+        d,
+        Math.cos(from - 0.04) * (r0 + 0.5),
+        LIFT + 0.14,
+        Math.sin(from - 0.04) * (r0 + 0.5),
+        0.12,
+        8,
+      );
+  },
+  shape(b) {
+    for (const [x, z] of BASINS) {
+      b.ring(x, z, 3.53, 0.42, 0, TAU, 16, 0, LIFT + 0.16, true);
+      b.ring(x, z, 3.33, 0.23, 0, TAU, 16, 0, LIFT + 0.36, true);
+      b.ring(x, z, 2.98, 0.14, 0, TAU, 16, 0, LIFT + 0.74, true);
+      for (let k = 0; k < 4; k++) b.add(x, z, 2.7, 1.1, 0, LIFT + 0.4, true, (k * Math.PI) / 4);
+      b.add(x, z, 0.5, 0.5, 0, LIFT + 1.3);
+    }
+    for (const i of [0, 1] as const) {
+      const [a, e] = DUCT_ENDS[i];
+      const l = Math.hypot(e[0] - a[0], e[1] - a[1]);
+      const angle = Math.atan2(e[1] - a[1], e[0] - a[0]);
+      for (let k = 0; k <= 4; k++)
+        b.add(
+          a[0] + ((e[0] - a[0]) * k) / 4,
+          a[1] + ((e[1] - a[1]) * k) / 4,
+          0.24,
+          0.24,
+          0,
+          DUCTS[i],
+        );
+      b.add(
+        (a[0] + e[0]) / 2,
+        (a[1] + e[1]) / 2,
+        l / 2,
+        0.5,
+        DUCTS[i] - 0.15,
+        DUCTS[i] + LIFT + 0.04,
+        true,
+        angle,
+      );
+    }
+    b.add(SPRING[0], SPRING[1], 0.95, 0.95, 0, LIFT + 1, false, 0.86);
+    for (const { x, z, angle } of WHEELS) b.add(x, z, 1.5, 0.75, 0, LIFT + 3.4, false, angle);
+    for (const [r0, r1, from, to] of BEDS) bedShape(b, r0, r1, from, to);
+    for (const [a, r] of SEATS)
+      b.add(Math.cos(a) * r, Math.sin(a) * r, 0.24, 1.4, 0, LIFT + 0.46, true, a);
+  },
+};
+
+const BEDS = [
+  [17.4, 19.8, 1.1, 1.55],
+  [17.4, 19.8, 1.85, 2.25],
+  [17.4, 19.8, 2.6, 3.1],
+] as const;
+const SEATS = [
+  [1.7, 18.4],
+  [2.42, 18.4],
+  [3.4, 18.2],
+] as const;
