@@ -209,12 +209,15 @@ export class Atmosphere {
       .mul(exp(max(cameraPosition.y, -4).mul(scale).negate()))
       .mul(clamp(slope, 0, 12));
     const amount = float(1).sub(exp(depth.negate()));
-    const flat = normalize(vec3(direction.x, max(direction.y, 0.05), direction.z));
+    // Far away, haze has to end in the very colour of the sky behind it.
+    const last = smoothstep(0.5, 0.95, amount);
+    const lowest = mix(float(0.05), float(0.006), last);
+    const flat = normalize(vec3(direction.x, max(direction.y, lowest), direction.z));
     // Haze never gets as bright as the sky around the sun, or it would swallow the skyline.
     // By day the air between the towers is blue. At dusk it takes the colours of the sky.
     const most = mix(vec3(0.56, 0.7, 0.88), vec3(1.05, 1.08, 1.1), this.dusk);
-    const air = min(this.radiance(flat, float(4)), most).add(
-      this.sunColor.mul(this.sunGlow(direction)).mul(0.05),
+    const air = min(this.radiance(flat, mix(float(4), float(1), last)), most).add(
+      this.sunColor.mul(this.sunGlow(direction)).mul(last.oneMinus().mul(0.05)),
     );
     return fog(air, amount);
   }
