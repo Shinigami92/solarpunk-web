@@ -1,0 +1,543 @@
+import { clamp, Random } from '../random.ts';
+import { BASE, FLOOR, type Body, type Design } from './design.ts';
+import type { Draft, Tint } from './draft.ts';
+import { fringe } from './garden.ts';
+import { columns, grow, locate, measure, spaced, spot, type Plan } from './shape.ts';
+
+const s = spot();
+const TAU = Math.PI * 2;
+
+export const tone = (c: Tint, f: number): Tint => [c[0] * f, c[1] * f, c[2] * f];
+
+/** The plan at a height, with rounded upper and lower edges. */
+export function planOf(body: Body, y: number): Plan {
+  const shape = body.at(y);
+  if (body.round === 0) return shape;
+  const reach = 2.6;
+  const edge = Math.min(y - body.y0, body.y1 - y);
+  if (edge >= reach) return shape;
+  const k = clamp(1 - edge / reach, 0, 1);
+  return grow(shape, -body.round * (1 - Math.sqrt(1 - k * k * 0.98)));
+}
+
+/** Heights at which a body is sampled: always its ends, and every so many floors. */
+export function levels(y0: number, y1: number, step: number): number[] {
+  const count = Math.max(1, Math.round((y1 - y0) / step));
+  return Array.from({ length: count + 1 }, (_, i) => y0 + ((y1 - y0) * i) / count);
+}
+
+export interface Ribs {
+  /** Places around the edge from 0 to 8. */
+  count: number;
+  heights: readonly number[];
+  plan: (y: number) => Plan;
+  /** Position on the edge, 0 to 8, for a rib at a height. */
+  along: (i: number, y: number) => number;
+  width: (i: number, y: number) => number;
+  proud: (i: number, y: number) => number;
+  /** Points across the rib: 4 is a rounded bar, 3 a ridge, 2 a flat strip. */
+  points?: number;
+}
+
+/** Bars that follow the facade from bottom to top. */
+export function ribs(d: Draft, r: Ribs): void {
+  const points = r.points ?? d.by(4, 3, 2, 2);
+  const rows = r.heights.length - 1;
+  const plans = r.heights.map(r.plan);
+  for (let i = 0; i < r.count; i++) {
+    let row = -1;
+    let half = 0;
+    let proud = 0;
+    let q = 0;
+    let length = 0;
+    d.grid(points - 1, rows, false, (k, j, p) => {
+      const y = r.heights[j]!;
+      if (row !== j) {
+        row = j;
+        half = r.width(i, y) / 2;
+        proud = r.proud(i, y);
+        q = r.along(i, y);
+        length = y;
+      }
+      const t = (k / (points - 1)) * 2 - 1;
+      const outer = points === 2 ? true : Math.abs(t) < 0.9;
+      const at = locate(plans[j]!, q, outer ? proud : -0.15, s);
+      const side = points === 4 ? (outer ? t * 2.1 : t) * half : t * half;
+      p[0] = at.x + at.nz * side;
+      p[1] = y;
+      p[2] = at.z - at.nx * side;
+      p[3] = side;
+      p[4] = length;
+      p[5] = outer ? 1 : 0.6;
+    });
+  }
+}
+
+/** Glass wall of a body. Its texture coordinates are metres, so the shader can draw the floors. */
+export function wall(d: Draft, body: Body, color: Tint, round: boolean): void {
+  const around = d.around(round);
+  const n = around.length;
+  const reference = measure(body.at((body.y0 + body.y1) / 2));
+  const steady = body.at(body.y0) === body.at(body.y1);
+  const step = steady && body.round === 0 ? 1e6 : FLOOR * d.by(2, 4, 9, 18);
+  let heights = levels(body.y0, body.y1, step);
+  if (body.round > 0) {
+    const e = d.by([0, 0.5, 1.4, 2.6], [0, 1, 2.6], [0, 2], [0, 2]);
+    heights = [...e.map((v) => body.y0 + v), ...e.map((v) => body.y1 - v).toReversed()];
+  }
+  const plans = heights.map((y) => planOf(body, y));
+  d.use('curtain', color, 0.1, (body.y0 * 0.137) % 1);
+  d.grid(n, heights.length - 1, true, (i, j, p) => {
+    const at = locate(plans[j]!, around[i % n]!, 0, s);
+    p[0] = at.x;
+    p[1] = heights[j]!;
+    p[2] = at.z;
+    p[3] = reference.at(around[i % n]! + (i === n ? 8 : 0));
+    p[4] = heights[j]!;
+  });
+}
+
+/** Rounded band around a plan. `profile` lists offset and height pairs from bottom to top. */
+export function moulding(
+  d: Draft,
+  shape: Plan,
+  y: number,
+  around: readonly number[],
+  profile: readonly (readonly [number, number])[],
+  wave?: (q: number, out: number) => number,
+): void {
+  const n = around.length;
+  d.grid(n, profile.length - 1, true, (i, j, p) => {
+    const q = around[i % n]!;
+    const [out, up] = profile[j]!;
+    const at = locate(shape, q, wave ? wave(q, out) : out, s);
+    p[0] = at.x;
+    p[1] = y + up;
+    p[2] = at.z;
+    p[3] = i * 1.3;
+    p[4] = up + out;
+    p[5] = j === 0 ? 0.65 : 1;
+  });
+}
+
+const seeded = (design: Design, y: number): Random =>
+  new Random((design.seed ^ Math.round(y * 977)) >>> 0);
+
+/** Balcony slabs whose edges flow like water from floor to floor. */
+function waves(d: Draft, design: Design, body: Body): void {
+  const { palette, seed } = design;
+  const phase = (seed % 628) / 100;
+  const amplitude = 1.35;
+  const swing = (q: number, y: number): number => {
+    const a = (q / 8) * TAU;
+    const wave =
+      Math.sin(a * 2 + y * 0.055 + phase) * 0.55 +
+      Math.sin(a * 3 - y * 0.082 + phase * 2) * 0.35 +
+      Math.sin(a + y * 0.027) * 0.25;
+    return clamp(0.5 + wave * 0.62, 0, 1);
+  };
+  const step = d.by(1, 1, 2, 5);
+  const rim = d.by(0.42, 0.5, 0.95, 2.1);
+  const around = d.by(columns(5, 3), columns(3, 2), columns(2, 1), columns(1, 1));
+  for (let y = body.y0 + FLOOR * step; y < body.y1 - 1; y += FLOOR * step) {
+    const shape = body.at(y);
+    const out = (q: number): number => 0.35 + amplitude * swing(q, y);
+    d.use('ceramic', palette.shell, 0.15, (y * 0.31) % 1);
+    if (d.lod < 2) d.ledge(shape, y - rim, around, false, -0.1, out);
+    moulding(
+      d,
+      shape,
+      y - rim,
+      around,
+      d.lod === 0
+        ? [
+            [0, 0],
+            [0.12, rim * 0.5],
+            [0, rim],
+          ]
+        : [
+            [0, 0],
+            [0, rim],
+          ],
+      (q, extra) => out(q) + extra,
+    );
+    if (d.lod < 2) {
+      d.use('timber', palette.accent, 0.3, 0, 0.85);
+      d.ledge(shape, y, around, true, -0.1, out);
+      // Plants grow where the balconies are deep.
+      const rng = seeded(design, y);
+      const start = rng.range(0, 8);
+      const gap = d.by(0.5, 0.9, 1, 1);
+      let from = -1;
+      for (let q = 0; q <= 8 + 1e-6; q += gap) {
+        const planted = q < 8 && swing(start + q, y) > 0.5 && rng.chance(0.86);
+        if (planted && from < 0) from = q;
+        if (!planted && from >= 0) {
+          fringe(d, rng, shape, start + from, start + q, y, (at) => out(at) - 0.2, 0.75, 0.9);
+          from = -1;
+        }
+      }
+    } else if (d.lod === 2) {
+      const rng = seeded(design, y);
+      const q = rng.range(0, 8);
+      if (swing(q + 0.5, y) > 0.35)
+        fringe(d, rng, shape, q, q + 1.4, y, (at) => out(at) - 0.1, 1.1, 1.2);
+    }
+  }
+}
+
+/** Soft white ribbons around every floor. Their height changes around the building. */
+function bands(d: Draft, design: Design, body: Body): void {
+  const { palette } = design;
+  const phase = (design.seed % 628) / 100 + body.y0;
+  const step = d.by(1, 1, 2, 4);
+  const around = d.by(columns(4, 3), columns(2, 2), columns(1, 1), columns(1, 1));
+  const n = around.length;
+  for (let y = body.y0; y < body.y1 - FLOOR * 0.6; y += FLOOR * step) {
+    const shape = planOf(body, y + 0.9);
+    const above = planOf(body, y + 1.9);
+    d.use('ceramic', palette.shell, 0.12, (y * 0.37) % 1);
+    const rows = d.by(3, 2, 1, 1);
+    d.grid(n, rows, true, (i, j, p) => {
+      const q = around[i % n]!;
+      const a = (q / 8) * TAU;
+      const thick =
+        (0.75 + 0.62 * (0.5 + 0.5 * Math.sin(a * 2 + y * 0.09 + phase))) *
+        (step > 1 ? step * 0.8 : 1);
+      const t = j / rows;
+      const out = rows === 1 ? 0.45 : j === 0 || j === rows ? -0.05 : j === 1 ? 0.55 : 0.62;
+      const at = locate(t > 0.5 ? above : shape, q, out, s);
+      p[0] = at.x;
+      p[1] = y + (rows === 3 && j === 1 ? 0.12 : rows === 3 && j === 2 ? thick - 0.1 : t * thick);
+      p[2] = at.z;
+      p[3] = i * 1.4;
+      p[4] = t * thick;
+      p[5] = j === 0 && rows > 1 ? 0.5 : 1;
+    });
+    if (d.lod < 2 || (d.lod === 2 && Math.round(y / FLOOR) % 4 < 2)) {
+      const rng = seeded(design, y);
+      if (rng.chance(0.62)) {
+        const q = rng.range(0, 8);
+        fringe(d, rng, shape, q, q + rng.range(0.6, 1.8), y + 1.1, () => 0.42, 0.8, 1.2);
+      }
+    }
+  }
+}
+
+/** Smooth ceramic edges and rows of thin sun blades, some of them solar. */
+function blade(d: Draft, design: Design, body: Body): void {
+  const { palette } = design;
+  const shape = body.at(0);
+  const top = body.y1 + (body.y1 === design.height ? 0 : 0);
+  // The four corners are one white shell each.
+  d.use('ceramic', palette.shell, 0.12, 0.3);
+  const across = d.by(5, 3, 1, 1);
+  const rows = d.by(3, 2, 1, 1);
+  for (const piece of [1, 3, 5, 7]) {
+    d.grid(across + 2, rows, false, (i, j, p) => {
+      const inner = i > 0 && i < across + 2;
+      const reach = piece === 1 || piece === 7 ? 0.24 : 0.1;
+      const q = piece - reach + (1 + reach * 2) * clamp((i - 1) / across, 0, 1);
+      const at = locate(shape, q, inner ? 0.42 : -0.1, s);
+      p[0] = at.x;
+      p[1] = body.y0 + ((top - body.y0) * j) / rows;
+      p[2] = at.z;
+      p[3] = i * 0.9;
+      p[4] = p[1]!;
+    });
+  }
+  const outer = shape.z > 0 ? 6 : 2;
+  const step = d.by(1, 1, 2, 5);
+  const cells = d.by(3, 2, 1, 1);
+  for (let y = body.y0 + FLOOR * step; y < body.y1 - 1; y += FLOOR * step) {
+    for (const piece of [0, 2, 4, 6]) {
+      const solar = piece === outer;
+      if (d.lod === 3 && !solar && piece !== outer) if ((piece & 3) === 2) continue;
+      const depth = solar ? 1.05 : 0.62;
+      const q0 = piece + (piece % 4 === 0 ? 0.24 : 0.1);
+      const q1 = piece + (piece % 4 === 0 ? 0.76 : 0.9);
+      const thick = d.by(0.14, 0.2, 0.7, 1.7);
+      d.use(solar ? 'solar' : 'ceramic', solar ? [1, 1.05, 1.05] : palette.shell, 0.1, 0.4);
+      const row = d.by(3, 2, 1, 1);
+      // From the lower edge at the wall around the tip back to the wall
+      const line: readonly (readonly [number, number])[] = d.by(
+        [
+          [-0.05, -0.1],
+          [depth, solar ? -0.55 : -0.05],
+          [depth, solar ? -0.55 + thick : thick - 0.05],
+          [-0.05, thick],
+        ],
+        [
+          [-0.05, -0.1],
+          [depth, solar ? -0.4 : 0],
+          [-0.05, thick],
+        ],
+        [
+          [depth * 0.7, -thick / 2],
+          [depth * 0.4, thick / 2],
+        ],
+        [
+          [depth * 0.7, -thick / 2],
+          [depth * 0.4, thick / 2],
+        ],
+      );
+      d.grid(cells, row, false, (i, j, p) => {
+        const [out, up] = line[j]!;
+        const at = locate(shape, q0 + ((q1 - q0) * i) / cells, out, s);
+        p[0] = at.x;
+        p[1] = y + up;
+        p[2] = at.z;
+        p[3] = (i / cells) * 12;
+        p[4] = out;
+        p[5] = j === 0 && d.lod < 2 ? 0.6 : 1;
+      });
+    }
+    const floor = Math.round(y / FLOOR);
+    if (d.lod < 3 && floor % 3 === 0) {
+      const rng = seeded(design, y + shape.z);
+      const piece = outer === 6 ? 2 : 6;
+      const q = piece + rng.range(0.12, 0.5);
+      if (rng.chance(0.8)) fringe(d, rng, shape, q, q + 0.34, y + 0.05, () => 0.45, 0.8, 1.6);
+    }
+  }
+}
+
+/** Planted service core between two parts of a tower. */
+function core(d: Draft, design: Design, body: Body): void {
+  const shape = body.at(body.y0);
+  const tall = body.y1 - body.y0 > 14;
+  if (!tall) {
+    d.use('planter', [0.85, 1.05, 0.68], 0.5, 0.2, 0.7);
+    d.band(shape, body.y0, shape, body.y1, columns(d.by(2, 1, 1, 1), 1));
+    if (d.lod > 1) return;
+    const rng = seeded(design, body.y0);
+    for (let y = body.y0 + 2.4; y < body.y1 - 0.5; y += d.by(2, 3.4, 9, 9)) {
+      fringe(d, rng, shape, 0, 8, y, () => 0.12, 0.5, 1.4);
+    }
+    return;
+  }
+  wall(d, body, design.palette.glass, false);
+}
+
+export function dress(d: Draft, design: Design, body: Body): void {
+  const { palette } = design;
+  if (body.skin === 'core') return core(d, design, body);
+  wall(d, body, palette.glass, body.boxes === 4);
+  if (body.skin === 'waves') waves(d, design, body);
+  else if (body.skin === 'bands') bands(d, design, body);
+  else if (body.skin === 'blade') blade(d, design, body);
+  else if (body.skin === 'fins') {
+    // Fine floor lines between the fins
+    const step = d.by(1, 2, 4, 6);
+    const around = d.by(columns(2, 2), columns(2, 1), columns(1, 1), columns(1, 1));
+    const h = d.by(0.3, 0.45, 0.9, 1.6);
+    d.use('ceramic', palette.accent, 0.12, 0.6);
+    for (let y = body.y0 + FLOOR * step; y < body.y1 - 1; y += FLOOR * step)
+      moulding(
+        d,
+        body.at(y),
+        y - h / 2,
+        around,
+        d.lod === 0
+          ? [
+              [-0.05, 0],
+              [0.36, h * 0.35],
+              [-0.05, h],
+            ]
+          : [
+              [0.22, 0],
+              [0.22, h],
+            ],
+      );
+  }
+}
+
+/** Structure that runs over several bodies, up into the crown. */
+export function structure(d: Draft, design: Design): void {
+  const { palette, height, bodies, family } = design;
+  const main = bodies[0]!;
+  const lift = height - BASE;
+  if (family === 'helix') {
+    const base = main.at(BASE);
+    const every = d.by(1, 1, 2, 3);
+    const total = 24;
+    const places = spaced(base, total, 0.5);
+    const extra = clamp(lift * 0.13, 7, 24);
+    const rise = (i: number): number =>
+      height + extra * (0.3 + 0.7 * (0.5 - 0.5 * Math.cos((places[i * every]! / 8) * TAU + 0.6)));
+    d.use('ceramic', palette.shell, 0.1, 0.5);
+    const steps = d.by(FLOOR * 2, FLOOR * 4, FLOOR * 9, FLOOR * 16);
+    const parts = levels(0, 1, steps / lift);
+    // Every fin ends at its own height, so that the crown rises like a wave.
+    for (let i = 0; i < total / every; i++) {
+      const top = rise(i);
+      ribs(d, {
+        count: 1,
+        heights: parts.map((t) => BASE - 0.4 + (top - BASE + 0.4) * t),
+        plan: main.at,
+        along: () => places[i * every]!,
+        width: (_, y) =>
+          (0.62 - 0.26 * ((y - BASE) / lift)) *
+          (every > 1 ? every * 0.8 : 1) *
+          (y > top - 0.1 ? 0.3 : 1),
+        proud: (_, y) => 0.85 + (y > height ? ((y - height) / extra) * 1.3 : 0),
+      });
+    }
+    const ring = places.filter((_, i) => i % d.by(1, 1, 3, 4) === 0);
+    const line = [...ring, ring[0]!].map((q) => {
+      const i = places.indexOf(q);
+      const top = height + (rise(i / every) - height) * 0.86;
+      const at = locate(main.at(top), q, 0.85 + ((top - height) / extra) * 1.3, s);
+      return [at.x, top, at.z] as const;
+    });
+    d.use('ceramic', palette.shell, 0.1, 0.5);
+    d.tube(line, 0.34, d.by(6, 4, 3, 3));
+    d.use('lightline', palette.light, 0, 0.8);
+    if (d.lod < 3)
+      d.tube(
+        line.map(([x, y, z]) => [x, y + 0.36, z] as const),
+        0.09,
+        3,
+      );
+  } else if (family === 'exo') {
+    bones(d, design);
+  } else if (family === 'lily') {
+    const count = d.by(20, 20, 10, 6);
+    const places = spaced(main.at(BASE), count, 0.5);
+    const change = main.y1;
+    const heights = [
+      ...levels(BASE - 0.4, change - 5, FLOOR * d.by(4, 8, 40, 60)),
+      ...levels(change + 5, height, FLOOR * d.by(5, 9, 40, 60)),
+    ];
+    d.use('ceramic', palette.shell, 0.1, 0.5);
+    ribs(d, {
+      count,
+      heights,
+      plan: main.at,
+      along: (i) => places[i]!,
+      width: (_, y) => (y > change ? 0.5 : 0.62) * (20 / count) * (count < 20 ? 0.75 : 1),
+      proud: () => 0.7,
+    });
+    // Rings of light mark every eighth floor.
+    d.use('lightline', palette.light, 0, 0.7);
+    if (d.lod < 2)
+      for (let y = BASE + FLOOR * 8; y < height - 6; y += FLOOR * 8)
+        moulding(d, main.at(y), y, d.around(true), [
+          [0.1, 0],
+          [0.1, 0.16],
+        ]);
+  } else if (family === 'sail') {
+    for (const body of bodies) weave(d, design, body);
+  }
+}
+
+/** White bones that part and meet again, with eye-shaped openings between them. */
+function bones(d: Draft, design: Design): void {
+  const { palette, height, bodies } = design;
+  const main = bodies[0]!;
+  const lift = height - BASE;
+  const count = d.by(16, 16, 16, 8);
+  const base = main.at(BASE);
+  const edge = measure(base);
+  const table = spaced(base, 256);
+  const place = (share: number): number => {
+    const at = (((share % 1) + 1) % 1) * 256;
+    const i = Math.floor(at);
+    const a = table[i]!;
+    const b = i === 255 ? 8 : table[i + 1]!;
+    return a + (b - a) * (at - i);
+  };
+  const waves = Math.max(2, Math.round(lift / 34));
+  const wave = lift / waves;
+  const crown = clamp(lift * 0.17, 9, 34);
+  const end = height + crown;
+  const spacing = edge.length / count;
+  const pull = (y: number): number => (y > height ? (y - height) / crown : 0);
+  const step = d.by(wave / 9, wave / 5, wave / 2, wave);
+  const heights = [
+    ...levels(BASE - 0.4, height, step),
+    ...levels(height, end, crown / d.by(7, 4, 2, 1)).slice(1),
+  ];
+  const plan = (y: number): Plan => {
+    if (y <= height) return main.at(y);
+    const t = pull(y);
+    // The bones swell out and then close to a bud above the roof garden.
+    return grow(main.at(height), 1.1 * Math.sin(t * 2.4) - t * t * t * main.at(height).hx * 0.72);
+  };
+  d.use('ceramic', palette.shell, 0.1, 0.5);
+  const swing = d.lod === 3 ? 0 : 0.44;
+  ribs(d, {
+    count,
+    heights,
+    plan,
+    along: (i, y) => {
+      const sway = Math.cos(((y - BASE) / wave) * TAU) * swing * (i % 2 ? 1 : -1);
+      return place((i + 0.5 + sway) / count);
+    },
+    width: (_, y) => {
+      const meet = Math.abs(Math.cos(((y - BASE) / wave) * TAU));
+      const slim = 1 - 0.35 * ((y - BASE) / lift);
+      return (
+        Math.min(spacing * 0.5, (0.75 + 0.5 * meet) * slim) *
+        d.by(1, 1, 1.05, 1.9) *
+        (1 - 0.6 * pull(y))
+      );
+    },
+    proud: (_, y) => 0.95 - 0.25 * ((y - BASE) / lift),
+  });
+  // A ring holds the tips together.
+  const tip = plan(end);
+  const around = columns(1, d.by(4, 2, 1, 1));
+  d.use('ceramic', palette.shell, 0.1, 0.5);
+  moulding(d, tip, end - 0.7, around, [
+    [-0.2, 0],
+    [0.95, 0.1],
+    [0.95, 0.9],
+    [-0.2, 1.1],
+  ]);
+  d.use('lightline', palette.light, 0, 0.9);
+  if (d.lod < 3)
+    moulding(d, tip, end + 0.05, around, [
+      [0.98, -0.2],
+      [0.98, 0.05],
+    ]);
+}
+
+/** Diagonal net in front of the glass. */
+function weave(d: Draft, design: Design, body: Body): void {
+  const { palette } = design;
+  const shape = body.at(body.y0);
+  const edge = measure(shape);
+  const count = Math.max(4, Math.round(edge.length / d.by(6.4, 6.4, 9, 14)));
+  const table = spaced(shape, 256);
+  const place = (share: number): number => {
+    const at = (((share % 1) + 1) % 1) * 256;
+    const i = Math.floor(at);
+    const a = table[i]!;
+    const b = i === 255 ? 8 : table[i + 1]!;
+    return a + (b - a) * (at - i);
+  };
+  // One turn for each 100 m, rounded so that the net closes at the top.
+  const lean = 1 / (edge.length * 1.75);
+  const heights = levels(body.y0, body.y1, FLOOR * d.by(1.6, 3, 5, 9));
+  d.use('ceramic', palette.shell, 0.1, 0.5);
+  for (const way of [1, -1])
+    ribs(d, {
+      count,
+      heights,
+      plan: body.at,
+      along: (i, y) => place(i / count + way * (y - body.y0) * lean),
+      width: () => d.by(0.46, 0.5, 0.85, 1.5),
+      proud: () => (way > 0 ? 0.55 : 0.5),
+      points: d.by(4, 3, 2, 2),
+    });
+  // Slab edges tie the net together.
+  const step = d.by(2, 4, 8, 16);
+  const around = d.by(columns(2, 5), columns(1, 3), columns(1, 1), columns(1, 1));
+  d.use('ceramic', palette.accent, 0.1, 0.2);
+  for (let y = body.y0 + FLOOR * step; y < body.y1 - 2; y += FLOOR * step)
+    moulding(d, shape, y, around, [
+      [0.2, 0],
+      [0.2, d.by(0.3, 0.5, 0.9, 1.4)],
+    ]);
+}

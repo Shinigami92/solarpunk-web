@@ -17,6 +17,7 @@ import {
   chunkOrigin,
 } from '../world/chunks.ts';
 import { forEachDeck, lotHeight } from '../world/greybox.ts';
+import { towerVolumes } from '../world/towers/volumes.ts';
 import type { CityPlan } from '../world/plan/plan.ts';
 import { SIDE } from '../world/plan/raster.ts';
 
@@ -107,6 +108,16 @@ export class Physics {
     ];
     for (const lot of plan.lots) {
       if (lot.floors === 0 || chunkIndex(lot.x) !== cx || chunkIndex(lot.z) !== cz) continue;
+      if (lot.roof === 'tower') {
+        for (const { x, z, angle, width, depth, bottom, top } of towerVolumes(lot)) {
+          result.push(
+            ColliderDesc.cuboid(depth / 2, (top - bottom) / 2, width / 2)
+              .setTranslation(x, (top + bottom) / 2, z)
+              .setRotation(yaw(-angle)),
+          );
+        }
+        continue;
+      }
       const half = (lotHeight(lot.floors) + 6) / 2;
       result.push(
         ColliderDesc.cuboid(lot.depth / 2, half, lot.width / 2)

@@ -1,0 +1,281 @@
+import type { Random } from '../random.ts';
+import type { Vec3 } from '../surface.ts';
+import { BASE, DEEP, PLINTH, type Design } from './design.ts';
+import type { Draft } from './draft.ts';
+import { bush, tree } from './foliage.ts';
+import { fringe, soffit } from './garden.ts';
+import { moulding, ribs, tone } from './skins.ts';
+import { columns, distanceTo, grow, locate, plan, spaced, spot, type Plan } from './shape.ts';
+
+const s = spot();
+
+/** The first four floors: an open arcade around a tall lobby, made for people on foot. */
+export function base(
+  d: Draft,
+  design: Design,
+  rng: Random,
+  ground: (x: number, z: number) => number,
+): void {
+  const { hx, hz, palette, lobby, hall } = design;
+  const site = plan(hx, hz, 1.5);
+  const around = d.by(columns(1, 3), columns(1, 2), columns(1, 1), columns(1, 1));
+  d.use('limestone', [1, 0.98, 0.94], 0.45, 0.3, 0.9);
+  d.band(site, DEEP, site, PLINTH, around);
+  d.use('paving', [1, 0.98, 0.94], 0.35, 0.3, d.by(0.85, 0.85, 0.7, 0.7));
+  d.cap(site, PLINTH, around, true);
+  soffit(d, design, hall, BASE);
+
+  // Lobby
+  const glass = columns(d.by(3, 2, 1, 1), d.by(4, 2, 1, 1));
+  d.use('curtain', [1.25, 1.1, 0.88], 0.1, 0.31, 0.8);
+  d.band(lobby, 0, lobby, BASE, glass);
+  // The beam above the arcade
+  d.use('ceramic', palette.shell, 0.15, 0.5);
+  moulding(
+    d,
+    hall,
+    BASE,
+    d.around(hall.corner > 5),
+    d.lod < 2
+      ? [
+          [-0.5, -0.55],
+          [0.1, -0.5],
+          [0.36, -0.1],
+          [0.36, 0.5],
+          [0, 0.95],
+        ]
+      : [
+          [0.2, -0.5],
+          [0.2, 0.95],
+        ],
+  );
+  arcade(d, design);
+  if (d.lod > 1) return;
+
+  d.use('lightline', palette.light, 0, 0.9);
+  moulding(d, hall, BASE, d.around(hall.corner > 5), [
+    [0.4, 0.12],
+    [0.4, 0.24],
+  ]);
+  const places = spaced(lobby, d.by(22, 12, 8, 8));
+  d.use('brass', palette.accent, 0.2, 0.4, 0.8);
+  ribs(d, {
+    count: places.length,
+    heights: [0, BASE],
+    plan: () => lobby,
+    along: (i) => places[i]!,
+    width: () => 0.16,
+    proud: () => 0.28,
+    points: 3,
+  });
+  // A gallery runs around the lobby on the second floor.
+  const deck = columns(d.by(2, 1, 1, 1), d.by(4, 2, 1, 1));
+  d.use('timber', [1, 0.86, 0.7], 0.2, 0.2, 0.7);
+  d.ledge(lobby, 6.45, deck, false, 0, 1.3);
+  d.ledge(lobby, 6.8, deck, true, 0, 1.3);
+  d.use('ceramic', palette.shell, 0.15, 0.4);
+  moulding(d, lobby, 6.45, deck, [
+    [1.3, 0],
+    [1.42, 0.2],
+    [1.3, 0.42],
+  ]);
+  d.use('lightline', palette.light, 0, 0.8);
+  moulding(d, lobby, 6.42, deck, [
+    [1.36, 0],
+    [1.36, 0.07],
+  ]);
+  for (let q = 0.2; q < 8; q += 1) {
+    if (rng.chance(0.72)) fringe(d, rng, lobby, q, q + rng.range(0.4, 0.8), 6.85, () => 1.2, 0.5, 1.5);
+  }
+  entrance(d, design, rng);
+  yard(d, design, rng, ground, site);
+}
+
+/** Columns that split and lean together into arches. */
+function arcade(d: Draft, design: Design): void {
+  const { hall, palette, family } = design;
+  const count = d.by(10, 10, 10, 6);
+  const places = spaced(hall, count, 0.5);
+  d.use('ceramic', palette.shell, 0.25, 0.5, 0.92);
+  const step = 8 / count;
+  const foot = family === 'lily' ? 1.6 : -0.75;
+  for (let i = 0; i < count; i++) {
+    const q = places[i]!;
+    const f = locate(hall, q, foot, s);
+    const fx = f.x;
+    const fz = f.z;
+    if (d.lod > 1) {
+      const t = locate(hall, q, -0.5, s);
+      d.tube(
+        [
+          [fx, 0, fz],
+          [t.x, BASE - 0.4, t.z],
+        ],
+        d.by(0.4, 0.4, 0.55, 0.75),
+        3,
+      );
+      continue;
+    }
+    const before = places[(i + count - 1) % count]!;
+    const after = places[(i + 1) % count]!;
+    for (const way of [-1, 1]) {
+      let far = way < 0 ? before : after;
+      if (way < 0 && far > q) far -= 8;
+      if (way > 0 && far < q) far += 8;
+      const points: Vec3[] = [];
+      const rows = d.by(7, 4, 1, 1);
+      for (let j = 0; j <= rows; j++) {
+        const t = j / rows;
+        const open = Math.max(0, (t - 0.3) / 0.7) ** 1.9;
+        const p = locate(hall, q + (far - q) * 0.48 * open, foot + (-0.3 - foot) * t * t, s);
+        const spread = (way * 0.13 * (1 - open)) / Math.max(0.5, step);
+        points.push([p.x + p.nz * spread, t * (BASE - 0.35), p.z - p.nx * spread]);
+      }
+      d.tube(points, (t) => 0.36 - 0.17 * Math.min(1, t * 1.5) + (t > 0.95 ? 0.12 : 0), d.by(6, 4, 3, 3));
+    }
+  }
+}
+
+/** A tall portal with a leaf-shaped canopy over the way in. */
+function entrance(d: Draft, design: Design, rng: Random): void {
+  const { hx, lobby, palette } = design;
+  const front = lobby.x + lobby.hx;
+  const half = 2.1;
+  const top = 5.2;
+  // Portal arch
+  const arch: Vec3[] = [];
+  const rows = d.by(12, 6, 3, 3);
+  for (let j = 0; j <= rows; j++) {
+    const a = Math.PI * (j / rows);
+    const x = front + 0.5;
+    const flat = Math.sign(Math.cos(a)) * Math.abs(Math.cos(a)) ** 0.55;
+    arch.push([x, PLINTH + Math.sin(a) ** 0.7 * (top - PLINTH), flat * half]);
+  }
+  d.use('brass', [1, 0.95, 0.85], 0.2, 0.4);
+  d.tube(arch, 0.17, d.by(6, 4, 3, 3));
+  d.use('window', [1.3, 1.1, 0.85], 0.05, 0.12);
+  d.quad(
+    [front + 0.35, PLINTH, half - 0.15],
+    [front + 0.35, PLINTH, -half + 0.15],
+    [front + 0.35, top - 0.9, -half + 0.15],
+    [front + 0.35, top - 0.9, half - 0.15],
+  );
+  d.use('emissive', palette.light, 0, 0.85);
+  d.block(front + 0.42, top - 0.86, 0, 0.05, top - 0.74, half - 0.3);
+  d.use('brass', [1, 0.95, 0.85], 0.2, 0.4);
+  for (const z of [-0.06, 0.06]) d.block(front + 0.45, PLINTH + 0.9, z * 2.2, 0.03, 2.2, 0.025);
+
+  // Canopy: a leaf that rises towards the street
+  const reach = hx - 0.35 - front;
+  const across = d.by(8, 4, 2, 2);
+  const along = d.by(5, 3, 2, 2);
+  const leaf = (i: number, j: number, p: Float64Array): void => {
+    const t = j / along;
+    const w = (i / across) * 2 - 1;
+    const wide = 3.9 * Math.sqrt(Math.max(0.02, 1 - (t * 0.98) ** 2.6));
+    p[0] = front + 0.2 + t * reach;
+    p[2] = -w * wide;
+    p[1] = 5.35 + t * t * 0.95 - w * w * 0.75 * (0.4 + 0.6 * t) + 0.22;
+    p[3] = p[2]! + 4;
+    p[4] = p[0]!;
+  };
+  // Seen from above, i runs to -z and j to +x, so the front faces down.
+  d.sheet(
+    across,
+    along,
+    0.2,
+    leaf,
+    () => d.use('timber', [1, 0.86, 0.7], 0.15, rng.next(), 0.8),
+    () => d.use('solar', [1, 1, 1], 0.1, 0.4),
+  );
+  const rim: Vec3[] = [];
+  const p = new Float64Array(6);
+  for (let j = 0; j <= along; j++) {
+    leaf(0, j, p);
+    rim.push([p[0]!, p[1]! + 0.1, p[2]!]);
+  }
+  for (let i = 1; i <= across; i++) {
+    leaf(i, along, p);
+    rim.push([p[0]!, p[1]! + 0.1, p[2]!]);
+  }
+  for (let j = along - 1; j >= 0; j--) {
+    leaf(across, j, p);
+    rim.push([p[0]!, p[1]! + 0.1, p[2]!]);
+  }
+  d.use('ceramic', palette.shell, 0.15, 0.5);
+  d.tube(rim, 0.15, d.by(5, 3, 3, 3));
+}
+
+/** Beds, trees, seats and small lights around the entrance. */
+function yard(
+  d: Draft,
+  design: Design,
+  rng: Random,
+  ground: (x: number, z: number) => number,
+  site: Plan,
+): void {
+  const { hx, hz, palette, lobby, hall } = design;
+  const beds: Plan[] = [];
+  for (const side of [-1, 1]) {
+    beds.push(plan(0.85, Math.max(1.4, hz * 0.2), 0.8, { x: hx - 2.1, z: side * (hz * 0.52) }));
+    beds.push(plan(Math.max(1.6, hx * 0.3), 0.75, 0.7, { x: -hx * 0.2, z: side * (hz - 1.75) }));
+  }
+  for (const bed of beds) {
+    if (ground(bed.x, bed.z) > PLINTH + 0.3) continue;
+    const around = columns(1, d.by(4, 2, 1, 1));
+    d.use('ceramic', palette.accent, 0.35, rng.next(), 0.9);
+    moulding(d, bed, PLINTH, around, [
+      [-0.1, 0],
+      [0.04, 0.3],
+      [0, 0.5],
+      [-0.12, 0.5],
+    ]);
+    d.use('planter', [1, 1.1, 0.8], 0.4, rng.next(), 0.9);
+    d.cap(bed, PLINTH + 0.44, around, true, -0.1);
+    d.use('lightline', palette.light, 0, 0.6);
+    moulding(d, bed, PLINTH, around, [
+      [-0.02, 0.04],
+      [0, 0.1],
+    ]);
+    const longX = bed.hx > bed.hz;
+    const long = longX ? bed.hx : bed.hz;
+    const count = Math.max(2, Math.round(long * d.by(1.5, 0.9, 1, 1)));
+    for (let i = 0; i < count; i++) {
+      const at = ((i + 0.5) / count) * 2 - 1;
+      const size = rng.range(0.5, 0.82);
+      bush(
+        d,
+        rng,
+        bed.x + (longX ? at * (long - 0.5) : rng.range(-0.15, 0.15)),
+        PLINTH + 0.45,
+        bed.z + (longX ? rng.range(-0.15, 0.15) : at * (long - 0.5)),
+        size,
+        size * rng.range(0.7, 1.2),
+        size,
+      );
+    }
+  }
+  for (const side of [-1, 1]) {
+    const x = hx - 2.1;
+    const z = side * hz * 0.52;
+    if (ground(x, z) < PLINTH + 0.3) tree(d, rng, x, PLINTH + 0.4, z, rng.range(4.6, 5.8));
+    // Bench beside the door
+    d.use('beam', [1, 1, 1], 0.35, rng.next());
+    const bx = lobby.x + lobby.hx + 0.95;
+    const bz = side * Math.min(hz * 0.4, 4.6);
+    d.block(bx, PLINTH + 0.38, bz, 0.25, PLINTH + 0.48, 1, 0, true);
+    d.use('ceramic', tone(palette.shell, 0.95), 0.3, 0.2);
+    d.block(bx, PLINTH, bz - 0.7, 0.2, PLINTH + 0.38, 0.08);
+    d.block(bx, PLINTH, bz + 0.7, 0.2, PLINTH + 0.38, 0.08);
+  }
+  const edge = grow(site, -0.4);
+  for (const q of spaced(edge, d.by(14, 8, 4, 4), 0.25)) {
+    const at = locate(edge, q, 0, s);
+    if (Math.abs(at.z) < 2.6 && at.x > 0) continue;
+    if (distanceTo(hall, at.x, at.z) > 1.5 || ground(at.x, at.z) > PLINTH + 0.3) continue;
+    d.use('brass', [1, 1, 1], 0.25, 0.3);
+    d.block(at.x, PLINTH, at.z, 0.05, PLINTH + 0.7, 0.05);
+    d.use('emissive', palette.light, 0, 0.8);
+    d.block(at.x, PLINTH + 0.7, at.z, 0.065, PLINTH + 0.86, 0.065);
+  }
+}

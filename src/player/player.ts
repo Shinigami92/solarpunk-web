@@ -3,7 +3,7 @@ import { clamp, lerp } from '../world/random.ts';
 import type { Intent } from './input.ts';
 import { BODY, type Physics } from './physics.ts';
 
-export type Mode = 'walk' | 'ride' | 'glide' | 'climb';
+export type Mode = 'walk' | 'ride' | 'glide' | 'climb' | 'lift';
 
 export interface PlayerEvents {
   jump(): void;
@@ -16,6 +16,11 @@ export interface PlayerEvents {
 const { walk, ride, glide } = CONFIG;
 const WATER_DEPTH = -0.75;
 
+const distance3 = (
+  a: { x: number; y: number; z: number },
+  b: { x: number; y: number; z: number },
+): number => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+
 /** Movement of the player: walking, climbing edges, cycling and gliding. */
 export class Player {
   /** Feet position after the last and the previous simulation step. */
@@ -24,6 +29,9 @@ export class Player {
   readonly velocity = { x: 0, y: 0, z: 0 };
   readonly safe = { x: 0, y: 0, z: 0 };
   mode: Mode = 'walk';
+  private route: readonly { x: number; y: number; z: number }[] = [];
+  private routeTime = 0;
+  private routeDuration = 1;
   grounded = false;
   /** Sideways tilt from cycling or gliding, for the camera and the bicycle. */
   lean = 0;
@@ -62,6 +70,45 @@ export class Player {
     this.setMode('walk');
   }
 
+  /** Carries the player along a path, for example in a glass lift. */
+  carry(path: readonly { x: number; y: number; z: number }[], duration: number): void {
+    this.route = path;
+    this.routeTime = 0;
+    this.routeDuration = duration;
+    this.velocity.x = this.velocity.y = this.velocity.z = 0;
+    this.speed = 0;
+    this.lean = 0;
+    this.grounded = false;
+    this.setMode('lift');
+  }
+
+  /** Starts softly, runs fast in the middle and arrives softly. */
+  private stepLift(delta: number): void {
+    this.routeTime = Math.min(this.routeDuration, this.routeTime + delta);
+    const t = this.routeTime / this.routeDuration;
+    const eased = t * t * t * (t * (t * 6 - 15) + 10);
+    const { route, position } = this;
+    let total = 0;
+    for (let i = 1; i < route.length; i++) total += distance3(route[i - 1]!, route[i]!);
+    let rest = eased * total;
+    for (let i = 1; i < route.length; i++) {
+      const from = route[i - 1]!;
+      const to = route[i]!;
+      const length = distance3(from, to);
+      if (rest > length && i < route.length - 1) {
+        rest -= length;
+        continue;
+      }
+      const share = clamp(rest / (length || 1), 0, 1);
+      position.x = lerp(from.x, to.x, share);
+      position.y = lerp(from.y, to.y, share);
+      position.z = lerp(from.z, to.z, share);
+      break;
+    }
+    if (t < 1) return;
+    this.teleport(position.x, position.y, position.z);
+  }
+
   get groundSpeed(): number {
     return Math.hypot(this.velocity.x, this.velocity.z);
   }
@@ -85,6 +132,10 @@ export class Player {
 
     if (this.mode === 'climb') {
       this.stepClimb(delta);
+      return;
+    }
+    if (this.mode === 'lift') {
+      this.stepLift(delta);
       return;
     }
     if (intent.bicycle) this.toggleBicycle(yaw);

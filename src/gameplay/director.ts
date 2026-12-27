@@ -6,12 +6,13 @@ import { districtAt } from '../world/plan/streets.ts';
 import { BloomField } from './bloom.ts';
 import { ladderTest, type Goals, type Heart, type Seed } from './goals.ts';
 import { LightChain, Sluices, Switches, VineTrail, WindHead } from './puzzles.ts';
+import { createTowerLifts, type TowerLift } from './towers.ts';
 import { ABILITY_OF, Progress, type Ability, type Storage } from './state.ts';
 
 /** Something the player can use when standing close to it. */
 export interface Control {
   id: string;
-  site: SiteId | 'stop';
+  site: SiteId | 'stop' | 'tower';
   index: number;
   x: number;
   y: number;
@@ -35,6 +36,7 @@ export interface DirectorEvents {
   sense(seeds: Seed[]): void;
   needSeed(): void;
   travel(control: Control): void;
+  lift(control: Control): void;
   finale(): void;
 }
 
@@ -58,6 +60,8 @@ export class Director {
   readonly vine: VineTrail;
   /** Columns of rising water at the canals, once the water runs. */
   readonly lifts: { x: number; y: number; z: number; top: number }[] = [];
+  /** Glass lifts of the skyscrapers. They run where the city is awake. */
+  readonly towers: TowerLift[];
   /** Text for the key hint, or an empty string. */
   prompt = '';
   target: Control | Heart | undefined;
@@ -88,6 +92,7 @@ export class Director {
     this.vine = new VineTrail(goals.vine.length);
     for (const seed of goals.seeds) this.seedCells.add(seed.x, seed.z, seed);
     for (const heart of goals.hearts) this.heartCells.add(heart.x, heart.z, heart);
+    this.towers = createTowerLifts(plan);
     this.placeControls();
     this.placeLifts();
     player.ladder = ladderTest(goals.trellises);
@@ -151,6 +156,7 @@ export class Director {
     for (const { x, z, square } of DISTRICTS) {
       this.control('stop', this.controls.length, x + square * 0.6, z + 4);
     }
+    this.towers.forEach(({ foot }, i) => this.control('tower', i, foot.x, foot.z));
   }
 
   /** World position of a cell of the light chain. */
@@ -200,8 +206,13 @@ export class Director {
     this.bloom.update(delta);
     this.collectSeeds(x, y, z);
     this.followVine(x, y, z);
-    this.findTarget(x, y, z);
-    if (use) this.use();
+    if (this.player.mode === 'lift') {
+      this.target = undefined;
+      this.prompt = '';
+    } else {
+      this.findTarget(x, y, z);
+      if (use) this.use();
+    }
     this.senseTimer = Math.max(0, this.senseTimer - delta);
     if (sense && this.progress.has('sense') && this.senseTimer === 0) {
       this.senseTimer = 4;
@@ -277,7 +288,16 @@ export class Director {
     });
   }
 
+  /** Whether the lift of a skyscraper has power. */
+  liftRuns(index: number): boolean {
+    const { foot } = this.towers[index]!;
+    return this.bloom.at(foot.x, foot.z) > 0.3;
+  }
+
   private describe({ site, index }: Control): string {
+    if (site === 'tower') {
+      return this.liftRuns(index) ? 'Take the lift to the sky garden' : 'The lift sleeps';
+    }
     if (site === 'stop') return this.progress.has('tram') ? 'Take the tram' : '';
     if (this.progress.sites.has(site)) return '';
     if (site === 'solar') return 'Turn the mirror';
@@ -298,6 +318,13 @@ export class Director {
     const { site, index } = target;
     if (site === 'stop') {
       this.events.travel?.(target);
+      return;
+    }
+    if (site === 'tower') {
+      if (!this.liftRuns(index)) return;
+      const { path, roof, foot } = this.towers[index]!;
+      this.player.carry(path, 3 + (roof.y - foot.y) / 26);
+      this.events.lift?.(target);
       return;
     }
     if (site === 'solar') this.solar.turn(index);

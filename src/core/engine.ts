@@ -238,7 +238,8 @@ export async function createGame(
     const { progress, prompt, target } = director;
     const passive =
       (target && !('site' in target) && progress.carried === 0) ||
-      (target && 'site' in target && target.id === 'wind-3' && !director.wind.free);
+      (target && 'site' in target && target.id === 'wind-3' && !director.wind.free) ||
+      (target && 'site' in target && target.site === 'tower' && !director.liftRuns(target.index));
     const next = {
       prompt,
       usable: !passive,
@@ -273,6 +274,12 @@ export async function createGame(
     rig.update(player, alpha, input.yaw, input.pitch, Math.min(delta / 1000, 0.1));
     city.update(player.position.x, player.position.z);
     bloom.update();
+    view.showCabin(
+      camera.position.x,
+      camera.position.y - CONFIG.camera.eyeHeight,
+      camera.position.z,
+      player.mode === 'lift',
+    );
     gear.update(camera, player, input.yaw, Math.min(delta / 1000, 0.1));
     effects.update(Math.min(delta / 1000, 0.1));
     view.update(running ? Math.min(delta / 1000, 0.1) : 0);

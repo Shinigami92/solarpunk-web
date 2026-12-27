@@ -99,7 +99,9 @@ export function createDebugApi(host: DebugHost) {
     dusk: (value: number) => host.dusk(value),
     stats: () => host.stats(),
     /** Positions of everything that can be collected, planted or used. */
-    goals: () => ({ ...director.goals, controls: director.controls }),
+    goals: () => ({ ...director.goals, controls: director.controls, towers: director.towers }),
+    /** Lets an area bloom at once, for pictures. */
+    bloom: (x: number, z: number, radius: number) => director.bloom.add(x, z, radius, 0),
     progress: () => ({
       seeds: [...director.progress.seeds],
       hearts: [...director.progress.hearts],

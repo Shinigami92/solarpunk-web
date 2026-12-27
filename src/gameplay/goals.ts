@@ -5,6 +5,7 @@ import type { CityPlan } from '../world/plan/plan.ts';
 import { SpatialHash } from '../world/plan/raster.ts';
 import { CLEARINGS, districtAt } from '../world/plan/streets.ts';
 import { Random } from '../world/random.ts';
+import { terracePlaces } from './towers.ts';
 
 const SEED = 6021;
 
@@ -15,7 +16,8 @@ export const HEARTS_PER_DISTRICT = 10;
 /** Number of roofs that the vine crosses. */
 export const VINE_LENGTH = 6;
 
-export type SeedPlace = 'street' | 'roof' | 'hidden';
+/** Seeds on towers lie on terraces of skyscrapers, reached by lift and glider. */
+export type SeedPlace = 'street' | 'roof' | 'hidden' | 'tower';
 
 export interface Seed {
   id: number;
@@ -105,7 +107,7 @@ export function createGoals(plan: CityPlan): Goals {
     plan.water.edge.sample(x, z) > 2 && !near.some(x, z, 24, (lot) => inside(lot, x, z, margin));
 
   const spots = new Map<DistrictId, Record<SeedPlace | 'heart', Spot[]>>(
-    DISTRICTS.map(({ id }) => [id, { street: [], roof: [], hidden: [], heart: [] }]),
+    DISTRICTS.map(({ id }) => [id, { street: [], roof: [], hidden: [], tower: [], heart: [] }]),
   );
   const put = (kind: SeedPlace | 'heart', x: number, y: number, z: number): void => {
     spots.get(districtAt(x, z).id)![kind].push({ x, y, z });
@@ -135,6 +137,10 @@ export function createGoals(plan: CityPlan): Goals {
   for (const lot of terraces) {
     if (lot.floors <= 4) put('roof', lot.x, lot.y + lotHeight(lot.floors), lot.z);
   }
+  for (const lot of buildings) {
+    if (lot.roof !== 'tower') continue;
+    for (const { x, y, z } of terracePlaces(lot)) if (y > lot.y + 24) put('tower', x, y, z);
+  }
   for (let x = -HALF + 70; x < HALF - 70; x += 9) {
     for (let z = -HALF + 70; z < HALF - 90; z += 9) {
       const edge = plan.streetEdge.sample(x, z);
@@ -157,10 +163,12 @@ export function createGoals(plan: CityPlan): Goals {
     for (const spot of spread(rng, options.heart, HEARTS_PER_DISTRICT, takenHearts, reach * 0.36)) {
       hearts.push({ id: hearts.length, district, ...spot });
     }
+    const high = options.tower.length >= 8 ? 3 : 0;
     const counts: [SeedPlace, number][] = [
       ['street', 4],
-      ['roof', 4],
-      ['hidden', SEEDS_PER_DISTRICT - 8],
+      ['tower', high],
+      ['roof', 4 - Math.min(high, 2)],
+      ['hidden', SEEDS_PER_DISTRICT - 8 - Math.max(0, high - 2)],
     ];
     for (const [place, count] of counts) {
       for (const spot of spread(rng, options[place], count, takenSeeds, reach * 0.34)) {

@@ -4,6 +4,7 @@ import {
   CylinderGeometry,
   Euler,
   Group,
+  InstancedBufferAttribute,
   InstancedMesh,
   Matrix4,
   Mesh,
@@ -16,6 +17,7 @@ import {
   type BufferGeometry,
   type Material,
 } from 'three/webgpu';
+import { attribute } from 'three/tsl';
 import type { Control, Director } from '../gameplay/director.ts';
 import { SITES } from '../world/plan/layout.ts';
 import { Blossoms } from './blossoms.ts';
@@ -44,6 +46,8 @@ export class GoalView {
   private readonly head = new Object3D();
   private readonly basins: Glow[] = [];
   private readonly receiver: Glow;
+  private readonly shafts: { pads: InstancedMesh; lines: InstancedMesh; power: Float32Array };
+  private readonly cabin: Group;
   private readonly matrix = new Matrix4();
   private readonly spot = new Vector3();
   private readonly turn = new Quaternion();
@@ -126,7 +130,11 @@ export class GoalView {
     this.beam.castShadow = false;
     this.group.add(this.flowers.mesh, this.vines.mesh);
 
-    for (const control of director.controls) this.addControl(control);
+    for (const control of director.controls) {
+      if (control.site !== 'tower') this.addControl(control);
+    }
+    this.shafts = this.addTowerLifts();
+    this.cabin = this.createCabin();
     this.receiver = this.addSites();
     this.refresh(true);
   }
@@ -293,6 +301,84 @@ export class GoalView {
     this.group.add(place);
     this.controls.set(id, head);
     if (index >= 0) this.lights.set(id, light);
+  }
+
+  /** Light pads in front of the towers and the line of light that their lifts follow. */
+  private addTowerLifts(): { pads: InstancedMesh; lines: InstancedMesh; power: Float32Array } {
+    const { towers } = this.director;
+    const light = (strength: number): MeshStandardNodeMaterial => {
+      const material = new MeshStandardNodeMaterial({ color: 0x20302e, roughness: 0.4 });
+      material.emissiveNode = attribute<'vec3'>('power', 'vec3').mul(strength);
+      return material;
+    };
+    const pads = this.many(
+      merged(
+        new TorusGeometry(1.12, 0.035, 8, 64).rotateX(Math.PI / 2).translate(0, 0.05, 0),
+        new TorusGeometry(0.82, 0.018, 8, 56).rotateX(Math.PI / 2).translate(0, 0.045, 0),
+      ),
+      light(3.4),
+      towers.length,
+    );
+    const lines = this.many(
+      new CylinderGeometry(0.07, 0.07, 1, 8, 1, true).translate(0, 0.5, 0),
+      light(4.5),
+      towers.length,
+    );
+    lines.castShadow = false;
+    const power = new Float32Array(towers.length * 3);
+    for (const mesh of [pads, lines]) {
+      mesh.geometry.setAttribute('power', new InstancedBufferAttribute(power, 3));
+    }
+    towers.forEach(({ foot, path }, i) => {
+      const [, low, high] = path;
+      this.put(pads, i, foot.x, foot.y + 0.03, foot.z);
+      this.put(lines, i, low!.x, foot.y + 5, low!.z, 0, 1, high!.y - foot.y - 6, 1);
+    });
+    return { pads, lines, power };
+  }
+
+  /** Round glass cabin around the player during the ride. */
+  private createCabin(): Group {
+    const cabin = new Group();
+    const frame = this.solid(
+      merged(
+        new CylinderGeometry(1.1, 1.1, 0.06, 48).translate(0, -0.03, 0),
+        new TorusGeometry(1.1, 0.03, 8, 64).rotateX(Math.PI / 2).translate(0, 1.02, 0),
+        new TorusGeometry(1.1, 0.045, 8, 64).rotateX(Math.PI / 2).translate(0, 2.5, 0),
+      ),
+      ceramic(),
+    );
+    const ring = new Mesh(
+      new TorusGeometry(1.06, 0.018, 8, 64).rotateX(Math.PI / 2).translate(0, 0.03, 0),
+      glowing(0x8ff5d8, 3),
+    );
+    cabin.add(frame, ring);
+    cabin.visible = false;
+    this.group.add(cabin);
+    return cabin;
+  }
+
+  private updateTowerLifts(delta: number): void {
+    const { pads, lines, power } = this.shafts;
+    const { director } = this;
+    let changed = false;
+    director.towers.forEach((_, i) => {
+      const goal = director.liftRuns(i) ? 1 : 0.015;
+      const value = power[i * 3 + 1]! / 0.85;
+      if (Math.abs(goal - value) < 0.002) return;
+      const next = value + (goal - value) * (1 - Math.exp(-1.4 * delta));
+      power.set([next * 0.45, next * 0.85, next * 0.68], i * 3);
+      changed = true;
+    });
+    if (changed) {
+      for (const mesh of [pads, lines]) mesh.geometry.getAttribute('power').needsUpdate = true;
+    }
+  }
+
+  /** Moves the cabin with the player. */
+  showCabin(x: number, y: number, z: number, visible: boolean): void {
+    this.cabin.visible = visible;
+    this.cabin.position.set(x, y, z);
   }
 
   /** The larger machines of the five sites. Returns the light that receives the sun beam. */
@@ -481,6 +567,7 @@ export class GoalView {
     };
     director.controls.forEach(({ id, site, index }) => {
       if (site === 'tram') lit(id, powered.includes(index));
+      else if (site === 'tower') return;
       else if (site === 'stop') lit(id, progress.has('tram'));
       else if (site === 'wind')
         lit(id, index < 3 ? director.wind.clamps[index]! : director.wind.free);
@@ -493,6 +580,7 @@ export class GoalView {
     const { director, time } = this;
     const { goals, progress } = director;
     const ease = 1 - Math.exp(-7 * delta);
+    this.updateTowerLifts(delta);
     this.flowers.update(delta);
     this.vines.update(delta);
     for (const { id, x, y, z } of goals.seeds) {

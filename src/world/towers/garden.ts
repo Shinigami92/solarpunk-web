@@ -1,0 +1,288 @@
+import type { Random } from '../random.ts';
+import type { Design, Terrace } from './design.ts';
+import type { Draft, Tint } from './draft.ts';
+import { bush, tree, vine } from './foliage.ts';
+import { columns, distanceTo, grow, locate, measure, spaced, spot, type Plan } from './shape.ts';
+
+const s = spot();
+
+const FRESH: readonly Tint[] = [
+  [0.85, 1.1, 0.62],
+  [1.1, 1.25, 0.62],
+  [0.7, 1, 0.72],
+];
+
+/** A strip of plants along an edge: ragged on top, hanging down in front. */
+export function fringe(
+  d: Draft,
+  rng: Random,
+  shape: Plan,
+  q0: number,
+  q1: number,
+  y: number,
+  out: (q: number) => number,
+  up: number,
+  down: number,
+): void {
+  const a = locate(shape, q0, 0, s);
+  const ax = a.x;
+  const az = a.z;
+  const m = locate(shape, (q0 + q1) / 2, 0, s);
+  const mx = m.x;
+  const mz = m.z;
+  const e = locate(shape, q1, 0, s);
+  const length = Math.hypot(mx - ax, mz - az) + Math.hypot(e.x - mx, e.z - mz);
+  const closed = q1 - q0 > 7.99;
+  const around = closed ? measure(shape).length : length;
+  const count = Math.max(1, Math.round(around / d.by(0.8, 1.7, 4.5, 9)));
+  const rows = d.by(3, 2, 1, 1);
+  const base = rng.pick(FRESH);
+  const hue: number[] = [];
+  const high: number[] = [];
+  const low: number[] = [];
+  const far: number[] = [];
+  for (let i = 0; i <= count; i++) {
+    const tooth = d.lod < 2 ? (i % 2 ? 1 : 0.5) : 0.9;
+    hue.push(rng.range(0.7, 1.35));
+    high.push(up * tooth * rng.range(0.6, 1.25));
+    low.push(down * (d.lod < 2 ? (i % 2 ? 0.4 : 1) : 0.8) * rng.range(0.5, 1.2));
+    far.push(rng.range(0.16, 0.5));
+  }
+  d.use('planter', base, 0.35, rng.next(), 0.95);
+  d.grid(
+    count,
+    rows,
+    false,
+    (i, j, p) => {
+      const q = q0 + ((q1 - q0) * i) / count;
+      const o = out(q);
+      const level = rows === 3 ? j : rows === 2 ? [0, 2, 3][j]! : [0, 3][j]!;
+      const at = locate(
+        shape,
+        q,
+        o + (level === 0 ? 0.28 : level === 1 ? far[i]! + 0.15 : level === 2 ? far[i]! * 0.9 : -0.12),
+        s,
+      );
+      p[0] = at.x;
+      p[1] =
+        y + (level === 0 ? -low[i]! : level === 1 ? -0.1 : level === 2 ? high[i]! * 0.55 : high[i]!);
+      p[2] = at.z;
+      p[3] = (around * i) / count;
+      p[4] = p[1]!;
+      p[5] = level === 0 ? 0.7 : 1;
+    },
+    (i, j) => {
+      const f = hue[i]! * (0.72 + (0.45 * j) / rows);
+      return [base[0] * f, base[1] * f, base[2] * f];
+    },
+  );
+}
+
+/** A roof garden or an open sky garden: floor, lip, beds, trees, seats and light. */
+export function garden(d: Draft, design: Design, terrace: Terrace, rng: Random): void {
+  const { palette } = design;
+  const { y, outline, core, slab } = terrace;
+  const round = Math.max(outline.corner, outline.other) > 5;
+  const around = d.around(round);
+  const edge = measure(outline);
+  const free = edge.length;
+
+  if (slab > 0) {
+    d.use('ceramic', palette.shell, 0.12, 0.4);
+    const profile: readonly (readonly [number, number])[] =
+      d.lod < 2
+        ? [
+            [-0.7, -slab],
+            [-0.12, -slab * 0.7],
+            [0, -slab * 0.25],
+            [-0.04, 0.24],
+          ]
+        : [
+            [-0.5, -slab],
+            [0, 0.24],
+          ];
+    d.grid(around.length, profile.length - 1, true, (i, j, p) => {
+      const [o, up] = profile[j]!;
+      const at = locate(outline, around[i % around.length]!, o, s);
+      p[0] = at.x;
+      p[1] = y + up;
+      p[2] = at.z;
+      p[3] = i;
+      p[4] = up;
+    });
+    d.use('timber', palette.accent, 0.2, 0.3, 0.6);
+    d.cap(outline, y - slab, around, false, d.lod < 2 ? -0.7 : -0.5);
+  } else {
+    // The facade ends in a rounded lip.
+    d.use('ceramic', palette.shell, 0.12, 0.4);
+    const profile: readonly (readonly [number, number])[] =
+      d.lod < 2
+        ? [
+            [0, -0.9],
+            [0.38, -0.55],
+            [0.42, 0.05],
+            [0.2, 0.28],
+          ]
+        : [
+            [0.3, d.by(0, 0, -0.9, -1.6)],
+            [0.2, 0.28],
+          ];
+    d.grid(around.length, profile.length - 1, true, (i, j, p) => {
+      const [o, up] = profile[j]!;
+      const at = locate(outline, around[i % around.length]!, o, s);
+      p[0] = at.x;
+      p[1] = y + up;
+      p[2] = at.z;
+      p[3] = i;
+      p[4] = up;
+    });
+  }
+  const lip = slab > 0 ? -0.04 : 0.2;
+  // Paving in the middle, planting along the edge
+  if (d.lod < 2) {
+    d.use('ceramic', palette.shell, 0.15, 0.4);
+    d.ledge(outline, y + (slab > 0 ? 0.24 : 0.28), around, true, lip - 0.35, lip);
+    d.use(rng.chance(0.55) ? 'timber' : 'paving', [1, 0.95, 0.88], 0.3, rng.next(), 0.95);
+    d.cap(outline, y, around, true, lip - 0.3);
+    d.use('lightline', palette.light, 0, 0.75);
+    moulding2(d, outline, y, around, slab > 0 ? 0.02 : 0.44);
+  } else {
+    d.use('planter', [0.95, 1.1, 0.7], 0.3, 0.2, 0.95);
+    d.cap(outline, y, around, true, lip - 0.05);
+  }
+
+  // Beds along the edge. The view side stays open.
+  const count = Math.round(free / d.by(1.75, 2.8, 7, 13));
+  const places = spaced(outline, count, 0.3);
+  const width = d.by(1, 1.15, 2, 3);
+  const keep = ((terrace.open % 8) + 8) % 8;
+  const bed = d.lod < 2 ? FRESH[1]! : FRESH[0]!;
+  let from = -1;
+  const beds: [number, number][] = [];
+  const isOpen = (q: number): boolean => {
+    const gap = Math.abs(((q - keep + 12) % 8) - 4);
+    return gap < 0.62;
+  };
+  for (let i = 0; i <= 32; i++) {
+    const q = keep + (i / 32) * 8;
+    const planted = !isOpen(q) && i < 32;
+    if (planted && from < 0) from = q;
+    if (!planted && from >= 0) {
+      beds.push([from, q]);
+      from = -1;
+    }
+  }
+  if (d.lod < 2)
+    for (const [q0, q1] of beds) {
+      // Low curb with soil behind it
+      const parts = Math.max(3, Math.round((q1 - q0) * d.by(4, 2, 1, 1)));
+      d.use('ceramic', palette.accent, 0.3, 0.2);
+      d.grid(parts, 1, false, (i, j, p) => {
+        const q = q1 + ((q0 - q1) * i) / parts;
+        const at = locate(outline, q, lip - 1.75 + (j ? 0.04 : 0), s);
+        p[0] = at.x;
+        p[1] = y + (j ? 0.34 : 0);
+        p[2] = at.z;
+        p[3] = i;
+        p[4] = j * 0.34;
+      });
+      d.use('planter', bed, 0.4, rng.next(), 0.85);
+      d.grid(parts, 1, false, (i, j, p) => {
+        const q = q0 + ((q1 - q0) * i) / parts;
+        const at = locate(outline, q, j ? lip - 1.72 : lip - 0.33, s);
+        p[0] = at.x;
+        p[1] = y + 0.34;
+        p[2] = at.z;
+        p[3] = at.x;
+        p[4] = at.z;
+      });
+    }
+  for (const q of places) {
+    if (isOpen(q)) continue;
+    const at = locate(outline, q, lip - 0.95, s);
+    const { x, z, nx, nz } = at;
+    const size = rng.range(0.62, 1.15) * width;
+    if (core && distanceTo(core, x, z) < size * 0.5) continue;
+    bush(d, rng, x, y + 0.2, z, size, size * rng.range(0.7, 1.15), size, 0.8);
+    if (rng.chance(d.by(0.6, 0.6, 0.8, 0.6)))
+      vine(
+        d,
+        rng,
+        x + nx * 1.1,
+        y + 0.3,
+        z + nz * 1.1,
+        nx,
+        nz,
+        d.by(1.8, 2.8, 6, 10),
+        rng.range(1.4, 4.2),
+      );
+  }
+
+  // Trees stand at the corners, away from the free side.
+  const tall = Math.min(terrace.headroom - 1.2, 7.5);
+  const corners = [1.5, 3.5, 5.5, 7.5].filter((q) => !isOpen(q));
+  for (const q of corners) {
+    if (d.lod === 3 && rng.chance(0.4)) continue;
+    const at = locate(outline, q + rng.range(-0.25, 0.25), -1.5, s);
+    const { x, z } = at;
+    if (core && distanceTo(core, x, z) < 0.8) continue;
+    tree(d, rng, x, y + 0.3, z, Math.max(3.4, tall * rng.range(0.6, 1)));
+  }
+  if (d.lod > 1) return;
+
+  // Seats face the view.
+  const seat = locate(outline, keep, -2.6, s);
+  const { x, z, nx, nz } = seat;
+  const angle = Math.atan2(nz, nx);
+  for (const side of [-1, 1]) {
+    const bx = x - nz * side * 1.7;
+    const bz = z + nx * side * 1.7;
+    if (core && distanceTo(core, bx, bz) < 1) continue;
+    d.use('beam', [1, 1, 1], 0.3, rng.next());
+    d.block(bx, y + 0.36, bz, 0.26, y + 0.46, 0.9, angle, true);
+    d.use('ceramic', palette.shell, 0.2, 0.3);
+    d.block(bx - nz * 0.6, y, bz + nx * 0.6, 0.2, y + 0.36, 0.08, angle);
+    d.block(bx + nz * 0.6, y, bz - nx * 0.6, 0.2, y + 0.36, 0.08, angle);
+  }
+  for (const q of spaced(outline, 6, 0.2)) {
+    const at = locate(outline, q, -2.05, s);
+    if (core && distanceTo(core, at.x, at.z) < 0.4) continue;
+    d.use('brass', [1, 1, 1], 0.2, 0.2);
+    d.tube(
+      [
+        [at.x, y, at.z],
+        [at.x, y + 0.8, at.z],
+      ],
+      0.035,
+      3,
+    );
+    d.use('emissive', palette.light, 0, 0.7);
+    d.block(at.x, y + 0.8, at.z, 0.07, y + 1, 0.07);
+  }
+}
+
+function moulding2(d: Draft, shape: Plan, y: number, around: readonly number[], out: number): void {
+  d.grid(around.length, 1, true, (i, j, p) => {
+    const at = locate(shape, around[i % around.length]!, out, s);
+    p[0] = at.x;
+    p[1] = y - 0.28 + j * 0.1;
+    p[2] = at.z;
+    p[3] = i;
+    p[4] = j * 0.1;
+  });
+}
+
+/** Warm ceiling of an open garden or arcade with rings of light. */
+export function soffit(d: Draft, design: Design, shape: Plan, y: number): void {
+  const { palette } = design;
+  const around = d.around(Math.max(shape.corner, shape.other) > 5);
+  d.use('timber', [1, 0.86, 0.7], 0.15, 0.4, 0.62);
+  d.cap(shape, y, around, false);
+  if (d.lod > 1) return;
+  d.use('lightline', palette.light, 0, 0.9);
+  for (const inset of [1.1, 3.1]) {
+    const inner = grow(shape, -inset);
+    if (inner.hx < 1.5 || inner.hz < 1.5) continue;
+    d.ledge(inner, y - 0.03, columns(2, d.by(4, 2, 1, 1)), false, -0.16, 0);
+  }
+}
