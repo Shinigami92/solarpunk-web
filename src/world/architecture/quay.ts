@@ -325,7 +325,7 @@ function drawRing(pen: Pen, s: number, y: number): void {
   pen.tube(ring, 0.018, 4);
 }
 
-/** Low plants along the back of the strip and over its edge. */
+/** Low plants along the back of the strip. */
 function drawPlanting(
   pen: Pen,
   length: number,
@@ -333,22 +333,7 @@ function drawPlanting(
   seed: number,
   shelf: (s: number) => number,
 ): void {
-  const from = length * (0.08 + 0.3 * seed);
-  const to = Math.min(length * 0.95, from + 3 + 4 * ((seed * 7) % 1));
   use(pen, paint('planter', [1, 1, 1], 0.6), 0.95, 0.5);
-  const columns = Math.round((to - from) / 0.26);
-  pen.grid(4, columns, (i, j): Spot => {
-    const t = j / columns;
-    const s = lerp(from, to, t);
-    const k = Math.min(1, Math.sin(Math.PI * t) * 1.8);
-    const strand = 0.5 + 0.5 * Math.sin(j * 2.4 + seed * 20);
-    const drop = k * (0.22 + 0.2 * Math.sin(j * 0.55 + seed * 9) + 0.42 * strand);
-    if (i === 4) return [s, top(s) + 0.055, -0.12 - 0.2 * k];
-    if (i === 3) return [s, top(s) + 0.07 + 0.07 * k, 0.14];
-    if (i === 2) return [s, top(s) + 0.05 * k, 0.36 + 0.05 * k];
-    if (i === 1) return [s, top(s) - 0.12 - drop * 0.5, 0.38 + 0.05 * k];
-    return [s, top(s) - 0.14 - drop, 0.32];
-  });
   pen.grid(2, 8, (i, j): Spot => {
     const t = j / 8;
     const s = lerp(length * 0.1, length * 0.9, t);

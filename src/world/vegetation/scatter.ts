@@ -6,7 +6,7 @@ import { createTowerLifts } from '../../gameplay/towers.ts';
 import type { CityPlan } from '../plan/plan.ts';
 import { SpatialHash } from '../plan/raster.ts';
 import { CLEARINGS, districtAt } from '../plan/streets.ts';
-import { clamp, fbm2, hash, noise2, Random, smoothstep } from '../random.ts';
+import { clamp, fbm2, hash, lerp, noise2, Random, smoothstep } from '../random.ts';
 import { footprint } from '../street/kinds.ts';
 import { buildTracks } from '../life/tram.ts';
 import type { Furniture } from '../street/furniture.ts';
@@ -513,6 +513,45 @@ function facade(s: Scatter, lot: Lot): void {
   }
 }
 
+/** Trailing plants that hang over the walls of the canals and the river. */
+function quayside(s: Scatter): void {
+  for (const { x, z, samples, seed, stairs } of s.site.plan.quays) {
+    if (!near(s, x, z, 30)) continue;
+    const rng = new Random(hash(SEED + 45, Math.floor(seed * 1e6)));
+    let at = 0;
+    for (let i = 1; i < samples.length; i++) {
+      const a = samples[i - 1]!;
+      const b = samples[i]!;
+      const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      for (; at < length; at += rng.range(0.75, 1.15)) {
+        const t = at / length;
+        const [px, pz, nx, nz, top] = a.map((value, k) => lerp(value, b[k]!, t)) as [
+          number,
+          number,
+          number,
+          number,
+          number,
+        ];
+        const scale = rng.range(0.55, 0.8);
+        const share = rng.range(0.45, 0.95);
+        // Stretches with plants take turns with bare stone. Stairs stay free.
+        if (stairs || noise2(px / 5.5, pz / 5.5, SEED + 46) < 0.08) continue;
+        const wx = px + nx * 0.33;
+        const wz = pz + nz * 0.33;
+        if (!s.owns(wx, wz)) continue;
+        const drop = Math.max(0.5, top - 0.25) * share;
+        s.add('trailing', wx, wz, rng, {
+          yaw: Math.atan2(nz, nx),
+          y: top + 0.05,
+          scale,
+          stretch: clamp(drop / (PLANT_SIZE.trailing.height * scale), 0.42, 1.4),
+        });
+      }
+      at -= length;
+    }
+  }
+}
+
 /** A few trees around the squares, inside of their ring street. The middle stays open. */
 function squares(s: Scatter): void {
   for (const [index, { id, x, z, radius }] of CLEARINGS.entries()) {
@@ -938,6 +977,7 @@ export function scatterChunk(
   streetTrees(s);
   squares(s);
   waterside(s);
+  quayside(s);
   for (const lot of plan.lots) {
     if (!near(s, lot.x, lot.z, 24)) continue;
     if (lot.floors === 0) garden(s, lot);

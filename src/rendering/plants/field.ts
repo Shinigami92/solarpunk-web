@@ -69,6 +69,7 @@ import {
   bumpedNormal,
   cardFacing,
   coverageBoost,
+  crossFade,
   ditherPattern,
   growthOf,
   LeafMaterial,
@@ -447,8 +448,8 @@ export class PlantField {
           ),
         );
         const d = plantDistance(root, this.eye as unknown as V3).div(detail);
-        const first = clamp(d.sub(near.x).div(near.y), 0, 1);
-        const last = clamp(d.sub(near.z).div(near.w), 0, 1);
+        const first = crossFade(d as unknown as F, near.x, near.y, seed);
+        const last = crossFade(d as unknown as F, near.z, near.w, seed);
         const isNear = float(cluster).lessThan(speciesRow(table, species, ROW.clusters).z);
         vFade.assign(vec3(select(isNear, vec2(1, first), vec2(first, last)), openness(grown)));
       }
@@ -580,7 +581,7 @@ export class PlantField {
       vView.assign(vec4(floor(azimuth), fract(azimuth), steep, size.w));
       const reach = speciesRow(table, species, ROW.reach);
       const d = plantDistance(root, this.eye as unknown as V3).div(detail);
-      const fade = clamp(d.sub(reach.z).div(reach.w), 0, 1);
+      const fade = crossFade(d as unknown as F, reach.z, reach.w, b.z as unknown as F);
       vTurn.assign(vec4(cos(b.x), sin(b.x), fade, grown));
       const colors = plantColors(table, species, b.z, grown, root.xz as unknown as V2);
       vColors[0]!.assign(colors.dark);

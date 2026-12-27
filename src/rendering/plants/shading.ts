@@ -8,6 +8,7 @@ import {
   dot,
   float,
   Fn,
+  clamp,
   fract,
   fwidth,
   interleavedGradientNoise,
@@ -204,6 +205,16 @@ export const surfaceColor = Fn(
 /** Screen pattern for cross-fades. Two levels with the same fade value never cover a pixel twice. */
 export const ditherPattern = (): F =>
   (interleavedGradientNoise as unknown as (p: Node) => F)(screenCoordinate.xy);
+
+/**
+ * Progress from one level of detail to the next. Every plant has its own place for this within the
+ * whole range, because a plant that stands in the middle of a long cross-fade looks full of holes.
+ */
+export const crossFade = (distance: F, from: F, range: F, seed: F): F => {
+  const short = range.mul(0.14);
+  const start = from.add(range.sub(short).mul(fract(seed.mul(7.31))));
+  return clamp(distance.sub(start).div(short), 0, 1) as unknown as F;
+};
 
 /** Smaller mipmaps lose coverage. This keeps leaves from getting thin in the distance. */
 export const coverageBoost = (uv: Node<'vec2'>, size: number): F => {
