@@ -22,6 +22,7 @@ Read this first when starting or resuming. The task is in `prompt.md`.
 ## Decisions
 
 - The run started in the session that wrote the prompt, at 01:18
+- Top priorities from the user: stunning visuals and a fun gameplay loop. `GAMEPLAY.md` describes the loop.
 - `FEATURES.md` is the triage of the AAA feature list that the user sent at about 01:25. Work through it step by step and keep its status current.
 - TypeScript stays on version 6, because `vue-tsc` can't use version 7 yet
 - Imports inside `src` end in `.ts`, so that Node can run the world generator directly (`node scripts/render-map.ts`). No parameter properties or enums in `src/world`.

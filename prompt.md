@@ -1,5 +1,12 @@
 Build a first-person solarpunk city exploration game that runs entirely in the browser on WebGPU and deploys as a static GitHub Pages site. It should look like a AAA game: a screenshot on the high preset should pass for a modern big-budget title, not a Three.js demo.
 
+## Top priorities
+
+1. The game looks visually stunning.
+2. It has a gameplay loop that is fun, described in `GAMEPLAY.md`.
+
+Everything else, including the feature list, serves these two. Cut features before you cut quality here.
+
 ## Unattended run
 
 I'm asleep and can't answer until 08:00 local time on Sunday 27 December 2026. Work on your own until then.
@@ -204,7 +211,7 @@ Work in this order, and keep the game runnable after every step. It is playable 
 
 1. Scaffold, WebGPU init, unsupported-browser page, deploy workflow
 2. Terrain, districts, streets and chunk streaming for the full 2 × 2 km in greybox, with player controller, bicycle, collision and the debug automation API. Prove the frame rate and streaming here, with realistic object counts.
-3. The 5 sites, state, saving and a basic finale, still in greybox
+3. The complete gameplay loop from `GAMEPLAY.md` in greybox: glider, seeds and blooming, the 5 sites with their abilities, state, saving and a basic finale. Tune movement and feedback until they are satisfying.
 4. Beauty corner: one street corner of about 30 × 30 m at final quality, with the full lighting, material, vegetation and post-processing setup, within the high budget. Don't continue until it passes the visual review.
 5. Architecture kits and city generation for all districts at the quality of the beauty corner, starting with the start area and the 5 sites
 6. Vegetation, water, day-to-dusk transition, and the full visuals for the restorations and finale
