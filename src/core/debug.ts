@@ -124,6 +124,11 @@ export function createDebugApi(host: DebugHost) {
     /** Restores a site without its puzzle. */
     solve: (site: SiteId) => director.finish(site),
     /** Lets an area bloom at once, for pictures. */
+    /** Puts a seed into a heart from anywhere. */
+    plantAt: (id: number) => {
+      director.progress.collect(director.progress.seeds.size);
+      director.plantAt(director.goals.hearts[id]!);
+    },
     bloom: (x: number, z: number, radius: number) => director.bloom.add(x, z, radius, 0),
     progress: () => ({
       seeds: [...director.progress.seeds],

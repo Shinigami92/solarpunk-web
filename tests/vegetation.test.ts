@@ -1,8 +1,11 @@
 import { beforeAll, describe, expect, it } from 'vitest';
+import { createGoals } from '../src/gameplay/goals.ts';
+import { createTowerLifts } from '../src/gameplay/towers.ts';
 import { CHUNK_COUNT, chunkIndex } from '../src/world/chunks.ts';
 import { DISTRICTS, HALF, START, WATER_LEVEL } from '../src/world/plan/layout.ts';
 import { createPlan, type CityPlan } from '../src/world/plan/plan.ts';
 import { CLEARINGS } from '../src/world/plan/streets.ts';
+import { footprint } from '../src/world/street/kinds.ts';
 import { PLANT_KINDS, PLANT_SIZE, TREE_KINDS } from '../src/world/vegetation/kinds.ts';
 import type { PlantKind, PlantPlacement } from '../src/world/vegetation/kinds.ts';
 import { distanceToLot, facadeHeight, scatterChunk } from '../src/world/vegetation/scatter.ts';
@@ -130,6 +133,29 @@ describe('vegetation', () => {
       return ahead > 0 && ahead < 13 && Math.abs(side - ahead * 0.046) < 1;
     });
     expect(blocking).toEqual([]);
+  });
+
+  it('keeps furniture, hearts and lifts free of trees and shrubs', () => {
+    const feet = createTowerLifts(plan).map(({ foot }) => foot);
+    const places = [...createGoals(plan).hearts, ...feet];
+    const trees = rooted.filter(({ kind }) => isTree(kind));
+    const close = places.filter((p) =>
+      trees.some(({ x, z }) => Math.abs(x - p.x) < 4 && Math.hypot(x - p.x, z - p.z) < 4),
+    );
+    expect(close).toEqual([]);
+    const inside = plan.furniture.filter(({ kind, size, angle, x, z }) => {
+      if (kind === 'paving') return false;
+      const { hx, hz } = footprint(kind, size);
+      const c = Math.cos(angle);
+      const s = Math.sin(angle);
+      return rooted.some((plant) => {
+        const dx = plant.x - x;
+        const dz = plant.z - z;
+        if (Math.abs(dx) > 12 || Math.abs(dz) > 12) return false;
+        return Math.abs(dx * c + dz * s) < hx - 0.01 && Math.abs(dz * c - dx * s) < hz - 0.01;
+      });
+    });
+    expect(inside.map(({ kind }) => kind)).toEqual([]);
   });
 
   it('leaves the middle of all other clearings open', () => {

@@ -1,6 +1,8 @@
 import { CHUNK_SIZE, chunkOrigin } from '../chunks.ts';
 import type { Lot } from '../plan/buildings.ts';
 import { HALF, START, TERRAIN_HALF, WATER_LEVEL, type DistrictId } from '../plan/layout.ts';
+import { createGoals } from '../../gameplay/goals.ts';
+import { createTowerLifts } from '../../gameplay/towers.ts';
 import type { CityPlan } from '../plan/plan.ts';
 import { SpatialHash } from '../plan/raster.ts';
 import { CLEARINGS, districtAt } from '../plan/streets.ts';
@@ -29,6 +31,8 @@ class Site {
   private readonly lots = new SpatialHash<Lot>(32);
   private readonly objects = new SpatialHash<Furniture>(16);
   private readonly rails = new SpatialHash<{ x: number; z: number }>(8);
+  /** Places that the player walks up to: hearts, seeds and lifts. */
+  private readonly goals = new SpatialHash<{ x: number; z: number }>(8);
 
   constructor(plan: CityPlan) {
     this.plan = plan;
@@ -36,6 +40,10 @@ class Site {
     for (const item of plan.furniture) {
       if (item.kind !== 'paving') this.objects.add(item.x, item.z, item);
     }
+    const { hearts, seeds } = createGoals(plan);
+    const low = seeds.filter(({ place }) => place === 'street' || place === 'hidden');
+    const feet = createTowerLifts(plan).map(({ foot }) => foot);
+    for (const goal of [...hearts, ...low, ...feet]) this.goals.add(goal.x, goal.z, goal);
     for (const { x, z } of buildTracks(plan)) {
       for (let i = 0; i < x.length; i++) this.rails.add(x[i]!, z[i]!, { x: x[i]!, z: z[i]! });
     }
@@ -52,13 +60,16 @@ class Site {
     return best;
   }
 
-  /** Whether street furniture or a tram track already takes this place. */
-  taken(x: number, z: number, tree: boolean): boolean {
+  /** Whether furniture, a tram track or a goal of the player already takes this place. */
+  taken(x: number, z: number, kind: PlantKind): boolean {
+    const tree = TREE_KINDS.includes(kind);
     const wide = tree ? 2.6 : 1.7;
+    const clear = tree ? 4.2 : PLANT_SIZE[kind].height > 0.7 ? 1.9 : 0;
     return (
+      this.goals.some(x, z, clear, (g) => Math.hypot(g.x - x, g.z - z) < clear) ||
       this.rails.some(x, z, wide + 1.5, (r) => Math.hypot(r.x - x, r.z - z) < wide) ||
-      this.objects.some(x, z, 14, ({ kind, size, angle, x: fx, z: fz }) => {
-        const { hx, hz } = footprint(kind, size);
+      this.objects.some(x, z, 14, ({ kind: object, size, angle, x: fx, z: fz }) => {
+        const { hx, hz } = footprint(object, size);
         const c = Math.cos(angle);
         const s = Math.sin(angle);
         const dx = x - fx;
@@ -931,8 +942,6 @@ export function scatterChunk(
   openTrees(s);
   terraces(s);
   undergrowth(s);
-  const plants = s.plants.filter(
-    ({ kind, x, z }) => ON_WALLS.has(kind) || !site.taken(x, z, TREE_KINDS.includes(kind)),
-  );
+  const plants = s.plants.filter(({ kind, x, z }) => ON_WALLS.has(kind) || !site.taken(x, z, kind));
   return far ? plants.filter(({ kind }) => PLANT_SIZE[kind].height > 3) : plants;
 }

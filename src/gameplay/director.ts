@@ -456,7 +456,7 @@ export class Director {
     return this.vine.solved;
   }
 
-  private plantAt(heart: Heart): void {
+  plantAt(heart: Heart): void {
     if (!this.progress.plant(heart.id)) {
       this.events.needSeed?.();
       return;
