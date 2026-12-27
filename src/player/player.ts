@@ -39,8 +39,8 @@ export class Player {
   heading = 0;
   /** Rising air at the current place, in metres per second. */
   updraft: (x: number, y: number, z: number) => number = () => 0;
-  /** True where a trellis can be climbed. */
-  ladder: (x: number, y: number, z: number) => boolean = () => false;
+  /** True where a trellis or an overgrown wall can be climbed. */
+  ladder: (x: number, y: number, z: number, yaw: number) => boolean = () => false;
 
   private readonly physics: Physics;
   private readonly events: Partial<PlayerEvents>;
@@ -235,7 +235,7 @@ export class Player {
       this.sinceGround = 0;
       return;
     }
-    if (intent.moveZ !== 0 && this.ladder(x, y, z) && !(this.grounded && intent.moveZ < 0)) {
+    if (intent.moveZ !== 0 && this.ladder(x, y, z, yaw) && !(this.grounded && intent.moveZ < 0)) {
       velocity.y = intent.moveZ * (intent.sprint ? 4.6 : 3.4);
       velocity.x *= 0.4;
       velocity.z *= 0.4;

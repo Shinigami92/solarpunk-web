@@ -110,6 +110,24 @@ describe('player', () => {
     expect(player.position.y).toBeGreaterThan(0);
   });
 
+  it('stands on the quays of the river and the canals', () => {
+    const sunk: string[] = [];
+    for (const [i, { samples }] of plan.quays.entries()) {
+      if (i % 9 !== 0) continue;
+      const [x, z, nx, nz, top, shelf] = samples[Math.floor(samples.length / 2)]!;
+      const px = x - nx * shelf * 0.4;
+      const pz = z - nz * shelf * 0.4;
+      const player = new Player(physics);
+      player.teleport(px, top + 0.4, pz);
+      for (let step = 0; step < 40; step++) player.step(STEP, intent(), 0, 0);
+      // Higher is fine, because some quays run below the deck of a bridge.
+      if (player.position.y < top - 0.2) {
+        sunk.push(`${i}: ${px.toFixed(1)}, ${pz.toFixed(1)} is ${player.position.y} not ${top}`);
+      }
+    }
+    expect(sunk.slice(0, 5)).toEqual([]);
+  });
+
   it('never falls through the world on random walks', () => {
     const rng = new Random(5);
     const lost: string[] = [];

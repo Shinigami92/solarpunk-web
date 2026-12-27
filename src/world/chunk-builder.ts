@@ -1,13 +1,15 @@
 import { CHUNK_CELLS, CHUNK_COUNT, chunkIndex, chunkOrigin } from './chunks.ts';
-import { buildBuilding } from './architecture/building.ts';
-import { forEachDeck } from './greybox.ts';
+import { buildBridge } from './architecture/bridge.ts';
+import { buildBuilding, type PlantAnchor } from './architecture/building.ts';
+import { buildQuay } from './architecture/quay.ts';
 import type { CityPlan } from './plan/plan.ts';
 import { CELL } from './plan/raster.ts';
 import { buildLamp } from './street/lamps.ts';
-import { SurfaceBuilder, type SurfaceMesh, type Vec3 } from './surface.ts';
+import { SurfaceBuilder, type SurfaceMesh } from './surface.ts';
 import { buildLandmark } from './towers/landmark.ts';
 import { buildSkybridge } from './towers/skybridge.ts';
 import { buildTower } from './towers/tower.ts';
+import { growOnHouses } from './vegetation/houses.ts';
 import { packPlants } from './vegetation/packing.ts';
 import { scatterChunk } from './vegetation/scatter.ts';
 
@@ -32,56 +34,23 @@ export function buildChunk(plan: CityPlan, key: number, lod: number): ChunkData 
   const out = new SurfaceBuilder();
   const here = ({ x, z }: { x: number; z: number }): boolean =>
     chunkIndex(x) === cx && chunkIndex(z) === cz;
+  const anchors: PlantAnchor[] = [];
   const ground = (x: number, z: number): number => plan.height.sample(x, z);
   for (const lot of plan.lots) {
     if (lot.floors === 0 || !here(lot)) continue;
     if (lot.roof === 'tower') buildTower(out, lot, level, ground);
-    else buildBuilding(out, lot, level, ground);
+    else buildBuilding(out, lot, level, ground, anchors);
   }
   for (const bridge of plan.skybridges) if (here(bridge.from)) buildSkybridge(out, bridge, level);
   for (const lamp of plan.lamps) if (here(lamp)) buildLamp(out, lamp, level);
   if (here({ x: 0, z: 0 })) buildLandmark(out, level, ground(0, 0));
-  forEachDeck(plan, cx, cz, (deck) => {
-    out.use('timber', { color: [1, 1, 1], occlusion: 1, seed: 0 });
-    box(out, deck.x, deck.z, deck.angle, deck.width, deck.length, deck.y - 0.5, deck.y);
-  });
+  for (const bridge of plan.bridges) if (here(bridge)) buildBridge(out, bridge, level);
+  for (const quay of plan.quays) if (here(quay)) buildQuay(out, quay, level);
   return {
     terrain: buildTerrain(plan, cx, cz, 1 << lod),
     structures: out.build(),
-    plants: packPlants(scatterChunk(plan, cx, cz, lod > 1)),
+    plants: packPlants([...scatterChunk(plan, cx, cz, lod > 1), ...growOnHouses(anchors, key)]),
   };
-}
-
-/** Box with its depth along the angle. */
-function box(
-  out: SurfaceBuilder,
-  x: number,
-  z: number,
-  angle: number,
-  width: number,
-  depth: number,
-  bottom: number,
-  top: number,
-): void {
-  const fx = Math.cos(angle);
-  const fz = Math.sin(angle);
-  const at = (d: number, w: number, y: number): Vec3 => [
-    x + (fx * d * depth) / 2 - (fz * w * width) / 2,
-    y,
-    z + (fz * d * depth) / 2 + (fx * w * width) / 2,
-  ];
-  const ring = [
-    [1, 1],
-    [1, -1],
-    [-1, -1],
-    [-1, 1],
-  ] as const;
-  for (let i = 0; i < 4; i++) {
-    const [ad, aw] = ring[i]!;
-    const [bd, bw] = ring[(i + 1) % 4]!;
-    out.quad(at(ad, aw, bottom), at(bd, bw, bottom), at(bd, bw, top), at(ad, aw, top));
-  }
-  out.quad(at(1, 1, top), at(1, -1, top), at(-1, -1, top), at(-1, 1, top));
 }
 
 function buildTerrain({ height }: CityPlan, cx: number, cz: number, step: number): TerrainMesh {

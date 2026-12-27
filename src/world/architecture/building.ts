@@ -42,7 +42,6 @@ import { drawRoof } from './roofs.ts';
 import { designBuilding, type Design } from './styles.ts';
 
 export const FLOOR = 3.4;
-const RECESS = 0.45;
 const FOUNDATION = 6;
 
 /** A place where plants grow out of a building, for the vegetation. */
@@ -267,11 +266,11 @@ function drawOpenings(site: Site, { holes, styles }: Openings, salt: number): vo
   });
 }
 
-/** Holes need fewer segments the farther away they are. */
-function cut(lod: number, width: number, height: number, kind: ArchKind, rare = false): Hole {
-  if (lod > 0) return makeHole(width, height, kind, 4);
+/** Holes need fewer segments the farther away they are, and the higher they are above the street. */
+function cut(lod: number, width: number, height: number, kind: ArchKind, high = 0): Hole {
+  if (lod > 0 || high > 2) return makeHole(width, height, kind, 4);
   if (kind === 'cell') return makeHole(width, height, kind, 6);
-  return makeHole(width, height, kind, rare ? 6 : 8);
+  return makeHole(width, height, kind, high > 0 ? 6 : 8);
 }
 
 /** Shell with deep rounded openings. */
@@ -353,8 +352,8 @@ function drawCells(site: Site, [z0, z1]: Pair): void {
       } else if (last && lot.roof !== 'terrace' && kind === 'cell') {
         height = Math.min(height, 2.2);
       }
-      openings.holes.push({ hole: cut(lod, width, height, kind, f > 2), s: s + shift, y });
-      openings.styles.push(f > 2 ? { ...style, lip: false, plain: true } : style);
+      openings.holes.push({ hole: cut(lod, width, height, kind, f - 1), s: s + shift, y });
+      openings.styles.push(f > 1 ? { ...style, lip: f === 2 && style.lip, plain: true } : style);
       if (door) {
         const half = Math.min(bay * 0.5 - 0.08 - Math.abs(shift), width / 2 + 0.55);
         extra.push(() => {
@@ -408,10 +407,12 @@ function galleryZone({ d, marks, path, ground }: Site, f: number): Pair | undefi
   return zone;
 }
 
+const RECESS = 0.45;
+
 const LEDGE = profile(
   [
-    [-0.36, -0.3],
-    [0.08, -0.25],
+    [-RECESS - 0.02, -0.3],
+    [0.08, -0.27],
     [0.2, -0.08],
     [0.2, 0.12],
     [0.12, 0.25],
@@ -428,9 +429,10 @@ const LEDGE_PLANTS = profile(
   1.4,
 );
 const LEDGE_FLAT = profile([
+  [-RECESS - 0.02, -0.3],
   [0.1, -0.28],
   [0.15, 0.2],
-  [-0.3, 0.22],
+  [-RECESS, 0.22],
 ]);
 
 /** Walls of one floor with all openings, and the gallery at the back. */
@@ -1246,42 +1248,151 @@ function sideOpenings(site: Site, f: number): Openings {
     coarse: true,
   };
   const modern = d.gallery;
-  const add = (from: number, to: number, gap: number, width: number): void => {
+  const add = (from: number, to: number, gap: number, width: number, panel = -1): void => {
     const count = Math.max(1, Math.round((to - from) / gap));
     for (let i = 0; i < count; i++) {
+      if (i === panel) continue;
       const s = from + ((to - from) * (i + 0.5)) / count;
       const y = lot.y + f * FLOOR + (modern ? 0.95 : 0.75);
       path.locate(s);
       if (ground(path.px + path.ax, path.pz + path.az) > y - 0.15) continue;
       const kind = modern ? 'cell' : d.opening === 'disc' ? 'round' : d.opening;
-      const hole = cut(lod, modern ? width * 1.7 : width, modern ? 1.55 : 2.05, kind, true);
+      const hole = cut(lod, modern ? width * 1.7 : width, modern ? 1.55 : 2.05, kind, f + 1);
       result.holes.push({ hole, s, y });
-      result.styles.push(style);
+      result.styles.push({ ...style, plain: true });
     }
   };
-  const wide = d.kind === 'waves' || d.kind === 'lattice';
-  const right = marks.right0 + (wide && d.trellis <= 0 && d.corners[1] > 0.6 ? 2.6 : 0.4);
+  const [right, left] = sideWalls(site);
   const both = !d.attached || f > 0;
-  if (both) {
-    if (marks.right1 - right > 2) add(right, marks.right1, d.attached ? 4.4 : 3.4, 1.2);
-  }
+  if (both && right) add(right.from, right.to, right.gap, 1.2, right.panel);
   if (!galleryZone(site, f)) add(marks.back0 + 0.2, marks.back1 - 0.2, 3.1, 1.45);
-  if (both) {
-    if (marks.left1 - marks.left0 > 2)
-      add(marks.left0 + 0.2, marks.left1 - 0.2, d.attached ? 4.4 : 3.4, 1.2);
-  }
+  if (both && left) add(left.from, left.to, left.gap, 1.2, left.panel);
   return result;
+}
+
+const PANEL_RIM = profile(
+  [
+    [-0.02, 0],
+    [0.01, 0.05],
+    [0.07, 0.06],
+    [0.12, 0],
+  ],
+  1.4,
+);
+
+interface SideWall {
+  from: number;
+  to: number;
+  /** Distance between two windows. */
+  gap: number;
+  /** Column that carries plants or solar glass instead of windows, or -1. */
+  panel: number;
+}
+
+/** The free parts of the right and left wall. */
+function sideWalls({ d, marks }: Site): (SideWall | undefined)[] {
+  const wide = d.kind === 'waves' || d.kind === 'lattice';
+  const start = marks.right0 + (wide && d.trellis <= 0 && d.corners[1] > 0.6 ? 2.6 : 0.4);
+  const gap = d.attached ? 4.4 : 3.4;
+  return [
+    [start, marks.right1],
+    [marks.left0 + 0.2, marks.left1 - 0.2],
+  ].map((range, i): SideWall | undefined => {
+    const [from, to] = range as [number, number];
+    if (to - from < 2) return undefined;
+    const count = Math.max(1, Math.round((to - from) / gap));
+    const usable = count > 1 && d.lot.floors > (d.attached ? 2 : 1);
+    const panel = usable ? Math.floor(wobble(d.seed, 71 + i) * count) : -1;
+    return { from, to, gap, panel };
+  });
+}
+
+/** Middle and half width of the panel. */
+function panelSpan({ from, to, gap, panel }: SideWall): Pair {
+  const count = Math.max(1, Math.round((to - from) / gap));
+  const bay = (to - from) / count;
+  return [from + bay * (panel + 0.5), Math.min(1.15, bay * 0.36)];
+}
+
+/** A tall field of plants or solar glass on a side wall. */
+function drawPanel(site: Site, side: SideWall, salt: number): void {
+  const { pen, d, lod, path, ground } = site;
+  const [s, half] = panelSpan(side);
+  path.locate(s);
+  const base = d.lot.y + (d.attached ? FLOOR - 0.35 : 0);
+  const low = Math.max(base, ground(path.px + path.ax, path.pz + path.az)) + 0.7;
+  const height = d.top - 0.85 - low;
+  if (height < 3) return;
+  const green = wobble(d.seed, 80 + salt) < 0.68;
+  const cover = green ? paint('planter', [1, 1, 1], 0.5) : paint('solar', [1, 1, 1], 0.2);
+  if (lod > 0) {
+    use(pen, cover, 0.9, 0.5);
+    paneWall(pen, s - half * 0.96, s + half * 0.96, low + 0.15, low + height - 0.15, 0.06);
+    return;
+  }
+  const hole = makeHole(half * 2, height, 'cell', 6);
+  const placed = { hole, s, y: low };
+  use(pen, cover, 0.85, 0.5);
+  pen.pane(placed, 0.03);
+  use(pen, d.shell, 0.98, d.seed);
+  pen.ribbon(hole.outline, s, low, PANEL_RIM);
+  if (green) {
+    use(pen, cover, 0.95, 0.5);
+    const rows = Math.max(5, Math.round(height / 0.75));
+    pen.grid(rows, 5, (i, j): Spot => {
+      const v = i / rows;
+      const u = j / 5;
+      const rim = Math.min(1, 3 * Math.sin(Math.PI * v)) * Math.sin(Math.PI * u) ** 0.6;
+      const puff = 0.15 + 0.07 * Math.sin(i * 2.3 + j * 1.9 + d.seed * 40);
+      const bend = 0.05 * Math.sin(i * 1.7 + salt);
+      return [
+        s +
+          (2 * u - 1) * (half - 0.12) * (0.8 + 0.2 * Math.min(1, 4 * Math.sin(Math.PI * v))) +
+          bend * rim,
+        low + 0.12 + (height - 0.24) * v,
+        0.02 + puff * rim,
+      ];
+    });
+    return;
+  }
+  use(pen, d.shell, 0.95, d.seed);
+  const bars = Math.round(height / 1.7);
+  for (let i = 1; i < bars; i++) {
+    const y = low + (height * i) / bars;
+    pen.block(
+      s - half + 0.03,
+      s + half - 0.03,
+      y - 0.03,
+      y + 0.03,
+      0.03,
+      0.08,
+      FRONT | TOP | BOTTOM,
+    );
+  }
 }
 
 function drawSides(site: Site, [z0, z1]: Pair): void {
   const { pen, d, lod, path } = site;
   for (let f = 0; f < d.lot.floors; f++) drawOpenings(site, sideOpenings(site, f), f + 40);
+  const panels = sideWalls(site).filter((side) => side && side.panel >= 0) as SideWall[];
+  panels.forEach((side, i) => {
+    drawPanel(site, side, i);
+  });
   if (lod > 0 || d.kind === 'cells') return;
   use(pen, d.shell, 0.95, d.seed);
   const from = d.kind === 'waves' ? sideEnd(site, [z0, z1]) - 0.1 : z1 + 0.02;
   for (let f = 1; f < d.lot.floors; f++) {
     const y = d.lot.y + f * FLOOR - 0.05;
-    pen.moulding(SHAPES.thin, from, path.length, y, { scale: 1.2, caps: false });
+    // The lines between the floors stop at the panels.
+    let start = from;
+    for (const side of d.attached && f === 1 ? [] : panels) {
+      const [s, half] = panelSpan(side);
+      if (s - half > start) {
+        pen.moulding(SHAPES.thin, start, s - half - 0.08, y, { scale: 1.2, caps: false });
+      }
+      start = Math.max(start, s + half + 0.08);
+    }
+    pen.moulding(SHAPES.thin, start, path.length, y, { scale: 1.2, caps: false });
   }
 }
 
@@ -1296,20 +1407,7 @@ function drawTrellisWall(site: Site, [z0, z1]: Pair): void {
   use(pen, d.accent, 0.85, d.seed);
   pen.pane(placed, 0.012);
   use(pen, d.shell, 0.98, d.seed);
-  pen.ribbon(
-    hole.outline,
-    middle,
-    placed.y,
-    profile(
-      [
-        [-0.02, 0],
-        [0.01, 0.05],
-        [0.07, 0.06],
-        [0.12, 0],
-      ],
-      1.4,
-    ),
-  );
+  pen.ribbon(hole.outline, middle, placed.y, PANEL_RIM);
 }
 
 const LIP_FLAT = squeeze(SHAPES.plainLip, 0.1);
@@ -1327,10 +1425,10 @@ function drawEdge(site: Site, zone: Pair): void {
     return;
   }
   if (lod >= 2) {
-    use(pen, d.shell, 0.98, d.seed);
     if (d.kind === 'waves') {
       drawBand(site, z0, z1, d.top, reachOf(site, zone, d.lot.floors), d.shell, true);
     }
+    use(pen, d.shell, 0.98, d.seed);
     pen.wall(0, end, d.top - 0.25, d.top + 0.27, 0.05);
     return;
   }

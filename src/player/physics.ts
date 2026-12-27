@@ -16,6 +16,7 @@ import {
   chunkKey,
   chunkOrigin,
 } from '../world/chunks.ts';
+import type { Quay } from '../world/architecture/quay.ts';
 import { forEachDeck, lotHeight } from '../world/greybox.ts';
 import { landmarkVolumes } from '../world/towers/landmark.ts';
 import { skybridgeVolumes } from '../world/towers/skybridge.ts';
@@ -29,6 +30,50 @@ const LOAD_RADIUS = 110;
 const KEEP_RADIUS = 170;
 
 const yaw = (angle: number) => ({ x: 0, y: Math.sin(angle / 2), z: 0, w: Math.cos(angle / 2) });
+
+interface Slab {
+  x: number;
+  /** Height of the surface. */
+  y: number;
+  z: number;
+  /** Direction of the length. */
+  angle: number;
+  slope: number;
+  width: number;
+  length: number;
+}
+
+const slab = ({ x, y, z, angle, slope, width, length }: Slab): ColliderDesc => {
+  const pitch = Math.atan(slope) / 2;
+  const turn = -angle / 2;
+  return ColliderDesc.cuboid(length / 2, 0.25, width / 2)
+    .setTranslation(x, y - 0.25, z)
+    .setRotation({
+      x: Math.sin(turn) * Math.sin(pitch),
+      y: Math.sin(turn) * Math.cos(pitch),
+      z: Math.cos(turn) * Math.sin(pitch),
+      w: Math.cos(turn) * Math.cos(pitch),
+    });
+};
+
+/** The walkable strip on top of a quay, one slab between two samples. */
+export const quaySlabs = ({ samples }: Quay): Slab[] =>
+  samples.slice(1).map((b, i) => {
+    const a = samples[i]!;
+    const shelf = (a[5] + b[5]) / 2;
+    // The strip reaches from the coping back to the land.
+    const middle = (0.28 - shelf) / 2;
+    const run = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    return {
+      x: (a[0] + b[0]) / 2 + ((a[2] + b[2]) / 2) * middle,
+      y: (a[4] + b[4]) / 2 + 0.04,
+      z: (a[1] + b[1]) / 2 + ((a[3] + b[3]) / 2) * middle,
+      angle: Math.atan2(b[1] - a[1], b[0] - a[0]),
+      slope: (b[4] - a[4]) / (run || 1),
+      width: shelf + 0.28,
+      length: run + 0.3,
+    };
+  });
 
 const cuboid = ({ x, z, angle, width, depth, bottom, top }: Volume): ColliderDesc =>
   ColliderDesc.cuboid(depth / 2, (top - bottom) / 2, width / 2)
@@ -134,20 +179,11 @@ export class Physics {
           .setRotation(yaw(-lot.facing)),
       );
     }
-    forEachDeck(plan, cx, cz, ({ x, y, z, angle, slope, width, length }) => {
-      const pitch = Math.atan(slope) / 2;
-      const turn = -angle / 2;
-      result.push(
-        ColliderDesc.cuboid(length / 2, 0.25, width / 2)
-          .setTranslation(x, y - 0.25, z)
-          .setRotation({
-            x: Math.sin(turn) * Math.sin(pitch),
-            y: Math.sin(turn) * Math.cos(pitch),
-            z: Math.cos(turn) * Math.sin(pitch),
-            w: Math.cos(turn) * Math.cos(pitch),
-          }),
-      );
-    });
+    forEachDeck(plan, cx, cz, (deck) => result.push(slab(deck)));
+    for (const quay of plan.quays) {
+      if (chunkIndex(quay.x) !== cx || chunkIndex(quay.z) !== cz) continue;
+      result.push(...quaySlabs(quay).map(slab));
+    }
     return result;
   }
 

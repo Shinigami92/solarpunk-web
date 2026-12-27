@@ -275,7 +275,7 @@ export function drawWindow(
   const r = inner.hole.width / 2;
   if (!hole.round) {
     const h = style.heavy ? 0.1 : 0.06;
-    pen.block(s - r, s + r, y, y + h, -depth, -depth + h * 0.9, FRONT | TOP);
+    if (!style.plain) pen.block(s - r, s + r, y, y + h, -depth, -depth + h * 0.9, FRONT | TOP);
     use(pen, style.reveal, 0.7, seed);
     pen.quad(
       [s - r - style.flare, y, 0],

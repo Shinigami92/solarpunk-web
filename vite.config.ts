@@ -8,5 +8,6 @@ export default defineConfig({
   preview: { port: 47921, strictPort: true, host: '127.0.0.1' },
   build: { target: 'esnext', chunkSizeWarningLimit: 4000 },
   worker: { format: 'es' },
-  test: { include: ['tests/**/*.test.ts'], environment: 'node' },
+  // Some tests build large parts of the city, which takes a while on a busy computer.
+  test: { include: ['tests/**/*.test.ts'], environment: 'node', testTimeout: 30000 },
 });

@@ -1,3 +1,5 @@
+import type { Bridge } from './architecture/bridge.ts';
+import type { Quay } from './architecture/quay.ts';
 import type { ChunkData } from './chunk-builder.ts';
 import type { Lot } from './plan/buildings.ts';
 import type { CityPlan, PlannedStreet } from './plan/plan.ts';
@@ -18,6 +20,8 @@ export interface PackedPlan {
   lots: Lot[];
   skybridges: Skybridge[];
   lamps: Lamp[];
+  bridges: Bridge[];
+  quays: Quay[];
 }
 
 export type WorkerRequest = { type: 'plan' } | { type: 'chunk'; key: number; lod: number };
@@ -49,4 +53,6 @@ export const unpackPlan = (packed: PackedPlan): CityPlan => ({
   lots: packed.lots,
   skybridges: packed.skybridges,
   lamps: packed.lamps,
+  bridges: packed.bridges,
+  quays: packed.quays,
 });
