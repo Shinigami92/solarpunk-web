@@ -146,8 +146,23 @@ export function createTerrainMaterial(options: TerrainOptions): MeshStandardNode
   const isGravel = step(1.5, paving);
   const curb = smoothstep(-0.42, -0.36, street).mul(smoothstep(0.03, -0.03, street));
   const gutter = smoothstep(-0.62, -0.58, street).mul(smoothstep(-0.4, -0.44, street));
+  const slope = vec2(
+    fieldsAt(fields, place.add(vec2(1, 0))).x.sub(fieldsAt(fields, place.sub(vec2(1, 0))).x),
+    fieldsAt(fields, place.add(vec2(0, 1))).x.sub(fieldsAt(fields, place.sub(vec2(0, 1))).x),
+  )
+    .length()
+    .mul(0.5);
+  // Cobbled streets have a smooth track for wheels on both sides, framed by glass tiles. In the
+  // middle of a street the field is not exact enough for lines.
+  const strip = smoothstep(-1.42, -1.44, street)
+    .mul(smoothstep(-2.12, -2.1, street))
+    .mul(isGravel)
+    .mul(smoothstep(0.12, 0.08, steep))
+    .mul(smoothstep(0.8, 0.9, slope))
+    .toVar();
+  const frame = smoothstep(0.05, 0.04, abs(street.add(1.48)).min(abs(street.add(2.06)))).mul(strip);
   const layer = select(
-    curb.greaterThan(0.5),
+    curb.max(strip).greaterThan(0.5),
     float(surfaceId('limestone')),
     select(
       isGravel.greaterThan(0.5),
@@ -171,12 +186,6 @@ export function createTerrainMaterial(options: TerrainOptions): MeshStandardNode
   const planted = step(PLANTED_HEX, hex.random)
     .mul(isHex)
     .mul(smoothstep(0.05, 0.08, hex.joint));
-  const slope = vec2(
-    fieldsAt(fields, place.add(vec2(1, 0))).x.sub(fieldsAt(fields, place.sub(vec2(1, 0))).x),
-    fieldsAt(fields, place.add(vec2(0, 1))).x.sub(fieldsAt(fields, place.sub(vec2(0, 1))).x),
-  )
-    .length()
-    .mul(0.5);
   const inlay = streetInlay(
     place,
     street,
@@ -190,15 +199,23 @@ export function createTerrainMaterial(options: TerrainOptions): MeshStandardNode
   const damp = smoothstep(-1.9, -0.45, street.add(worn.mul(1.1)));
   const stain = mix(float(1), 0.68, damp).mul(worn.mul(0.24).add(1));
   const paved = mix(
-    road.albedo.mul(slab).mul(inlay.rgb).mul(stain),
+    road.albedo
+      .mul(slab)
+      .mul(inlay.rgb)
+      .mul(stain)
+      .mul(mix(vec3(1), vec3(0.42, 0.68, 0.66).mul(grain.z.add(1)), frame)),
     vec3(0.09, 0.1, 0.07),
     joint.mul(0.8),
   );
   // Moss settles between the stones, mostly where nobody walks.
   const seam = smoothstep(0.42, 0.16, road.height)
     .mul(isHex.oneMinus())
-    .mul(smoothstep(-2.6, -0.5, street.add(patches.mul(1.6))))
-    .mul(curb.oneMinus());
+    .mul(
+      smoothstep(-2.6, -0.5, street.add(patches.mul(1.6))).max(
+        smoothstep(0.02, 0.3, medium.w.add(fine.w.mul(0.45))).mul(isGravel),
+      ),
+    )
+    .mul(curb.max(strip).oneMinus());
   const mossed = mix(paved, vec3(0.1, 0.17, 0.045), seam.mul(0.8));
   const petals = fallenPetals(place, street, awake, { fine, grain, medium, wide });
   // Trams run through lawn with an edge of pale stone.
