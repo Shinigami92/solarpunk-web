@@ -11,13 +11,19 @@ import {
 import {
   exp,
   float,
+  If,
   max,
   mix,
   normalWorld,
   positionWorld,
+  pow,
+  select,
+  sin,
   smoothstep,
   texture,
+  time,
   uniform,
+  vec2,
   vec3,
 } from 'three/tsl';
 import type { CityPlan } from '../world/plan/plan.ts';
@@ -27,7 +33,7 @@ import { bakeLampLight } from '../world/street/lamps.ts';
 import { fieldsAt } from './terrain.ts';
 
 /**
- * The light of all street lamps at once. It is baked into a map of the city, so that thousands of
+ * The light of all street lamps and windows at once, and that of the water. It is baked into a map of the city, so that thousands of
  * lamps cost one texture lookup.
  */
 export class LampLight extends Light {
@@ -66,6 +72,19 @@ export class LampLight extends Light {
   }
 }
 
+/** The net of bright lines that small waves draw with sunlight. */
+const waterNet = (place: Node<'vec2'>): Node<'float'> => {
+  const q = place.mul(1.25);
+  const t = time.mul(0.8);
+  const x = sin(q.y.mul(1.31).add(t)).add(sin(q.x.mul(0.73).sub(t.mul(0.62))));
+  const y = sin(q.x.mul(1.17).sub(t.mul(0.9))).add(sin(q.y.mul(0.83).add(t.mul(0.71))));
+  const fold = sin(q.x.mul(1.9).add(x.mul(1.15)))
+    .add(sin(q.y.mul(1.7).add(y.mul(1.15))))
+    .abs()
+    .mul(0.5);
+  return pow(fold.oneMinus(), 7);
+};
+
 class LampLightNode extends AnalyticLightNode<LampLight> {
   static get type(): string {
     return 'LampLightNode';
@@ -75,7 +94,8 @@ class LampLightNode extends AnalyticLightNode<LampLight> {
     const { map, fields, awake, dusk, strength } = this.light as LampLight;
     const place = positionWorld.xz;
     const pool = texture(map, place.add(TERRAIN_HALF + CELL / 2).div(SIDE * CELL)).r;
-    const above = positionWorld.y.sub(fieldsAt(fields, place).z);
+    const field = fieldsAt(fields, place).toVar();
+    const above = positionWorld.y.sub(field.z);
     // Bright below the leaves of the lamps, fading out above them.
     const height = exp(max(above.sub(3.4), 0).div(-2.6));
     const facing = mix(float(0.42), float(1), normalWorld.y.mul(0.5).add(0.5));
@@ -91,6 +111,26 @@ class LampLightNode extends AnalyticLightNode<LampLight> {
       builder as unknown as { context: { irradiance: { addAssign(value: Node): void } } }
     ).context;
     total.addAssign(irradiance);
+    // By day, light from the water dances on its bed, on quay walls and below the bridges.
+    If(field.y.lessThan(1.5).and(positionWorld.y.lessThan(3.6)), () => {
+      const { x, y, z } = positionWorld;
+      const level = y.lessThan(0);
+      const spot = select(
+        level.or(normalWorld.y.lessThan(-0.5)),
+        place,
+        vec2(x.add(z), y.mul(1.7)),
+      );
+      const fade = select(level, exp(y.mul(0.7)), exp(y.div(-1.5)).mul(0.62)).mul(
+        select(level, float(1), smoothstep(0.7, 0.3, normalWorld.y)),
+      );
+      total.addAssign(
+        vec3(1, 0.93, 0.74)
+          .mul(waterNet(spot))
+          .mul(fade)
+          .mul(smoothstep(0.6, 0, dusk))
+          .mul(5.5),
+      );
+    });
     return undefined;
   }
 }
