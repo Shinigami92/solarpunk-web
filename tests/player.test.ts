@@ -1,3 +1,4 @@
+import { ColliderDesc } from '@dimforge/rapier3d-compat';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Intent } from '../src/player/input.ts';
 import { Physics } from '../src/player/physics.ts';
@@ -146,6 +147,40 @@ describe('player', () => {
       }
     }
     expect(sunk.slice(0, 5)).toEqual([]);
+  });
+
+  it('walks up every step below half a metre without losing speed', () => {
+    // A track outside of the city, where nothing else is in the way.
+    const ground = 90;
+    physics.addMover(ColliderDesc.cuboid(120, 1, 60).setTranslation(-1500, ground - 1, 0));
+    const heights = [0.12, 0.2, 0.28, 0.34, 0.4, 0.44];
+    heights.forEach((height, i) => {
+      physics.addMover(ColliderDesc.cuboid(3, height, 9).setTranslation(-1580 + i * 16, ground, 0));
+    });
+    physics.refresh();
+    const failed: string[] = [];
+    for (const [i, height] of heights.entries()) {
+      const edge = -1583 + i * 16;
+      for (const angle of [0, 0.4, 0.9]) {
+        for (let n = 0; n < 12; n++) {
+          const back = 4 + n * 0.011;
+          const player = new Player(physics);
+          player.teleport(edge - back, ground + 0.02, -Math.tan(angle) * back);
+          const yaw = Math.atan2(-Math.cos(angle), -Math.sin(angle));
+          let slowest = Infinity;
+          for (let f = 0; f < 200 && player.position.x < edge + 0.5; f++) {
+            player.step(STEP, intent({ moveZ: 1 }), yaw, 0);
+            if (player.position.x > edge - 1) slowest = Math.min(slowest, player.groundSpeed);
+          }
+          const up = player.position.y > ground + height - 0.04;
+          if (!up || slowest < 3)
+            failed.push(
+              `${height} m, angle ${angle}, from ${back.toFixed(3)} m: ${slowest.toFixed(1)} m/s`,
+            );
+        }
+      }
+    }
+    expect(failed).toEqual([]);
   });
 
   it('never falls through the world on random walks', () => {

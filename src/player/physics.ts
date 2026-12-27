@@ -1,4 +1,5 @@
 import {
+  Capsule,
   ColliderDesc,
   init,
   Ray,
@@ -26,6 +27,16 @@ import type { CityPlan } from '../world/plan/plan.ts';
 import { SIDE } from '../world/plan/raster.ts';
 
 export const BODY = { radius: 0.32, height: 1.75 } as const;
+
+/** Highest edge that the player walks up without a jump. */
+const STEP_HEIGHT = 0.46;
+/** How far behind an edge there has to be ground to stand on. */
+const STEP_DEPTH = 0.12;
+/** Steepest ground that counts as the top of a step. */
+const FLAT = 0.72;
+/** The body for sweeps is slimmer by this, so that it never starts inside of what it stands at. */
+const SLIM = 0.03;
+const UPRIGHT = { x: 0, y: 0, z: 0, w: 1 };
 
 const LOAD_RADIUS = 110;
 const KEEP_RADIUS = 170;
@@ -92,13 +103,16 @@ export class Physics {
   private readonly plan: CityPlan;
   private readonly wish = { x: 0, y: 0, z: 0 };
   private readonly target = { x: 0, y: 0, z: 0 };
+  private readonly probe = new Capsule(BODY.height / 2 - BODY.radius, BODY.radius - SLIM);
+  private snap = true;
+  /** While the body is above an edge: the way that is left until its middle is over the step. */
+  private readonly stepping = { x: 0, z: 0, left: 0 };
 
   private constructor(plan: CityPlan) {
     this.plan = plan;
     this.world = new World({ x: 0, y: 0, z: 0 });
     this.world.timestep = CONFIG.loop.step;
     this.controller = this.world.createCharacterController(0.02);
-    this.controller.enableAutostep(0.45, 0.18, false);
     this.controller.enableSnapToGround(0.35);
     this.controller.setMaxSlopeClimbAngle((52 * Math.PI) / 180);
     this.controller.setMinSlopeSlideAngle((58 * Math.PI) / 180);
@@ -217,18 +231,110 @@ export class Physics {
   }
 
   setSnap(enabled: boolean): void {
-    if (enabled) this.controller.enableSnapToGround(0.35);
-    else this.controller.disableSnapToGround();
+    this.snap = enabled;
   }
 
   /** Tries to move the body and stores the result in `movement` and `grounded`. */
   move(x: number, y: number, z: number): void {
+    const { stepping, movement } = this;
+    const wasGrounded = this.grounded;
+    const onward = x * stepping.x + z * stepping.z;
+    if (!this.snap || onward <= 0) stepping.left = 0;
+    const above = stepping.left > 0;
+    this.slide(x, above ? 0 : y, z, this.snap && !above);
+    if (above) {
+      this.grounded = true;
+      stepping.left -= Math.max(0, movement.x * stepping.x + movement.z * stepping.z);
+    }
+    if (!this.snap || !wasGrounded) return;
+    const { x: mx, y: my, z: mz } = movement;
+    const wish = Math.hypot(x, z);
+    if (wish < 1e-4 || Math.hypot(x - mx, z - mz) < wish * 0.12) return;
+    // Sometimes the controller takes even ground for an obstacle. Slightly above it the way is free.
+    this.slide(x, 0.004, z, false);
+    this.grounded = true;
+    if (Math.hypot(movement.x, movement.z) < Math.hypot(mx, mz) * 1.05) {
+      movement.x = mx;
+      movement.y = my;
+      movement.z = mz;
+    }
+    this.stepUp(x, z);
+  }
+
+  private slide(x: number, y: number, z: number, snap: boolean): void {
+    if (snap) this.controller.enableSnapToGround(0.35);
+    else this.controller.disableSnapToGround();
     this.wish.x = x;
     this.wish.y = y;
     this.wish.z = z;
     this.controller.computeColliderMovement(this.body, this.wish);
     this.controller.computedMovement(this.movement);
     this.grounded = this.controller.computedGrounded();
+  }
+
+  /**
+   * Lifts the body over a low edge that has stopped it. The step of Rapier's own controller fails
+   * at random, depending on the distance to the edge.
+   */
+  private stepUp(x: number, z: number): void {
+    const { movement, stepping, target } = this;
+    const wish = Math.hypot(x, z);
+    let dx = x - movement.x;
+    let dz = z - movement.z;
+    const lost = Math.hypot(dx, dz);
+    if (wish < 1e-4 || lost < wish * 0.12) return;
+    dx /= lost;
+    dz /= lost;
+    const rise = this.sweep(target.x, target.y, target.z, 0, 1, 0, STEP_HEIGHT + SLIM) - SLIM;
+    if (rise < 0.05) return;
+    const reach = BODY.radius + STEP_DEPTH;
+    if (this.sweep(target.x, target.y + rise, target.z, dx, 0, dz, reach) < reach) return;
+    const height = this.edge(dx * reach, dz * reach, rise);
+    if (height < 0.03) return;
+    // Slopes slow the body down as well, but they keep rising.
+    const before = this.edge(dx * (reach - 0.08), dz * (reach - 0.08), rise);
+    if (movement.y > wish * 0.3 && Math.abs(height - before) > 0.012) return;
+    movement.x = x;
+    movement.y = height + 0.02;
+    movement.z = z;
+    this.grounded = true;
+    stepping.x = dx;
+    stepping.z = dz;
+    stepping.left = reach;
+  }
+
+  /** How much higher than the feet the ground is at a place next to the body, or -1. */
+  private edge(x: number, z: number, rise: number): number {
+    const { target } = this;
+    const from = target.y - BODY.height / 2 + rise + 0.02;
+    const ray = new Ray({ x: target.x + x, y: from, z: target.z + z }, { x: 0, y: -1, z: 0 });
+    const hit = this.world.castRayAndGetNormal(ray, rise, true, undefined, undefined, this.body);
+    return hit && hit.normal.y > FLAT ? rise + 0.02 - hit.timeOfImpact : -1;
+  }
+
+  /** How far the body gets in a direction. */
+  private sweep(
+    x: number,
+    y: number,
+    z: number,
+    dx: number,
+    dy: number,
+    dz: number,
+    max: number,
+  ): number {
+    const hit = this.world.castShape(
+      { x, y, z },
+      UPRIGHT,
+      { x: dx, y: dy, z: dz },
+      this.probe,
+      0,
+      max,
+      false,
+      undefined,
+      undefined,
+      this.body,
+    );
+    return hit?.time_of_impact ?? max;
   }
 
   /** Distance to the first obstacle, or null. */
