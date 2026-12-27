@@ -8,7 +8,7 @@ import { ladderTest, wallTest, type Goals, type Heart, type Seed } from './goals
 import { LightChain, Sluices, Switches, VineTrail, WindHead } from './puzzles.ts';
 import { objective, type Objective } from './guide.ts';
 import { createDrops, type Drop } from './drops.ts';
-import { createRings, passes, type Ring } from './rings.ts';
+import { createRings, RINGS_PER_TRAIL, passes, type Ring } from './rings.ts';
 import { createTowerLifts, type TowerLift } from './towers.ts';
 import { ABILITY_OF, Progress, type Ability, type Storage } from './state.ts';
 
@@ -48,6 +48,8 @@ export interface DirectorEvents {
   lift(control: Control): void;
   /** `first` is false for rings that were flown before, `complete` ends a trail. */
   ring(ring: Ring, first: boolean, complete: boolean): void;
+  /** A whole trail in one flight. `best` is the old record, if there was one. */
+  trail(seconds: number, best: number | undefined): void;
   finale(): void;
 }
 
@@ -90,6 +92,8 @@ export class Director {
   private readonly seedCells = new SpatialHash<Seed>(16);
   private readonly heartCells = new SpatialHash<Heart>(16);
   private readonly ringCells = new SpatialHash<Ring>(32);
+  /** The trail that is being flown from its first ring on. */
+  run: { trail: number; rings: number; seconds: number } | undefined;
   private readonly dropCells = new SpatialHash<Drop>(8);
   private streak = 0;
   private sinceDrop = Infinity;
@@ -248,7 +252,7 @@ export class Director {
     this.collectSeeds(x, y, z);
     this.collectDrops(delta, x, y, z);
     this.followVine(x, y, z);
-    this.flyRings();
+    this.flyRings(delta);
     if (this.player.mode === 'glide') this.progress.learned.glided += delta;
     else this.walked += this.player.groundSpeed * delta;
     if (this.player.mode === 'lift') {
@@ -314,9 +318,13 @@ export class Director {
   }
 
   /** Rings answer only to the glider. Each one pushes a little and wakes what lies below. */
-  private flyRings(): void {
+  private flyRings(delta: number): void {
     const { player, progress } = this;
-    if (player.mode !== 'glide') return;
+    if (player.mode !== 'glide') {
+      this.run = undefined;
+      return;
+    }
+    if (this.run) this.run.seconds += delta;
     const { position, previous } = player;
     this.ringCells.some(position.x, position.z, 12, (ring) => {
       if (!passes(ring, previous, position)) return false;
@@ -329,8 +337,22 @@ export class Director {
       const trail = this.rings.filter((other) => other.trail === ring.trail);
       const complete = first && trail.every(({ id }) => progress.rings.has(id));
       this.events.ring?.(ring, first, complete);
+      this.time(ring);
       return true;
     });
+  }
+
+  /** Takes the time of a flight through all rings of a trail in their order. */
+  private time(ring: Ring): void {
+    if (ring.index === 0) this.run = { trail: ring.trail, rings: 0, seconds: 0 };
+    const { run, progress } = this;
+    if (run?.trail !== ring.trail || run.rings !== ring.index) return;
+    run.rings++;
+    if (run.rings < RINGS_PER_TRAIL) return;
+    const best = progress.best.get(ring.trail);
+    if (best === undefined || run.seconds < best) progress.best.set(ring.trail, run.seconds);
+    this.run = undefined;
+    this.events.trail?.(run.seconds, best);
   }
 
   /** Feet of the skyscrapers whose lifts have power. */

@@ -25,6 +25,8 @@ export interface SaveData {
   rings?: number[];
   /** Sun drops that were collected. */
   drops?: number[];
+  /** Best time in seconds for each ring trail that was flown in one go. */
+  best?: [trail: number, seconds: number][];
   /** Hints of the guide that are done. */
   learned?: { glided: number; lifts: number };
   finale: boolean;
@@ -49,6 +51,7 @@ export class Progress {
   readonly sites = new Set<SiteId>();
   readonly rings = new Set<number>();
   readonly drops = new Set<number>();
+  readonly best = new Map<number, number>();
   readonly learned = { glided: 0, lifts: 0 };
   finale = false;
   position: SaveData['position'] = null;
@@ -117,6 +120,7 @@ export class Progress {
       sites: [...this.sites],
       rings: [...this.rings],
       drops: [...this.drops],
+      best: [...this.best],
       learned: this.learned,
       finale: this.finale,
       position: this.position,
@@ -142,6 +146,13 @@ export class Progress {
       }
       for (const { id } of SITES) if (data.sites?.includes(id)) this.sites.add(id);
       for (const ring of numbers(data.rings, 1000)) this.rings.add(ring);
+      for (const entry of Array.isArray(data.best) ? data.best : []) {
+        if (!Array.isArray(entry)) continue;
+        const [trail, seconds] = entry;
+        if (Number.isInteger(trail) && Number.isFinite(seconds) && seconds > 0) {
+          this.best.set(trail, seconds);
+        }
+      }
       for (const key of ['glided', 'lifts'] as const) {
         const value = data.learned?.[key];
         if (typeof value === 'number' && Number.isFinite(value)) this.learned[key] = value;

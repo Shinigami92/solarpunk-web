@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue';
+import { useEventListener } from '@vueuse/core';
 import type { GameHandle, HudState } from '../core/bridge.ts';
 import GameIcon from './GameIcon.vue';
 
@@ -73,13 +74,19 @@ watch(
 );
 onBeforeUnmount(() => window.clearTimeout(timer));
 
+// For quiet walks and pictures.
+const hidden = ref(false);
+useEventListener(window, 'keydown', ({ code, repeat }) => {
+  if (code === 'KeyH' && !repeat) hidden.value = !hidden.value;
+});
+
 const bloom = computed(() =>
   props.state ? (props.state.hearts / Math.max(1, props.state.heartTotal)) * 100 : 0,
 );
 </script>
 
 <template>
-  <div class="hud">
+  <div class="hud" :class="{ 'hud--hidden': hidden }">
     <div ref="compass" class="compass" aria-hidden="true">
       <span v-for="{ name } in POINTS" :key="name" :data-kind="name" class="point">{{ name }}</span>
       <span
@@ -124,6 +131,12 @@ const bloom = computed(() =>
         <GameIcon name="heart" /> {{ state.hearts }}<i>/{{ state.heartTotal }}</i>
       </span>
     </div>
+    <Transition name="objective">
+      <div v-if="state?.run" class="run">
+        <i v-for="n in 5" :key="n" :class="{ done: n <= state.run.rings }" />
+        <span>{{ state.run.time }}</span>
+      </div>
+    </Transition>
     <div class="reticle" />
     <p v-if="state?.prompt" class="prompt" aria-live="polite">
       <kbd v-if="state.usable">E</kbd>

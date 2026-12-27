@@ -190,6 +190,13 @@ export async function createGame(
       if (complete) toast('Ring trail complete', 'The streets below you are awake.', true);
       else if (first) toast('The street below wakes up');
     },
+    trail: (seconds, best) => {
+      const time = `${seconds.toFixed(1)} s`;
+      if (best === undefined) toast('All rings in one flight', `Your time: ${time}`);
+      else if (seconds < best) {
+        toast('A new record', `${time}, ${(best - seconds).toFixed(1)} s faster than before.`);
+      } else toast('All rings in one flight', `${time}. Your best time is ${best.toFixed(1)} s.`);
+    },
     finale: () => {
       day.finish();
       sky.release();
@@ -383,6 +390,10 @@ export async function createGame(
       canSense: progress.has('sense'),
       rings: progress.rings.size,
       ringTotal: director.rings.length,
+      run: director.run && {
+        rings: director.run.rings,
+        time: director.run.seconds.toFixed(1),
+      },
       objective: director.objective,
     };
     const key = JSON.stringify(next);
@@ -502,6 +513,12 @@ export async function createGame(
   };
   input.onPause = pause;
   input.onMap = () => events.emit('map', undefined);
+  let told = false;
+  input.onLockFailed = () => {
+    if (told) return;
+    told = true;
+    toast('Hold the mouse button to look around', 'The browser keeps the mouse pointer.');
+  };
   const onVisibility = (): void => {
     if (document.hidden) pause();
   };

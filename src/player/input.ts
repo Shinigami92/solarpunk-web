@@ -121,7 +121,9 @@ export class Input {
   }
 
   private onMouse(event: MouseEvent): void {
-    if (!this.active || document.pointerLockElement !== this.canvas) return;
+    // Without the pointer lock, the player looks around by dragging.
+    const dragging = event.buttons === 1 && event.target === this.canvas;
+    if (!this.active || (document.pointerLockElement !== this.canvas && !dragging)) return;
     const scale = CONFIG.look.mouse * this.sensitivity;
     this.look(-event.movementX * scale, -event.movementY * scale * (this.invertY ? -1 : 1));
   }

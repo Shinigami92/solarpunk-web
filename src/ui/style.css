@@ -437,6 +437,37 @@ kbd {
   background: rgb(255 253 246 / 80%);
   box-shadow: 0 0 4px rgb(var(--night) / 60%);
 }
+.hud--hidden {
+  visibility: hidden;
+}
+.run {
+  position: absolute;
+  bottom: 14%;
+  left: 50%;
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  transform: translateX(-50%);
+}
+.run i {
+  width: 0.95rem;
+  height: 0.95rem;
+  border: 2px solid var(--amber);
+  border-radius: 50%;
+  opacity: 0.55;
+}
+.run .done {
+  background: var(--amber);
+  box-shadow: 0 0 12px var(--amber);
+  opacity: 1;
+}
+.run span {
+  min-width: 3.4rem;
+  margin-left: 0.4rem;
+  font-size: 1.35rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
 .prompt {
   position: absolute;
   top: 62%;

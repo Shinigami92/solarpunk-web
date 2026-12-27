@@ -29,6 +29,8 @@ export interface HudState {
   /** Sky rings that were flown through. */
   rings: number;
   ringTotal: number;
+  /** A flight through a ring trail: rings so far and tenths of a second. */
+  run: { rings: number; time: string } | undefined;
   /** The next thing worth doing. */
   objective: { title: string; text: string } | undefined;
 }

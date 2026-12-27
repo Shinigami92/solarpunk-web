@@ -99,6 +99,11 @@ describe('sky rings', () => {
     }
     expect(next).toBe(RINGS_PER_TRAIL);
     expect(time).toBeLessThan(25);
+    // The whole trail in one flight sets a record.
+    const best = director.progress.best.get(rings[0]!.trail)!;
+    expect(best).toBeGreaterThan(5);
+    expect(best).toBeLessThan(time);
+    expect(director.run).toBeUndefined();
     const { x, z } = rings.at(-1)!;
     const tower = Math.min(
       ...director.towers.map(({ foot }) => Math.hypot(foot.x - x, foot.z - z)),

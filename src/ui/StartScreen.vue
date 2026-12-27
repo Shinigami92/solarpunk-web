@@ -5,12 +5,14 @@ defineProps<{ saved: boolean }>();
 defineEmits<{ start: [] }>();
 
 const CONTROLS = [
+  ['Mouse', 'Look around'],
   ['W A S D', 'Walk'],
   ['Shift', 'Run'],
   ['Space', 'Jump, again in the air to glide'],
   ['B', 'Bicycle'],
   ['E', 'Use'],
   ['M', 'Map'],
+  ['H', 'Hide the interface'],
 ] as const;
 </script>
 
