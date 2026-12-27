@@ -9,12 +9,15 @@ import {
   Mesh,
   MeshStandardNodeMaterial,
   PlaneGeometry,
+  Quaternion,
   SphereGeometry,
   TorusGeometry,
+  Vector3,
+  type BufferGeometry,
   type PerspectiveCamera,
 } from 'three/webgpu';
 import type { Player } from '../player/player.ts';
-import { ceramic, merged, metal, PALETTE } from './kit.ts';
+import { ceramic, glowing, merged, metal, PALETTE } from './kit.ts';
 
 /** What the player sees of the own gear: the solar wing and the bicycle. */
 export class Gear {
@@ -55,25 +58,51 @@ export class Gear {
       .fract()
       .sub(0.5)
       .abs();
-    const line = smoothstep(0.44, 0.49, cell.x.max(cell.y));
+    const seam = smoothstep(0.44, 0.49, cell.x.max(cell.y));
     const middle = smoothstep(0.5, 0.2, uv().x.sub(0.5).abs());
-    const cells = mix(vec3(0.03, 0.16, 0.19), vec3(0.62, 0.72, 0.6), line);
+    const cells = mix(vec3(0.03, 0.16, 0.19), vec3(0.62, 0.72, 0.6), seam);
     cloth.colorNode = mix(vec3(0.95, 0.55, 0.34), cells, middle);
     // Sunlight shines through the cloth.
     cloth.emissiveNode = mix(vec3(0.55, 0.22, 0.09), vec3(0.02, 0.12, 0.12), middle).mul(0.8);
     const rib = metal(0xe6ded0);
+    // An open frame that leaves the view free: two struts and a bar to hold on to.
+    const strut = (side: number): BufferGeometry => {
+      const top = new Vector3(side * 0.04, 0.22, 0.05);
+      const foot = new Vector3(side * 0.74, -1.24, 0.22);
+      const middle = top.clone().lerp(foot, 0.5);
+      return new CylinderGeometry(0.009, 0.012, top.distanceTo(foot), 10)
+        .applyQuaternion(
+          new Quaternion().setFromUnitVectors(
+            new Vector3(0, 1, 0),
+            top.clone().sub(foot).normalize(),
+          ),
+        )
+        .translate(middle.x, middle.y, middle.z);
+    };
     const frame = new Mesh(
       merged(
-        ...[-1, 1].map((side) =>
-          new CylinderGeometry(0.014, 0.02, 1.25, 8)
-            .rotateZ(side * -0.62)
-            .translate(side * 0.38, -0.32, -0.35),
-        ),
-        new CylinderGeometry(0.02, 0.02, 0.86, 12).rotateZ(Math.PI / 2).translate(0, -0.84, -0.35),
-        new CylinderGeometry(0.013, 0.013, 1.7, 8).rotateX(Math.PI / 2).translate(0, 0.3, 0.1),
+        strut(-1),
+        strut(1),
+        new CylinderGeometry(0.011, 0.011, 1.5, 12).rotateZ(Math.PI / 2).translate(0, -1.24, 0.22),
+        new CylinderGeometry(0.012, 0.012, 1.9, 8).rotateX(Math.PI / 2).translate(0, 0.27, -0.45),
       ),
       rib,
     );
+    const grips = new Mesh(
+      merged(
+        ...[-1, 1].map((side) =>
+          new CylinderGeometry(0.02, 0.02, 0.17, 14)
+            .rotateZ(Math.PI / 2)
+            .translate(side * 0.34, -1.24, 0.22),
+        ),
+      ),
+      new MeshStandardNodeMaterial({ color: PALETTE.wood, roughness: 0.7 }),
+    );
+    const line = new Mesh(
+      new CylinderGeometry(0.004, 0.004, 0.36, 6).rotateZ(Math.PI / 2).translate(0, -1.226, 0.21),
+      glowing(0x8ff5cf, 2.2),
+    );
+    this.wing.add(grips, line);
     this.wing.add(new Mesh(sail, cloth), frame);
     this.wing.visible = false;
   }
@@ -109,10 +138,10 @@ export class Gear {
       }),
     );
     const lamp = new Mesh(
-      new SphereGeometry(0.045, 20, 14),
-      new MeshStandardNodeMaterial({ color: 0x222222, emissive: 0xffe2a8, emissiveIntensity: 3 }),
+      new SphereGeometry(0.03, 20, 14),
+      new MeshStandardNodeMaterial({ color: 0x222222, emissive: 0xffe2a8, emissiveIntensity: 1.6 }),
     );
-    lamp.position.set(0, -0.06, -0.72);
+    lamp.position.set(0, -0.16, -0.76);
     const wheel = new Mesh(
       merged(
         new TorusGeometry(0.34, 0.022, 12, 56).rotateY(Math.PI / 2),
@@ -144,13 +173,14 @@ export class Gear {
     this.turn += (MathUtils.clamp(rate / Math.max(delta, 0.001), -2, 2) * 0.16 - this.turn) * ease;
 
     this.group.position.copy(camera.position);
-    this.group.rotation.set(0, yaw, 0, 'YXZ');
+    // The glider follows the view, the bicycle stays on the ground.
+    this.group.rotation.set(camera.rotation.x * 0.85 * this.wingOut, yaw, 0, 'YXZ');
     this.wing.visible = this.wingOut > 0.01;
-    this.wing.position.set(0, 0.95 + (1 - this.wingOut) * 0.9, -0.55);
+    this.wing.position.set(0, 0.7 + (1 - this.wingOut) * 0.9, -1.1);
     this.wing.scale.set(Math.max(this.wingOut, 0.05), this.wingOut, 1);
-    this.wing.rotation.set(camera.rotation.x * 0.45, 0, player.lean * 1.1);
+    this.wing.rotation.set(0, 0, player.lean * 1.1);
     this.bicycle.visible = this.bicycleOut > 0.01;
-    this.bicycle.position.set(0, -0.62 - (1 - this.bicycleOut) * 0.7, -0.42);
+    this.bicycle.position.set(0, -0.44 - (1 - this.bicycleOut) * 0.7, -0.7);
     this.bicycle.rotation.z = player.lean * 0.5;
     this.steer.rotation.y = this.turn;
     this.wheel.rotation.x -= (player.groundSpeed * delta) / 0.34;

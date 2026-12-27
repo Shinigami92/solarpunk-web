@@ -1,10 +1,12 @@
 import {
   abs,
+  clamp,
   float,
   floor,
   fract,
   ivec2,
   mix,
+  normalWorldGeometry,
   positionView,
   positionWorld,
   smoothstep,
@@ -81,7 +83,9 @@ export class FarShadow {
       .toVar();
     const base = floor(place).toVar();
     const share = fract(place);
-    const height = positionWorld.dot(this.sun).add(2.4).toVar();
+    // Ground that the light only grazes needs more distance, or it shadows itself in stripes.
+    const grazing = float(1).sub(clamp(normalWorldGeometry.dot(this.sun), 0, 1));
+    const height = positionWorld.dot(this.sun).add(2.2).add(grazing.mul(grazing).mul(9)).toVar();
     const lit = (x: number, y: number): Node<'float'> =>
       step(
         (

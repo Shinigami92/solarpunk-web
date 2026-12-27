@@ -153,7 +153,10 @@ export class Atmosphere {
 
     this.pmrem = new PMREMGenerator(renderer);
     const dome = new MeshBasicNodeMaterial({ side: BackSide, fog: false });
-    dome.colorNode = this.radiance(normalize(positionWorld), float(0));
+    // The pure sky makes every shadow deep blue. Dust and bright walls soften that in a real city.
+    const light = this.radiance(normalize(positionWorld), float(0));
+    const soft = vec3(1.08, 1, 0.9).mul(dot(light, vec3(0.2126, 0.7152, 0.0722)));
+    dome.colorNode = mix(light, soft, mix(float(0.5), float(0.2), this.dusk));
     this.surroundings.add(new Mesh(new SphereGeometry(10, 48, 24), dome));
 
     scene.fogNode = this.createFog();
