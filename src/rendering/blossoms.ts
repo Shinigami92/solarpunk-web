@@ -154,18 +154,33 @@ export class Blossoms {
     // Outer petals unfold first, the threads last.
     const turn = leaf.w.min(1).mul(0.35);
     const unfold = smoothstep(turn, turn.add(0.65), open);
-    const lean = mix(float(-0.05), leaf.y.add(breath), unfold);
     // Open petals bend back towards the tip.
-    const curl = mix(float(-0.42), 0.27, unfold).mul(along);
-    const tilt = lean.add(curl);
-    const width = mix(float(0.55), 1, unfold);
-    const out = leaf.z.add(sin(tilt).mul(along)).sub(cos(tilt).mul(positionGeometry.z));
-    const up = cos(tilt).mul(along).add(sin(tilt).mul(positionGeometry.z));
+    const tilt = leaf.y.add(breath).add(along.mul(0.27)).mul(unfold);
+    const width = mix(float(0.62), 1, unfold);
+    const z = positionGeometry.z;
+    const out = leaf.z.add(sin(tilt).mul(along)).sub(cos(tilt).mul(z));
+    const up = cos(tilt).mul(along).add(sin(tilt).mul(z));
+    // Closed petals lie around each other and form a bud with a tip.
+    const share = uv().y;
+    const belly = sin(share.mul(0.93).add(0.04).mul(Math.PI)).mul(
+      leaf.w.min(1).mul(-0.09).add(0.33),
+    );
+    const closed = vec2(
+      belly.sub(z.mul(0.75)).max(0),
+      share.mul(leaf.w.min(1).mul(-0.12).add(1.12)),
+    );
+    // The threads hide inside.
+    const core = step(1.5, leaf.w);
+    const place = mix(mix(closed, vec2(0.02, along), core), vec2(out, up), unfold);
     const c = cos(leaf.x);
     const s = sin(leaf.x);
     const side = positionGeometry.x.mul(width);
-    const grow = mix(float(0.62), 1, open).mul(spot.w);
-    const local = vec3(out.mul(c).sub(side.mul(s)), up, out.mul(s).add(side.mul(c))).mul(grow);
+    const grow = mix(float(0.8), 1, open).mul(spot.w);
+    const local = vec3(
+      place.x.mul(c).sub(side.mul(s)),
+      place.y,
+      place.x.mul(s).add(side.mul(c)),
+    ).mul(grow);
     const face = vec3(cos(tilt).negate().mul(c), sin(tilt), cos(tilt).negate().mul(s));
     const length = vec3(sin(tilt).mul(c), cos(tilt), sin(tilt).mul(s));
     const across = vec3(s.negate(), 0, c);
@@ -179,7 +194,7 @@ export class Blossoms {
     ) as unknown as Node<'vec3'>;
     const tint = varying(attribute<'vec3'>('tint', 'vec3'));
     const alive = varying(unfold);
-    const core = step(1.5, varying(leaf.w));
+    const heart = varying(core);
     const colorAt = Fn(() => {
       const u = uv().x.sub(0.5).mul(2).toVar();
       const t = uv().y.toVar();
@@ -213,7 +228,11 @@ export class Blossoms {
         );
       const spotted = mix(warm, tint.mul(tint).mul(0.42), dot.mul(0.75));
       const thread = mix(vec3(0.95, 0.9, 0.7), vec3(1, 0.62, 0.12), smoothstep(0.78, 0.84, t));
-      const mixed = mix(vec3(0.16, 0.13, 0.08), mix(spotted, thread, core), alive).toVar();
+      // A bud is green and shows a little of its colour at the tip.
+      const bud = mix(vec3(0.13, 0.2, 0.07), tint.mul(0.62), smoothstep(0.42, 1, t))
+        .mul(vein.mul(1.4).oneMinus())
+        .mul(rim.mul(0.5).add(0.8));
+      const mixed = mix(bud, mix(spotted, thread, heart), alive).toVar();
       setLeafLight(mixed.mul(vec3(1.05, 0.95, 0.85)).mul(0.75), float(0));
       return mixed;
     });
@@ -224,7 +243,7 @@ export class Blossoms {
         smoothstep(0.6, 0.02, uv().y)
           .mul(0.5)
           .add(0.05)
-          .add(core.mul(uv().y.mul(0.9))),
+          .add(heart.mul(uv().y.mul(0.9))),
       )
       .mul(varying(open.mul(open)));
     this.mesh = new Mesh(geometry, material);
