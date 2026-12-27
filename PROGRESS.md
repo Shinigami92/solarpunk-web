@@ -146,3 +146,26 @@ Split until 06:45: plants (agent), towers (agent), ground, lamps, shade and bugs
 - Checks at 06:27 and 06:33: 198 of 198 tests, `scripts/play.ts` all 14 checks, the opening bot reaches the top of the first tower after 55 s. The solar array was solved with real keys in 21 s.
 - The page was broken from 05:58:10 to 05:59:38 while an agent tried a shader. Nothing of that was committed.
 
+## 07:10 Visual review round 3 and what followed
+
+An independent agent scored the 48 pictures again (taken 06:41 to 06:44, 1 to 5): 3.22 on average, after 3.20 in round 2 and 3.06 in round 1. The goal of 4 is not reached after three rounds, so its flaws are logged here.
+
+| Set | Light | Materials | Detail | Vegetation | Composition |
+| --- | --- | --- | --- | --- | --- |
+| Day, viewpoints | 3.42 | 2.92 | 3.08 | 3.17 | 3.33 |
+| Day, random corners | 3.42 | 3.25 | 3.33 | 3.08 | 3.33 |
+| Dusk, viewpoints | 3.42 | 3.08 | 3.17 | 3.08 | 3.50 |
+| Dusk, random corners | 3.08 | 3.08 | 3.33 | 3.00 | 3.33 |
+
+Changed after the review, not scored again:
+
+- Dusk: pools of warm light with blue between them, more lit rooms that outshine the mirrored sky, a finer thread of light that pulses instead of a white stripe.
+- Paving: stone waves without slab joints running through them, the ribbon in cobbled streets lies in smooth stone, lawns between rails end in curves.
+- More furniture along streets, grass on banks up to about 50 degrees, stronger traces of soil and rain on walls, finer leaves in crowns and shrubs, thicker distant flight rings.
+- Bugs: the cut-off ribbon at the canal, the river that left the world through a gorge with 50 m walls. The other reported overlaps (signpost in a bench, wind sculptures) are only perspective, the objects stand 0.4 m or more apart. The seam in `market` at dusk looks like the edge of a tower's shadow, which I did not prove.
+
+Still open from the review: wide empty paving in the foreground of some streets, plain facades from close up, lawns of one height, shop interiors that look flat, weak contact shadows below small things.
+
+Measured without agents at 06:41 (normal game, High, 1440p): 60.0 fps, no late frame. GPU at 06:59 per view: start 11.6, centre 14.9, canal 13.4, market 14.0, terraces 11.9, above 12.3 ms. Only `centre` is over the budget of 14 ms.
+
+Played after the changes to the streets (07:01 to 07:03): `scripts/play.ts` all 14 checks, the opening bot reaches the top of the first tower after 56 s, two crossings of the city without a frame over 33 ms (99th percentile 16.8 ms, 655 MB of GPU memory).
