@@ -134,6 +134,7 @@ describe('guide', () => {
       { ...state, walked: 9, seeds: 1 },
       { ...state, seeds: 1, hearts: 1 },
       { ...state, seeds: 1, hearts: 1, glided: 5 },
+      { ...state, seeds: 4, hearts: 1, glided: 5, carried: 3 },
       { ...state, seeds: 1, hearts: 1, glided: 5, lifts: 1 },
       { ...state, seeds: 1, hearts: 1, glided: 5, lifts: 1, rings: 5 },
     ].map((s) => objective(s)?.title);

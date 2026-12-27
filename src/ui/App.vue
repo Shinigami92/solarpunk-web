@@ -1,9 +1,11 @@
 <script setup lang="ts">
+import { useEventListener } from '@vueuse/core';
 import { storeToRefs } from 'pinia';
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import type { Destination, FrameStats, GameHandle, HudState } from '../core/bridge.ts';
 import { probeGpu, type GpuSupport } from '../core/gpu.ts';
 import DebugOverlay from './DebugOverlay.vue';
+import { useFullscreenKey } from './fullscreen.ts';
 import { useGamepadMenu } from './gamepad-menu.ts';
 import Hud from './Hud.vue';
 import LoadingScreen from './LoadingScreen.vue';
@@ -28,6 +30,17 @@ const destinations = shallowRef<Destination[]>([]);
 const game = shallowRef<GameHandle>();
 const { values: settings } = storeToRefs(useSettings());
 watch([settings, game], () => game.value?.apply({ ...settings.value }), { deep: true });
+watch(
+  () => settings.value.uiScale,
+  (scale) => document.documentElement.style.setProperty('--ui-scale', String(scale)),
+  { immediate: true },
+);
+useFullscreenKey();
+// A pinch on the trackpad would enlarge the whole page. Cmd and + still work.
+useEventListener(window, 'wheel', (event) => event.ctrlKey && event.preventDefault(), {
+  passive: false,
+});
+useEventListener(window, 'gesturestart' as 'wheel', (event) => event.preventDefault());
 
 onMounted(async () => {
   support.value = await probeGpu();

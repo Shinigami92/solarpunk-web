@@ -60,9 +60,33 @@ export interface Settings {
   fov: number;
   invertY: boolean;
   volume: number;
+  /** Share of the volume that the music gets. */
+  music: number;
+  /** Size of texts and symbols, 1 is normal. */
+  uiScale: number;
   quality: 'low' | 'medium' | 'high';
   reducedMotion: boolean;
 }
+
+/** Part of the city that the map shows. */
+export interface MapView {
+  /** Middle in metres. */
+  x: number;
+  z: number;
+  /** 1 shows the whole city. */
+  zoom: number;
+}
+
+/**
+ * Draws the map into a square canvas. The ground takes long, so it is only drawn again when `sharp`
+ * is set. Until then the last one is stretched.
+ */
+export type MapPainter = (
+  context: CanvasRenderingContext2D,
+  size: number,
+  view: MapView,
+  sharp: boolean,
+) => void;
 
 export interface Destination {
   id: string;
@@ -89,8 +113,8 @@ export interface GameCommands {
   pause(): void;
   resume(): void;
   apply(settings: Settings): void;
-  /** Draws the city as the player knows it. The map covers the given half size around the centre. */
-  drawMap(context: CanvasRenderingContext2D, size: number): void;
+  /** The city as the player knows it at this moment. */
+  openMap(): MapPainter;
   travelTo(id: string): void;
   hasSave(): boolean;
   /** Deletes the progress. The page has to be loaded again afterwards. */

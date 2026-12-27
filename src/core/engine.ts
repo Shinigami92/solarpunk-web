@@ -43,7 +43,7 @@ import { trunksOf } from '../world/vegetation/kinds.ts';
 import type { CompassMark, FrameStats, GameEvents, GameHandle, Settings } from './bridge.ts';
 import { DayCycle } from './day.ts';
 import { createDebugApi, type DebugApi } from './debug.ts';
-import { drawMap } from './map.ts';
+import { createMapPainter } from './map.ts';
 import { BlossomSigns } from '../rendering/blossom-sign.ts';
 import { Emitter } from './events.ts';
 import { Soundscape } from './soundscape.ts';
@@ -67,7 +67,7 @@ const SITE_LIGHT: Record<SiteId, number> = {
 
 const ABILITY_TEXT: Record<Ability, string> = {
   sense: 'Press Q to see seeds nearby, even through walls.',
-  updrafts: 'Warm air now rises over blooming hearts. Glide into it to climb.',
+  updrafts: 'Golden ribbons of warm air rise over every flower you woke. Circle in them to climb.',
   vines: 'Vines cover the houses that are awake. Walk against any of their walls to climb it.',
   lifts: 'Fountains in the canals lift you up to the roofs.',
   tram: 'Use any tram stop to travel between the districts.',
@@ -147,7 +147,11 @@ export async function createGame(
       effects.hideSeed(id);
       motion.spark(x, y + 1, z, 0xffb648);
       sound.audio.seed(director.progress.seeds.size);
-      toast('Seed found');
+      const { carried } = director.progress;
+      toast(
+        'Seed found',
+        carried > 1 ? `You carry ${carried} now.` : 'Plant it at a stone flower.',
+      );
     },
     drop: ({ id }, streak) => {
       drops.take(id);
@@ -160,11 +164,11 @@ export async function createGame(
       const { x, y, z } = player.position;
       motion.spark(x, y + 1.2, z, 0xffd27a, 0.6);
       sound.audio.seed(director.progress.grown);
-      toast('A seed has grown', 'It is in your bag.');
+      toast('A seed has grown', `You carry ${director.progress.carried} now.`);
     },
     needSeed: () => {
       sound.audio.needSeed();
-      toast('Your bag is empty', 'Look for a golden glow.');
+      toast('You carry no seed', 'Look for a golden glow, or collect sun drops.');
     },
     heart: ({ x, y, z }) => {
       view.refresh();
@@ -638,8 +642,9 @@ export async function createGame(
     start: resume,
     pause,
     resume,
-    apply({ sensitivity, invertY, fov, reducedMotion, volume, quality }) {
+    apply({ sensitivity, invertY, fov, reducedMotion, volume, music, quality }) {
       sound.audio.setVolume(volume);
+      sound.audio.setMusic(music);
       if (preset !== QUALITY[quality]) {
         // Textures and shadows follow after a reload, the rest at once.
         preset = QUALITY[quality];
@@ -652,7 +657,7 @@ export async function createGame(
       rig.fov = fov;
       rig.reducedMotion = reducedMotion;
     },
-    drawMap: (context, size) => drawMap(context, size, city.plan, director, input.yaw),
+    openMap: () => createMapPainter(city.plan, director, input.yaw),
     travelTo(id) {
       const stop = DISTRICTS.find((district) => district.id === id);
       if (!stop || !director.progress.has('tram')) return;

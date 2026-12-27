@@ -7,6 +7,8 @@ const DEFAULTS: Settings = {
   fov: 72,
   invertY: false,
   volume: 0.8,
+  music: 1,
+  uiScale: 1,
   quality: 'high',
   reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches,
 };

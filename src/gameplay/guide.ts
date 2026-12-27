@@ -58,13 +58,19 @@ export function objective(state: GuideState): Objective | undefined {
   if (state.hearts === 0) {
     return {
       title: 'Plant the seed',
-      text: 'Bring it to the white bowl and press E. The block around it will wake up.',
+      text: 'Bring it to the white stone flower and press E. The block around it will wake up.',
+    };
+  }
+  if (state.carried >= 3) {
+    return {
+      title: 'Seeds to plant',
+      text: `You carry ${state.carried} of them. Green light rises over every stone flower that still sleeps.`,
     };
   }
   if (state.glided < 3) {
     return {
       title: 'Fly into the city',
-      text: 'Press Space twice and fly through the rings. A gust lifts you up where the city is awake.',
+      text: 'Jump and press Space again in the air to open the wing. Look down to get faster, then up to climb.',
     };
   }
   if (state.lifts === 0) {

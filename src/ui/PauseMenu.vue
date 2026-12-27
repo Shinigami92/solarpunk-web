@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue';
+import ControlsList from './ControlsList.vue';
+import FullscreenButton from './FullscreenButton.vue';
 import RepoLink from './RepoLink.vue';
 import SettingsPanel from './SettingsPanel.vue';
 
@@ -10,8 +12,14 @@ const confirming = ref(false);
 <template>
   <main class="screen screen--menu">
     <h1>Paused</h1>
-    <button type="button" autofocus @click="$emit('resume')">Continue</button>
-    <SettingsPanel />
+    <div class="actions">
+      <button type="button" autofocus @click="$emit('resume')">Continue</button>
+      <FullscreenButton />
+    </div>
+    <div class="columns">
+      <SettingsPanel />
+      <ControlsList />
+    </div>
     <button v-if="!confirming" type="button" class="button--quiet" @click="confirming = true">
       Start over
     </button>

@@ -28,8 +28,16 @@ const loaded = values.value.quality;
       <input v-model.number="values.fov" type="range" min="55" max="100" step="1" />
     </label>
     <label>
+      Text size
+      <input v-model.number="values.uiScale" type="range" min="0.8" max="1.6" step="0.05" />
+    </label>
+    <label>
       Volume
       <input v-model.number="values.volume" type="range" min="0" max="1" step="0.01" />
+    </label>
+    <label>
+      Music
+      <input v-model.number="values.music" type="range" min="0" max="1" step="0.05" />
     </label>
     <label><input v-model="values.invertY" type="checkbox" /> Invert vertical look</label>
     <label><input v-model="values.reducedMotion" type="checkbox" /> Reduce camera motion</label>

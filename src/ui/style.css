@@ -11,6 +11,8 @@
     'Avenir Next', Avenir, 'Century Gothic', Futura, 'Segoe UI', 'Noto Sans', system-ui, sans-serif;
   line-height: 1.5;
   color-scheme: dark;
+  /* Everything is sized in rem, so the whole interface grows with the window. */
+  font-size: calc(clamp(16px, 0.55vw + 0.7vh, 44px) * var(--ui-scale, 1));
 }
 * {
   box-sizing: border-box;
@@ -140,7 +142,7 @@ progress::-moz-progress-bar {
   max-width: 27rem;
   font-size: 1.1rem;
 }
-.screen--start button {
+.screen--start [autofocus] {
   padding: 1rem 2.6rem;
   font-size: 1.1rem;
 }
@@ -224,6 +226,28 @@ kbd {
   margin: 0;
   opacity: 0.85;
 }
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.8rem;
+  align-items: center;
+}
+.columns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.2rem 2.4rem;
+  align-items: center;
+  justify-content: center;
+}
+.columns .controls {
+  display: grid;
+  gap: 0.42rem;
+  text-align: left;
+}
+.columns .controls dt {
+  width: 5.6rem;
+  text-align: right;
+}
 .settings {
   display: grid;
   gap: 0.7rem;
@@ -266,10 +290,18 @@ kbd {
 }
 .screen--map canvas {
   width: min(88vh, 60vw);
-  height: auto;
+  aspect-ratio: 1;
+  touch-action: none;
+  cursor: zoom-in;
   border: 1px solid var(--line);
   border-radius: 1.4rem;
   box-shadow: 0 0 5rem rgb(79 196 143 / 16%);
+}
+.screen--map canvas.zoomed {
+  cursor: grab;
+}
+.screen--map canvas.zoomed:active {
+  cursor: grabbing;
 }
 .screen--map aside {
   display: grid;
@@ -360,6 +392,30 @@ kbd {
 .mark--heart,
 .bag__hearts .icon {
   color: var(--mint);
+}
+.compass__name {
+  position: absolute;
+  top: 5.1rem;
+  left: 50%;
+  font-size: 0.95rem;
+  font-weight: 600;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+.bag small {
+  font-size: 0.8rem;
+  font-weight: 500;
+  opacity: 0.85;
+}
+.bag__count {
+  display: inline-block;
+  animation: bump 0.7s ease-out;
+}
+@keyframes bump {
+  30% {
+    color: var(--amber);
+    transform: scale(1.7);
+  }
 }
 .objective {
   position: absolute;

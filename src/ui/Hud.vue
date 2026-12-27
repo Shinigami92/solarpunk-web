@@ -7,7 +7,18 @@ import GameIcon from './GameIcon.vue';
 const props = defineProps<{ game: GameHandle; state: HudState | undefined }>();
 
 const compass = useTemplateRef<HTMLElement>('compass');
-const KINDS = ['seed', 'heart', 'lift', 'solar', 'wind', 'garden', 'water', 'tram'];
+const caption = useTemplateRef<HTMLElement>('caption');
+const NAMES = {
+  seed: 'Glowing seed',
+  heart: 'Sleeping stone flower',
+  lift: 'Glass lift',
+  solar: 'Solar array',
+  wind: 'Wind turbine',
+  garden: 'Rooftop garden',
+  water: 'Water channel',
+  tram: 'Tram stop',
+};
+const KINDS = Object.keys(NAMES) as (keyof typeof NAMES)[];
 /** Half of the horizontal angle that the compass shows. */
 const VIEW = 1.15;
 const POINTS = [
@@ -37,6 +48,8 @@ onMounted(() => {
       place(element, angle, 0);
     }
     const seen = new Set<string>();
+    let name = '';
+    let closest = 0.14;
     // Marks that would cover each other move into the next row.
     const ends: number[] = [];
     for (const { kind, bearing, distance } of goals.toSorted((a, b) => a.bearing - b.bearing)) {
@@ -50,12 +63,18 @@ onMounted(() => {
       seen.add(kind);
       ends[row] = x;
       place(element, bearing, row);
+      // The mark in the middle tells what it stands for.
+      if (Math.abs(bearing) < closest) {
+        closest = Math.abs(bearing);
+        name = NAMES[kind as keyof typeof NAMES];
+      }
       const text =
         distance > 995 ? `${(distance / 1000).toFixed(1)} km` : `${Math.round(distance / 5) * 5} m`;
       const label = element.lastElementChild!;
       if (label.textContent !== text) label.textContent = text;
     }
     for (const kind of KINDS) marks.get(kind)!.hidden = !seen.has(kind);
+    if (caption.value && caption.value.textContent !== name) caption.value.textContent = name;
   });
 });
 onBeforeUnmount(() => stop?.());
@@ -99,6 +118,7 @@ const bloom = computed(() =>
         <GameIcon :name="kind" />
         <small />
       </span>
+      <span ref="caption" class="compass__name" />
     </div>
     <Transition name="objective" mode="out-in">
       <div v-if="state?.objective" :key="state.objective.title" class="objective">
@@ -110,7 +130,7 @@ const bloom = computed(() =>
       <span v-if="state.rings > 0" title="Sky rings">
         <GameIcon name="ring" /> {{ state.rings }}<i>/{{ state.ringTotal }}</i>
       </span>
-      <span title="Seeds in your bag" class="bag__seeds">
+      <span title="Seeds you carry" class="bag__seeds">
         <svg viewBox="0 0 40 40" aria-hidden="true">
           <circle cx="20" cy="20" r="17" />
           <circle
@@ -121,7 +141,9 @@ const bloom = computed(() =>
             :stroke-dasharray="`${state.growth * 100} 100`"
           />
         </svg>
-        <GameIcon name="seed" /> {{ state.carried }}
+        <GameIcon name="seed" />
+        <b :key="state.carried" class="bag__count">{{ state.carried }}</b>
+        <small>{{ state.carried === 1 ? 'seed' : 'seeds' }}</small>
       </span>
       <span title="Blooming green hearts" class="bag__hearts">
         <svg viewBox="0 0 40 40" aria-hidden="true">
