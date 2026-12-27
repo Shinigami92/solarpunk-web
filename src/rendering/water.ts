@@ -43,6 +43,7 @@ import {
   UnsignedByteType,
   type Node,
 } from 'three/webgpu';
+import { TERRAIN_HALF } from '../world/plan/layout.ts';
 import { Random } from '../world/random.ts';
 import type { Atmosphere } from './atmosphere.ts';
 import { windStrength, windTime } from './wind.ts';
@@ -244,6 +245,13 @@ export function createWater(atmosphere: Atmosphere, { steps, depth, awake }: Wat
     color.addAssign(light.mul(rim));
     return color;
   })();
+
+  // Far out the sea fades into the sky, or it shines like a white strip behind the hills.
+  const out = max(abs(positionWorld.x), abs(positionWorld.z));
+  const away = positionWorld.sub(cameraPosition).length();
+  material.opacityNode = smoothstep(1100, 1900, away)
+    .mul(smoothstep(TERRAIN_HALF, TERRAIN_HALF + 120, out))
+    .oneMinus();
 
   const water = new Mesh(new PlaneGeometry(5200, 5200).rotateX(-Math.PI / 2), material);
   water.renderOrder = 10;
