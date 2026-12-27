@@ -19,6 +19,7 @@ import {
   transformNormalToView,
   vec2,
   vec3,
+  max,
 } from 'three/tsl';
 import {
   DataTexture,
@@ -152,15 +153,16 @@ export function createTerrainMaterial(options: TerrainOptions): MeshStandardNode
   )
     .length()
     .mul(0.5);
+  // Distance to the middle of the wheel track, in metres even where the field is stretched.
+  const beside = abs(street.add(1.77).div(max(slope, 0.5)));
   // Cobbled streets have a smooth track for wheels on both sides, framed by glass tiles. In the
   // middle of a street the field is not exact enough for lines.
-  const strip = smoothstep(-1.42, -1.44, street)
-    .mul(smoothstep(-2.12, -2.1, street))
+  const strip = smoothstep(0.35, 0.33, beside)
     .mul(isGravel)
     .mul(smoothstep(0.12, 0.08, steep))
     .mul(smoothstep(0.8, 0.9, slope))
     .toVar();
-  const frame = smoothstep(0.05, 0.04, abs(street.add(1.48)).min(abs(street.add(2.06)))).mul(strip);
+  const frame = smoothstep(0.045, 0.035, abs(beside.sub(0.29))).mul(strip);
   const inlay = streetInlay(
     place,
     aligned,
@@ -172,8 +174,9 @@ export function createTerrainMaterial(options: TerrainOptions): MeshStandardNode
     wide,
   );
   const setts = step(0.5, inlay.setts).toVar();
+  const smooth = curb.max(strip).max(inlay.ribbon.mul(isGravel)).toVar();
   const layer = select(
-    curb.max(strip).greaterThan(0.5),
+    smooth.greaterThan(0.5),
     float(surfaceId('limestone')),
     select(
       isGravel.greaterThan(0.5),
@@ -223,7 +226,7 @@ export function createTerrainMaterial(options: TerrainOptions): MeshStandardNode
         smoothstep(0.02, 0.3, medium.w.add(fine.w.mul(0.45))).mul(isGravel),
       ),
     )
-    .mul(curb.max(strip).oneMinus());
+    .mul(smooth.oneMinus());
   const mossed = mix(paved, vec3(0.1, 0.17, 0.045), seam.mul(0.8));
   const petals = fallenPetals(place, street, awake, { fine, grain, medium, wide });
   // Trams run through lawn with an edge of pale stone.

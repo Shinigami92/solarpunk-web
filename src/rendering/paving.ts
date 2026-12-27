@@ -54,7 +54,8 @@ export function hexagons(place: Node<'vec2'>, size: number) {
 /**
  * Waves of small coloured stones with a pale border, like the promenades of the twentieth century,
  * and a ribbon of small glass tiles along the kerb. `gold` is the golden thread in the ribbon and
- * `setts` tells where small stones and their border take the place of the slabs.
+ * `setts` tells where small stones and their border take the place of the slabs. `ribbon` is 1 on
+ * the glass tiles.
  */
 export function streetInlay(
   place: Node<'vec2'>,
@@ -65,7 +66,7 @@ export function streetInlay(
   slope: Node<'float'>,
   shore: Node<'float'>,
   wide: Node<'vec4'>,
-): { color: Node<'vec3'>; gold: Node<'float'>; setts: Node<'float'> } {
+): Record<'gold' | 'setts' | 'ribbon', Node<'float'>> & { color: Node<'vec3'> } {
   const middle = smoothstep(-1.03, -1.06, street);
   // The waves come and go, so that no street looks like the next one.
   const zone = smoothstep(-0.02, 0.02, wide.y.add(0.06));
@@ -137,6 +138,7 @@ export function streetInlay(
       .mul(smoothstep(0.06, 0.03, steep))
       .mul(smoothstep(0.72, 0.95, slope)),
     setts: here.mul(dark),
+    ribbon,
   };
 }
 

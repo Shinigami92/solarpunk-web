@@ -292,10 +292,10 @@ export function createMaterial(sampler: Sampler, settings: Settings): MeshStanda
       // Splashed soil and moss at the foot of the walls.
       const soil = select(
         grounded.and(flat.not()),
-        smoothstep(0.85, 0.05, uv.y.add(macro.y.sub(0.5).mul(0.7))).mul(macro.z.mul(0.5).add(0.5)),
+        smoothstep(1.05, 0.05, uv.y.add(macro.y.sub(0.5).mul(0.9))).mul(macro.z.mul(0.4).add(0.6)),
         float(0),
       ).toVar();
-      albedo.mulAssign(mix(vec3(1), vec3(0.6, 0.56, 0.45), soil.mul(0.8)));
+      albedo.mulAssign(mix(vec3(1), vec3(0.52, 0.48, 0.38), soil.mul(0.88)));
       rough.addAssign(soil.mul(0.12));
 
       // Copper grows a green skin where water stays.
@@ -350,12 +350,12 @@ export function createMaterial(sampler: Sampler, settings: Settings): MeshStanda
         )
           .mul(ledge.min(1))
           .mul(wear)
-          .mul(select(grounded, float(3.4), float(1)))
+          .mul(select(grounded, float(4.4), float(1)))
           .mul(t3.z)
           .mul(wall)
           .min(0.8)
           .toVar();
-        albedo.mulAssign(mix(vec3(1), vec3(0.7, 0.69, 0.64), streak));
+        albedo.mulAssign(mix(vec3(1), vec3(0.64, 0.62, 0.56), streak));
         rough.addAssign(streak.mul(0.06));
       });
 
