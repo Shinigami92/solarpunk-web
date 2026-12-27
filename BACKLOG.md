@@ -6,7 +6,7 @@ Feedback from two players of the live game on 27 December 2026, sorted by priori
 
 - **Slow first start.** One of four loads of the live game with an empty cache took 47 s until playable, the others 10 to 12 s. The cause is unknown. Found by a measurement on 27 December 2026, not by playing.
 - **Frame times after the changes of the evening.** Nothing was measured, because a player used the same Mac. Compare with the values in `PROGRESS.md`, above all for solid tree trunks, the writing on signs and the thicker furniture.
-- **Rest of the warm air.** The glider climbs now in every position of the view. Still open: a gentle pull to the middle, a sound, a slight shake and a rising number or line, so that the climb can be felt. The pale streaks at the wind site look like a jet stream but still have no effect.
+- **Rest of the warm air.** The glider climbs now in every position of the view. Still open: a gentle pull to the middle, a sound, a slight shake and a rising number or line, so that the climb can be felt.
 - **Rest of the glider lessons.** The hints explain diving, climbing and warm air now, but only as text. Teach it during the first flight, for example with collectibles that lead into rising air, and consider weak rising air from the start.
 - **Rest of the back sides.** Street furniture is covered by a test. The machines of the five sites still have some thin parts without a back side (0.5 to 4 % of the views). Stone flowers, lifts, trams and glider have their own materials and were not checked. The new bicycle doesn't tilt on slopes, so its front wheel can sink in uphill.
 
@@ -38,7 +38,7 @@ Feedback from two players of the live game on 27 December 2026, sorted by priori
 
 ## Done on 27 December 2026
 
-- The glider rises in warm air in every position of the view.
+- The glider rises in warm air in every position of the view, and the pale streaks at the wind turbine carry it up from the beginning.
 - All 70 glass lifts end at a place with a way out, and the crowns are solid.
 - Tree trunks are solid.
 - Missing back sides of furniture, bridges and tower terraces, and a complete bicycle.

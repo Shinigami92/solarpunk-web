@@ -3,6 +3,7 @@ import { DISTRICTS, SITES, START, type SiteId } from '../world/plan/layout.ts';
 import type { CityPlan } from '../world/plan/plan.ts';
 import { SpatialHash } from '../world/plan/raster.ts';
 import { districtAt } from '../world/plan/streets.ts';
+import { DOWNWIND } from '../world/sites/wind.ts';
 import { BloomField } from './bloom.ts';
 import { ladderTest, wallTest, type Goals, type Heart, type Seed } from './goals.ts';
 import { LightChain, Sluices, Switches, VineTrail, WindHead } from './puzzles.ts';
@@ -88,6 +89,8 @@ export class Director {
   target: Control | Heart | undefined;
 
   readonly plan: CityPlan;
+  /** Height of the ground at the wind turbine. */
+  private readonly windGround: number;
   private readonly player: Player;
   private readonly storage: Storage | undefined;
   private readonly events: Partial<DirectorEvents>;
@@ -128,6 +131,7 @@ export class Director {
     for (const ring of this.rings) this.ringCells.add(ring.x, ring.z, ring);
     this.drops = createDrops(plan, goals, this.towers);
     for (const drop of this.drops) this.dropCells.add(drop.x, drop.z, drop);
+    this.windGround = plan.height.sample(siteOf('wind').x, siteOf('wind').z);
     this.placeControls();
     this.placeLifts();
     // The garden at the start is awake and shows what the whole city can become.
@@ -243,14 +247,27 @@ export class Director {
     }
   }
 
+  /** The pale streaks at the wind turbine carry the glider up from the beginning. */
+  private windAt(x: number, y: number, z: number): number {
+    const site = siteOf('wind');
+    const dx = x - site.x;
+    const dz = z - site.z;
+    const along = Math.abs(dx * Math.cos(DOWNWIND) + dz * Math.sin(DOWNWIND));
+    const across = Math.abs(dz * Math.cos(DOWNWIND) - dx * Math.sin(DOWNWIND));
+    const above = y - this.windGround;
+    if (along > 42 || across > 12 || above > 60 || above < -4) return 0;
+    return 9 * (1 - (across / 12) ** 2) * Math.min(1, (42 - along) / 8) * (1 - above / 70);
+  }
+
   private updraftAt(x: number, y: number, z: number): number {
     if (this.progress.has('lifts')) {
       for (const lift of this.lifts) {
         if (y < lift.top && Math.hypot(lift.x - x, lift.z - z) < 2.6) return 12;
       }
     }
-    if (!this.progress.has('updrafts') || this.player.mode !== 'glide') return 0;
-    let rise = 0;
+    if (this.player.mode !== 'glide') return 0;
+    let rise = this.windAt(x, y, z);
+    if (!this.progress.has('updrafts')) return rise;
     this.heartCells.some(x, z, 24, (heart) => {
       const distance = Math.hypot(heart.x - x, heart.z - z);
       const above = y - heart.y;

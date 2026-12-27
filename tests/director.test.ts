@@ -64,6 +64,39 @@ function solveSites({ director, at }: ReturnType<typeof setup>): void {
 }
 
 describe('director', () => {
+  it('lets the wind at the turbine carry the glider up, before any site is restored', () => {
+    const { x, z } = SITES.find(({ id }) => id === 'wind')!;
+    const ground = plan.height.sample(x, z);
+    /** Highest point of a flight along the wind, `aside` metres away from the mast. */
+    const flight = (aside: number): number => {
+      const { player, director } = setup();
+      const [c, s] = [0.86, 0.51];
+      const from = { x: x - c * 33 - s * aside, z: z - s * 33 + c * aside };
+      const yaw = Math.atan2(-c, -s);
+      player.teleport(from.x, plan.height.sample(from.x, from.z) + 0.1, from.z);
+      let top = -Infinity;
+      for (let i = 0; i < 60 * 6; i++) {
+        const jump = i === 30 || i === 50;
+        const intent = {
+          moveX: 0,
+          moveZ: 1,
+          sprint: false,
+          jumpHeld: true,
+          jump,
+          interact: false,
+          bicycle: false,
+          sense: false,
+        };
+        player.step(1 / 60, intent, yaw, 0.05);
+        director.step(1 / 60, false, false, yaw);
+        top = Math.max(top, player.position.y - ground);
+      }
+      return top;
+    };
+    expect(flight(5)).toBeGreaterThan(14);
+    expect(flight(40)).toBeLessThan(8);
+  });
+
   it('collects a seed by touch and plants it with a wave', () => {
     const game = setup();
     const heart = goals.hearts[0]!;
