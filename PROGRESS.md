@@ -73,7 +73,6 @@ Read this first when starting or resuming. The task is in `prompt.md`.
 
 ## Open problems
 
-- The five puzzle sites look empty (in work).
 - Lawns are dark at full dusk.
 - Not tested: pointer lock, gamepad, the deploy workflow, a base M1.
 - Sound and fun can only be judged by a person.
@@ -92,3 +91,23 @@ An agent that did not build the scene scored 48 pictures (12 viewpoints and 12 r
 Costliest flaws: empty paving, flat shade by day, dark bare strips between houses and kerbs, lamps and windows that do not light their surroundings, blank facades, lifeless glass, uniform plants, smeared rock banks, stiff people, rings that clutter the sky.
 
 Plan: streets, plants, light and rock (me), facades and glass (agent). Then round 2 with the same corners.
+
+## 05:20 After review round 1
+
+- The five puzzle sites are real places now (`src/world/sites/`). `scripts/play.ts` passes all 14 checks at 05:10, but it moves the player between the goals. Solar and garden were not solved with real keys from start to end.
+- Paving has waves, mosaic ribbons, open hexagons with grass and fallen petals (`src/rendering/paving.ts`). Trams run through lawn (`src/world/life/greens.ts`), rails and their stone beds are exact geometry.
+- Steps: own step logic in `src/player/physics.ts` instead of the one from Rapier. 2160 of 2160 attempts pass, 0 of 300 roofs trap the player.
+- Residents turn and cheer when a place wakes up. Faces, hair and skin reworked.
+- Houses have murals, pipes, lamps, shutters and furnished rooms, glass reflects the sky (`src/world/architecture/`). Vines stay off murals.
+- Trees change detail one by one, without a dotted transition.
+
+Measured at 05:16 on the M1 Max without other work, development server:
+
+| Setting | Result |
+| --- | --- |
+| High, 2560 x 1440, normal game, 36 s of walking | 60 fps after the first 8 s, 2 late frames in all |
+| High, 2560 x 1440, GPU per view | start 13.2, centre 15.5, canal 14.5, market 15.2, terraces 13.8, above 13.3 ms. **Three of six are over the budget of 14 ms** |
+| Medium, 1920 x 1080 | 9.3 to 12.1 ms GPU, 85 to 109 fps without a limit |
+| Low, 1920 x 1080 | 7.1 to 8.1 ms GPU, 123 to 139 fps without a limit |
+
+A base M1 has about a quarter of the GPU cores. Medium will probably not reach 60 fps there without the resolution guard. Not tested.
