@@ -6,18 +6,18 @@ A first-person exploration game that runs in the browser on WebGPU. You wander t
 
 Collect glowing seeds and plant them in the sleeping stone flowers. Each one brings the block around it back to life. Fly through the rings, take the lifts to the sky gardens, and restore the five sites: solar array, wind turbine, garden, water gate and tram.
 
-| Key | Action |
-| --- | --- |
-| Mouse | Look around |
-| W A S D or arrows | Walk |
-| Shift | Run |
-| Space | Jump, again in the air to glide |
-| B | Get on or off the bicycle |
-| E | Use |
-| Q | Sense seeds nearby, once the solar array runs |
-| M | Map |
-| H | Hide the interface, for screenshots |
-| Esc | Pause and settings |
+| Key               | Action                                        |
+| ----------------- | --------------------------------------------- |
+| Mouse             | Look around                                   |
+| W A S D or arrows | Walk                                          |
+| Shift             | Run                                           |
+| Space             | Jump, again in the air to glide               |
+| B                 | Get on or off the bicycle                     |
+| E                 | Use                                           |
+| Q                 | Sense seeds nearby, once the solar array runs |
+| M                 | Map                                           |
+| H                 | Hide the interface, for screenshots           |
+| Esc               | Pause and settings                            |
 
 A gamepad works as well, but nobody has tested it yet. The game saves by itself in the browser.
 
@@ -32,16 +32,16 @@ pnpm preview  # serves the production build on port 47921
 
 Add `?debug` to the address for the debug overlay and the scripted control `window.debugGame`.
 
-| Folder | Content |
-| --- | --- |
-| `src/world` | The generated city as plain data and meshes. Runs in workers and in tests. |
-| `src/gameplay` | Rules, goals, puzzles and saved progress, without any graphics |
-| `src/player` | Input, movement and physics |
-| `src/rendering` | Materials, light, plants, people and effects on WebGPU |
-| `src/audio` | Synthesised sounds and music |
-| `src/ui` | Vue interface. Talks to the game only through `src/core/bridge.ts`. |
-| `scripts` | Screenshots, a scripted play-through and measurements in a real browser |
-| `lab` | Pages that show single generators |
+| Folder          | Content                                                                    |
+| --------------- | -------------------------------------------------------------------------- |
+| `src/world`     | The generated city as plain data and meshes. Runs in workers and in tests. |
+| `src/gameplay`  | Rules, goals, puzzles and saved progress, without any graphics             |
+| `src/player`    | Input, movement and physics                                                |
+| `src/rendering` | Materials, light, plants, people and effects on WebGPU                     |
+| `src/audio`     | Synthesised sounds and music                                               |
+| `src/ui`        | Vue interface. Talks to the game only through `src/core/bridge.ts`.        |
+| `scripts`       | Screenshots, a scripted play-through and measurements in a real browser    |
+| `lab`           | Pages that show single generators                                          |
 
 `GAMEPLAY.md` describes the design, `FEATURES.md` the state of each graphics feature.
 
