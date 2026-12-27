@@ -26,7 +26,7 @@ describe('hill turbines', () => {
   it('turn only when the wind site runs', () => {
     const turbines = new HillTurbines(plan);
     const rotors = turbines.group.children[1] as InstancedMesh;
-    const matrix = (): number[] => [...rotors.instanceMatrix.array.slice(0, 16)];
+    const matrix = (): number[] => Array.from(rotors.instanceMatrix.array.slice(0, 16));
     const start = matrix();
     expect(start.every(Number.isFinite)).toBe(true);
     turbines.update(0.1, false);
