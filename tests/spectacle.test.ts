@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { cloudPattern } from '../src/rendering/cloud-shade.ts';
 import { CityPulse } from '../src/rendering/pulse.ts';
 import { HillTurbines, hillTops } from '../src/rendering/turbines.ts';
-import { HALF, TERRAIN_HALF } from '../src/world/plan/layout.ts';
+import { HALF, SITES, TERRAIN_HALF } from '../src/world/plan/layout.ts';
 import { createPlan } from '../src/world/plan/plan.ts';
 
 const plan = createPlan();
@@ -23,16 +23,33 @@ describe('hill turbines', () => {
     expect(close).toEqual([]);
   });
 
-  it('turn only when the wind site runs', () => {
+  it('start one after another when the wind site runs, the nearest first', () => {
     const turbines = new HillTurbines(plan);
     const rotors = turbines.group.children[1] as InstancedMesh;
-    const matrix = (): number[] => Array.from(rotors.instanceMatrix.array.slice(0, 16));
-    const start = matrix();
-    expect(start.every(Number.isFinite)).toBe(true);
+    const matrices = (): number[][] =>
+      hillTops(plan).map((_, i) =>
+        Array.from(rotors.instanceMatrix.array.slice(i * 16, i * 16 + 16)),
+      );
+    const start = matrices();
+    expect(start.flat().every(Number.isFinite)).toBe(true);
     turbines.update(0.1, false);
-    expect(matrix()).toEqual(start);
-    for (let i = 0; i < 30; i++) turbines.update(0.1, true);
-    expect(matrix()).not.toEqual(start);
+    expect(matrices()).toEqual(start);
+
+    const site = SITES.find(({ id }) => id === 'wind')!;
+    const began = new Map<number, number>();
+    for (let step = 0; step < 400; step++) {
+      turbines.update(0.05, true);
+      matrices().forEach((matrix, i) => {
+        if (!began.has(i) && matrix.some((v, k) => v !== start[i]![k])) began.set(i, step);
+      });
+    }
+    const order = hillTops(plan)
+      .map(({ x, z }, i) => ({ away: Math.hypot(x - site.x, z - site.z), at: began.get(i)! }))
+      .toSorted((a, b) => a.away - b.away)
+      .map(({ at }) => at);
+    expect(order).not.toContain(undefined);
+    expect(order).toEqual(order.toSorted((a, b) => a - b));
+    expect(order.at(-1)! - order[0]!).toBeGreaterThan(60);
   });
 });
 

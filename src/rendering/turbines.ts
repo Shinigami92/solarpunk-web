@@ -10,7 +10,7 @@ import {
   type BufferGeometry,
 } from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { HALF, TERRAIN_HALF } from '../world/plan/layout.ts';
+import { HALF, SITES, TERRAIN_HALF } from '../world/plan/layout.ts';
 import type { CityPlan } from '../world/plan/plan.ts';
 import { wing } from './kit.ts';
 import { windDirection } from './wind.ts';
@@ -21,6 +21,8 @@ const MAST = 64;
 const BLADE = 31;
 /** Turns per second of a turbine at work, in radians. */
 const SPEED = 1.05;
+/** Metres per second at which the wind site wakes the others, a little slower than its light. */
+const WAVE = 150;
 
 /** The highest hills around the city, with some space between them. */
 export function hillTops(plan: CityPlan): { x: number; y: number; z: number }[] {
@@ -64,11 +66,14 @@ export class HillTurbines {
   private readonly places: readonly { x: number; y: number; z: number }[];
   private readonly turn = new Matrix4();
   private readonly spin = new Matrix4();
-  private angle = 0;
-  private speed = 0;
+  private readonly angles: number[];
+  private readonly speeds: number[];
+  private woken = 0;
 
   constructor(plan: CityPlan) {
     this.places = hillTops(plan);
+    this.angles = this.places.map((_, i) => i * 1.7);
+    this.speeds = this.places.map(() => 0);
     const material = new MeshStandardNodeMaterial({ color: 0xf3f1ea, roughness: 0.45 });
     const mast = new LatheGeometry(
       [
@@ -110,13 +115,19 @@ export class HillTurbines {
     return this.turn.makeRotationY(Math.atan2(wz, -wx)).setPosition(x, y, z);
   }
 
+  /** The one at the wind site wakes the others, the nearest first. */
   update(delta: number, running: boolean): void {
-    this.speed += ((running ? SPEED : 0) - this.speed) * (1 - Math.exp(-0.35 * delta));
-    this.angle += this.speed * delta;
-    if (delta > 0 && this.speed < 0.001) return;
+    if (delta > 0 && !running) return;
+    this.woken += delta;
+    const { x: sx, z: sz } = SITES.find(({ id }) => id === 'wind')!;
     this.places.forEach(({ x, y, z }, i) => {
       const matrix = this.face(x, y, z);
-      this.spin.makeRotationX(this.angle * (1 + (i % 5) * 0.06) + i * 1.7);
+      if (this.woken > Math.hypot(x - sx, z - sz) / WAVE) {
+        const full = SPEED * (1 + (i % 5) * 0.06);
+        this.speeds[i]! += (full - this.speeds[i]!) * (1 - Math.exp(-0.35 * delta));
+      }
+      this.angles[i]! += this.speeds[i]! * delta;
+      this.spin.makeRotationX(this.angles[i]!);
       this.spin.setPosition(4.4, MAST + 0.6, 0);
       this.rotors.setMatrixAt(i, matrix.multiply(this.spin));
     });
