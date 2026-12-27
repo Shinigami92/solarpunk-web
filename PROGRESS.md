@@ -111,3 +111,19 @@ Measured at 05:16 on the M1 Max without other work, development server:
 | Low, 1920 x 1080 | 7.1 to 8.1 ms GPU, 123 to 139 fps without a limit |
 
 A base M1 has about a quarter of the GPU cores. Medium will probably not reach 60 fps there without the resolution guard. Not tested.
+
+## 05:25 Independent visual review, round 2
+
+A new agent, same places, same brief, no knowledge of round 1. Average **3.20 of 5** (3.06 in round 1). The goal of 4 is not reached. Pictures: `.screenshots/round2/`.
+
+| Set | Light | Materials | Detail | Vegetation | Composition |
+| --- | --- | --- | --- | --- | --- |
+| Day, viewpoints | 3.58 | 2.92 | 3.08 | 3.08 | 3.25 |
+| Day, random corners | 3.33 | 3.17 | 3.25 | 3.33 | 3.50 |
+| Dusk, viewpoints | 3.25 | 3.00 | 3.17 | 3.00 | 3.50 |
+| Dusk, random corners | 2.92 | 3.17 | 3.17 | 2.92 | 3.50 |
+
+Random corners improved most, fixed viewpoints hardly at all. Costliest flaws: bare paving, lamps that light little at dusk, flat green ground under thin grass, wave bands that look like wrong shadows, vine curtains that repeat, solid tree crowns, towers in one blue-grey, flat shade by day, stretched stone on slopes, viewpoints with something in the way.
+
+Split until 06:45: plants (agent), towers (agent), ground, lamps, shade and bugs (me).
+
