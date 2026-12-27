@@ -92,6 +92,8 @@ export class Atmosphere {
   private readonly surroundings = new Scene();
   private environment: RenderTarget | undefined;
   private shown = -1;
+  /** Time of day of the light that comes from the sky. */
+  private lit = -1;
 
   constructor(renderer: WebGPURenderer, scene: Scene, shadowSize: number, shadowDistance: number) {
     this.renderer = renderer;
@@ -198,7 +200,6 @@ export class Atmosphere {
 
   setDusk(value: number): void {
     const dusk = clampNumber(value, 0, 1);
-    if (Math.abs(dusk - this.shown) < 0.004 && dusk !== 0 && dusk !== 1) return;
     if (dusk === this.shown) return;
     this.shown = dusk;
     this.dusk.value = dusk;
@@ -232,14 +233,25 @@ export class Atmosphere {
       sky.sunPosition.value.copy(direction);
     }
     this.mapSky.showSunDisc.value = 0;
+    // The light from the sky is expensive to filter and changes slowly, so it follows in steps.
+    const finished = dusk === 0 || dusk === 1;
+    if (Math.abs(dusk - this.lit) > 0.03 || (finished && dusk !== this.lit)) {
+      this.lit = dusk;
+      this.renderSurroundings();
+    }
+  }
+
+  /** Draws the map of the sky and the light that comes from it. */
+  private renderSurroundings(): void {
     const target = this.renderer.getRenderTarget();
     this.renderer.setRenderTarget(this.map);
     this.mapQuad.render(this.renderer);
     this.renderer.setRenderTarget(target);
-    const next = this.pmrem.fromScene(this.surroundings, 0, 0.1, 100);
-    this.scene.environment = next.texture;
-    this.environment?.dispose();
-    this.environment = next;
+    // A new texture would make every material compile again.
+    this.environment = this.pmrem.fromScene(this.surroundings, 0, 0.1, 100, {
+      renderTarget: this.environment ?? null,
+    } as never) as unknown as RenderTarget;
+    this.scene.environment = this.environment.texture;
   }
 
   update(camera: Camera): void {

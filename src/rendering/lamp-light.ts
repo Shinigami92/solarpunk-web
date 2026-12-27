@@ -59,11 +59,11 @@ export class LampLight extends Light {
 }
 
 class LampLightNode extends AnalyticLightNode<LampLight> {
-  static override get type(): string {
+  static get type(): string {
     return 'LampLightNode';
   }
 
-  setup(builder: NodeBuilder): undefined {
+  override setup(builder: NodeBuilder): undefined {
     const { map, fields, awake, dusk, strength } = this.light as LampLight;
     const place = positionWorld.xz;
     const pool = texture(map, place.add(TERRAIN_HALF + CELL / 2).div(SIDE * CELL)).r;

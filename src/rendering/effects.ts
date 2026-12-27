@@ -40,7 +40,7 @@ import { windDirection, windTime } from './wind.ts';
 const TAU = Math.PI * 2;
 
 /** Quads with four random numbers each. Shaders place them. */
-function sprites(count: number, seed: number): InstancedBufferGeometry {
+export function sprites(count: number, seed: number): InstancedBufferGeometry {
   const random = new Random(seed);
   const plane = new PlaneGeometry(1, 1);
   const geometry = new InstancedBufferGeometry();
@@ -53,14 +53,14 @@ function sprites(count: number, seed: number): InstancedBufferGeometry {
   return geometry;
 }
 
-const facing = (center: Node<'vec3'>, size: Node<'float'>): Node<'vec4'> => {
+export const facing = (center: Node<'vec3'>, size: Node<'float'>): Node<'vec4'> => {
   const view = cameraViewMatrix.mul(vec4(center, 1)) as unknown as Node<'vec4'>;
   return cameraProjectionMatrix.mul(
     vec4(view.xyz.add(vec3(positionGeometry.xy.mul(size), 0)), 1),
   ) as unknown as Node<'vec4'>;
 };
 
-function lightMaterial(): NodeMaterial {
+export function lightMaterial(): NodeMaterial {
   const material = new NodeMaterial();
   material.transparent = true;
   material.depthWrite = false;
@@ -70,7 +70,7 @@ function lightMaterial(): NodeMaterial {
 }
 
 /** Soft round dot with a bright middle. */
-const dot = (): Node<'float'> => {
+export const softDot = (): Node<'float'> => {
   const distance = uv().sub(0.5).length().mul(2);
   return smoothstep(1, 0, distance).pow(2.4);
 };
@@ -138,7 +138,7 @@ export class Effects {
     const material = lightMaterial();
     material.vertexNode = facing(center, mix(float(0.028), 0.09, dusk).mul(seed.w.add(0.6)));
     const color = mix(vec3(1, 0.93, 0.72), vec3(0.75, 1, 0.35), dusk.mul(step(0.35, seed.y)));
-    material.fragmentNode = vec4(varying(color.mul(strength)).mul(dot()), 1);
+    material.fragmentNode = vec4(varying(color.mul(strength)).mul(softDot()), 1);
     const mesh = new Mesh(sprites(1100, 3), material);
     mesh.frustumCulled = false;
     mesh.renderOrder = 20;
@@ -173,7 +173,7 @@ export class Effects {
       vec3(0.5, 1, 0.45),
       step(0.75, seed.w),
     );
-    material.fragmentNode = vec4(varying(tint.mul(life).mul(2.2)).mul(dot()), 1);
+    material.fragmentNode = vec4(varying(tint.mul(life).mul(2.2)).mul(softDot()), 1);
     const mesh = new Mesh(sprites(1500, 11 + slot), material);
     mesh.frustumCulled = false;
     mesh.renderOrder = 21;

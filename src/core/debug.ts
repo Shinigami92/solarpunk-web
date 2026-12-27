@@ -45,6 +45,7 @@ export interface DebugHost {
   /** Time of day, 0 is a golden afternoon and 1 is blue hour. */
   dusk(value: number): void;
   cut(): void;
+  release(): void;
 }
 
 export type DebugApi = ReturnType<typeof createDebugApi>;
@@ -101,7 +102,15 @@ export function createDebugApi(host: DebugHost) {
     dusk: (value: number) => host.dusk(value),
     stats: () => host.stats(),
     /** Positions of everything that can be collected, planted or used. */
-    goals: () => ({ ...director.goals, controls: director.controls, towers: director.towers }),
+    goals: () => ({
+      ...director.goals,
+      controls: director.controls,
+      towers: director.towers,
+      rings: director.rings,
+      lifts: director.lifts,
+    }),
+    /** Lets the lanterns of the finale rise. */
+    lanterns: () => host.release(),
     /** Lets an area bloom at once, for pictures. */
     bloom: (x: number, z: number, radius: number) => director.bloom.add(x, z, radius, 0),
     progress: () => ({

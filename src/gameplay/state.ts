@@ -20,6 +20,10 @@ export interface SaveData {
   seeds: number[];
   hearts: number[];
   sites: SiteId[];
+  /** Sky rings that were flown through. Older saves don't have them. */
+  rings?: number[];
+  /** Hints of the guide that are done. */
+  learned?: { glided: number; lifts: number };
   finale: boolean;
   position: [x: number, y: number, z: number, yaw: number] | null;
 }
@@ -40,6 +44,8 @@ export class Progress {
   readonly seeds = new Set<number>();
   readonly hearts = new Set<number>();
   readonly sites = new Set<SiteId>();
+  readonly rings = new Set<number>();
+  readonly learned = { glided: 0, lifts: 0 };
   finale = false;
   position: SaveData['position'] = null;
   private readonly goals: Goals;
@@ -95,6 +101,8 @@ export class Progress {
       seeds: [...this.seeds],
       hearts: [...this.hearts],
       sites: [...this.sites],
+      rings: [...this.rings],
+      learned: this.learned,
       finale: this.finale,
       position: this.position,
     };
@@ -117,6 +125,11 @@ export class Progress {
         if (this.carried > 0) this.hearts.add(heart);
       }
       for (const { id } of SITES) if (data.sites?.includes(id)) this.sites.add(id);
+      for (const ring of numbers(data.rings, 1000)) this.rings.add(ring);
+      for (const key of ['glided', 'lifts'] as const) {
+        const value = data.learned?.[key];
+        if (typeof value === 'number' && Number.isFinite(value)) this.learned[key] = value;
+      }
       this.finale = data.finale === true && this.sites.size === SITES.length;
       const { position } = data;
       if (Array.isArray(position) && position.length === 4 && position.every(Number.isFinite)) {

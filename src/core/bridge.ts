@@ -24,6 +24,11 @@ export interface HudState {
   heartTotal: number;
   sites: string[];
   canSense: boolean;
+  /** Sky rings that were flown through. */
+  rings: number;
+  ringTotal: number;
+  /** The next thing worth doing. */
+  objective: { title: string; text: string } | undefined;
 }
 
 export interface CompassMark {

@@ -1,6 +1,6 @@
 import { lotHeight } from '../world/greybox.ts';
 import { lotsOverlap, type Lot } from '../world/plan/buildings.ts';
-import { DISTRICTS, HALF, SITES, type DistrictId } from '../world/plan/layout.ts';
+import { DISTRICTS, HALF, SITES, START, type DistrictId } from '../world/plan/layout.ts';
 import type { CityPlan } from '../world/plan/plan.ts';
 import { SpatialHash } from '../world/plan/raster.ts';
 import { CLEARINGS, districtAt } from '../world/plan/streets.ts';
@@ -176,6 +176,24 @@ export function createGoals(plan: CityPlan): Goals {
       }
     }
   }
+  // The first seed and the first heart lie on the way that the player sees at the start.
+  const ahead = (distance: number, side: number): Spot => {
+    const fx = -Math.sin(START.yaw);
+    const fz = -Math.cos(START.yaw);
+    const x = START.x + fx * distance - fz * side;
+    const z = START.z + fz * distance + fx * side;
+    return { x, y: plan.height.sample(x, z), z };
+  };
+  const nearest = <T extends Spot & { district: DistrictId }>(items: readonly T[]): T => {
+    const home = districtAt(START.x, START.z).id;
+    const distance = (item: T): number => Math.hypot(item.x - START.x, item.z - START.z);
+    return items
+      .filter((item) => item.district === home)
+      .reduce((a, b) => (distance(a) < distance(b) ? a : b));
+  };
+  Object.assign(nearest(seeds.filter(({ place }) => place === 'street')), ahead(13, 0.6));
+  Object.assign(nearest(hearts), ahead(27, -4.5));
+
   const vineLots = findRoofTrail(terraces);
   const access = new Set<Lot>([vineLots[0]!]);
   for (const seed of seeds) {

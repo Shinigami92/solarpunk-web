@@ -14,6 +14,7 @@ import { Gear } from '../rendering/gear.ts';
 import { GoalView } from '../rendering/goal-view.ts';
 import { createPrepass, Pipeline } from '../rendering/pipeline.ts';
 import { Effects } from '../rendering/effects.ts';
+import { SkyLife } from '../rendering/sky-life.ts';
 import { createSpaceElevator } from '../rendering/elevator.ts';
 import { createMaterialLibrary } from '../rendering/materials/index.ts';
 import { LampLight } from '../rendering/lamp-light.ts';
@@ -102,12 +103,14 @@ export async function createGame(
     needSeed: () => toast('Your bag is empty', 'Look for a golden glow.'),
     heart: ({ x, y, z }) => {
       view.refresh();
+      sky.refresh();
       effects.burst(x, y, z, BLOOM_RADIUS);
       toast('The block wakes up');
     },
     control: () => view.refresh(),
     solved: (site, ability) => {
       view.refresh();
+      sky.refresh();
       toast(`${SITES.find(({ id }) => id === site)!.name} restored`, ABILITY_TEXT[ability], true);
     },
     district: (_, name) => toast(name),
@@ -117,8 +120,14 @@ export async function createGame(
       if (seeds.length > 0) effects.sense.value = 1;
       toast(seeds.length > 0 ? `${seeds.length} seeds nearby` : 'No seeds nearby');
     },
+    ring: ({ id }, first, complete) => {
+      sky.flash(id);
+      if (complete) toast('Ring trail complete', 'The streets below you are awake.', true);
+      else if (first) toast('The street below wakes up');
+    },
     finale: () => {
       day.finish();
+      sky.release();
       toast('The city is awake', 'Stay as long as you like.', true);
     },
     travel: ({ x, z }) => {
@@ -162,8 +171,9 @@ export async function createGame(
   const view = new GoalView(director);
   const effects = new Effects(fields, (place) => bloom.at(place), atmosphere.dusk, goals.seeds);
   for (const id of director.progress.seeds) effects.hideSeed(id);
+  const sky = new SkyLife(director, fields, atmosphere.dusk);
   const gear = new Gear();
-  scene.add(effects.group, gear.group, createSpaceElevator(atmosphere));
+  scene.add(sky.group, effects.group, gear.group, createSpaceElevator(atmosphere));
   const prepass = createPrepass(scene, camera);
   const water = createWater(atmosphere, { steps: 26, depth: prepass.depth as never, awake });
   scene.add(view.group, water);
@@ -260,6 +270,9 @@ export async function createGame(
       heartTotal: goals.hearts.length,
       sites: [...progress.sites],
       canSense: progress.has('sense'),
+      rings: progress.rings.size,
+      ringTotal: director.rings.length,
+      objective: director.objective,
     };
     const key = JSON.stringify(next);
     if (key === hudKey) return;
@@ -292,6 +305,7 @@ export async function createGame(
       player.mode === 'lift',
     );
     gear.update(camera, player, input.yaw, Math.min(delta / 1000, 0.1));
+    sky.update(running ? Math.min(delta / 1000, 0.1) : 0);
     effects.update(Math.min(delta / 1000, 0.1));
     view.update(running ? Math.min(delta / 1000, 0.1) : 0);
     publishHud(now);
@@ -372,6 +386,7 @@ export async function createGame(
       dusk: (value) => (forcedDusk = value),
       settled: () => city.settled(player.position.x, player.position.z),
       cut: () => rig.cut(),
+      release: () => sky.release(),
     });
     window.debugGame = debug;
   }

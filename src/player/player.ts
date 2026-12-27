@@ -31,6 +31,7 @@ export class Player {
   mode: Mode = 'walk';
   private route: readonly { x: number; y: number; z: number }[] = [];
   private routeTime = 0;
+  private sinceBoost = Infinity;
   private routeDuration = 1;
   grounded = false;
   /** Sideways tilt from cycling or gliding, for the camera and the bicycle. */
@@ -68,6 +69,12 @@ export class Player {
     this.speed = 0;
     this.airTime = 0;
     this.setMode('walk');
+  }
+
+  /** A push for the glider. It may exceed the normal top speed for a moment. */
+  boost(speed: number): void {
+    this.speed = Math.min(glide.max * 1.15, this.speed + speed);
+    this.sinceBoost = 0;
   }
 
   /** Carries the player along a path, for example in a glass lift. */
@@ -272,7 +279,9 @@ export class Player {
     this.speed -= this.speed * this.speed * glide.drag * delta;
     if (intent.moveZ > 0) this.speed += 1.4 * delta * intent.moveZ;
     if (intent.moveZ < 0) this.speed += 7 * delta * intent.moveZ;
-    this.speed = clamp(this.speed, glide.min * 0.6, glide.max);
+    this.sinceBoost += delta;
+    const top = glide.max * (this.sinceBoost < 2 ? 1.15 : 1);
+    this.speed = clamp(this.speed, glide.min * 0.6, top);
     // Too little speed means that the wing no longer carries.
     const stall = clamp((glide.min + 2 - this.speed) / 4, 0, 1);
     const flat = Math.cos(dive) * this.speed;

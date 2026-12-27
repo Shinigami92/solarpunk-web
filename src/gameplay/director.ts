@@ -6,6 +6,8 @@ import { districtAt } from '../world/plan/streets.ts';
 import { BloomField } from './bloom.ts';
 import { ladderTest, type Goals, type Heart, type Seed } from './goals.ts';
 import { LightChain, Sluices, Switches, VineTrail, WindHead } from './puzzles.ts';
+import { objective, type Objective } from './guide.ts';
+import { createRings, passes, type Ring } from './rings.ts';
 import { createTowerLifts, type TowerLift } from './towers.ts';
 import { ABILITY_OF, Progress, type Ability, type Storage } from './state.ts';
 
@@ -37,12 +39,16 @@ export interface DirectorEvents {
   needSeed(): void;
   travel(control: Control): void;
   lift(control: Control): void;
+  /** `first` is false for rings that were flown before, `complete` ends a trail. */
+  ring(ring: Ring, first: boolean, complete: boolean): void;
   finale(): void;
 }
 
 const COLLECT_RADIUS = 1.9;
 const USE_RADIUS = 2.6;
 const SENSE_RADIUS = 190;
+/** Radius that wakes below a sky ring. */
+const RING_BLOOM = 48;
 const SAVE_INTERVAL = 10;
 
 const siteOf = (id: SiteId): (typeof SITES)[number] => SITES.find((site) => site.id === id)!;
@@ -62,6 +68,8 @@ export class Director {
   readonly lifts: { x: number; y: number; z: number; top: number }[] = [];
   /** Glass lifts of the skyscrapers. They run where the city is awake. */
   readonly towers: TowerLift[];
+  /** Rings of light between the towers. */
+  readonly rings: Ring[];
   /** Text for the key hint, or an empty string. */
   prompt = '';
   target: Control | Heart | undefined;
@@ -72,6 +80,8 @@ export class Director {
   private readonly events: Partial<DirectorEvents>;
   private readonly seedCells = new SpatialHash<Seed>(16);
   private readonly heartCells = new SpatialHash<Heart>(16);
+  private readonly ringCells = new SpatialHash<Ring>(32);
+  private walked = 0;
   private saveTimer = 0;
   private senseTimer = 0;
   private district = '';
@@ -93,6 +103,8 @@ export class Director {
     for (const seed of goals.seeds) this.seedCells.add(seed.x, seed.z, seed);
     for (const heart of goals.hearts) this.heartCells.add(heart.x, heart.z, heart);
     this.towers = createTowerLifts(plan);
+    this.rings = createRings(plan, this.towers);
+    for (const ring of this.rings) this.ringCells.add(ring.x, ring.z, ring);
     this.placeControls();
     this.placeLifts();
     player.ladder = ladderTest(goals.trellises);
@@ -110,6 +122,10 @@ export class Director {
       const { x, z } = siteOf(id);
       this.bloom.add(x, z, 150, 0);
       this.solve(id);
+    }
+    for (const id of this.progress.rings) {
+      const ring = this.rings[id];
+      if (ring) this.bloom.add(ring.x, ring.z, RING_BLOOM, 0);
     }
     if (this.progress.finale) this.bloom.add(0, 0, 2600, 0);
     return this.progress.seeds.size + this.progress.sites.size > 0;
@@ -206,6 +222,9 @@ export class Director {
     this.bloom.update(delta);
     this.collectSeeds(x, y, z);
     this.followVine(x, y, z);
+    this.flyRings();
+    if (this.player.mode === 'glide') this.progress.learned.glided += delta;
+    else this.walked += this.player.groundSpeed * delta;
     if (this.player.mode === 'lift') {
       this.target = undefined;
       this.prompt = '';
@@ -248,6 +267,47 @@ export class Director {
       this.events.seed?.(seed);
       this.save(this.progress.position?.[3] ?? 0);
       return true;
+    });
+  }
+
+  /** Rings answer only to the glider. Each one pushes a little and wakes what lies below. */
+  private flyRings(): void {
+    const { player, progress } = this;
+    if (player.mode !== 'glide') return;
+    const { position, previous } = player;
+    this.ringCells.some(position.x, position.z, 12, (ring) => {
+      if (!passes(ring, previous, position)) return false;
+      player.boost(7);
+      const first = !progress.rings.has(ring.id);
+      if (first) {
+        progress.rings.add(ring.id);
+        this.bloom.add(ring.x, ring.z, RING_BLOOM, 3);
+      }
+      const trail = this.rings.filter((other) => other.trail === ring.trail);
+      const complete = first && trail.every(({ id }) => progress.rings.has(id));
+      this.events.ring?.(ring, first, complete);
+      return true;
+    });
+  }
+
+  /** The next thing worth doing. */
+  get objective(): Objective | undefined {
+    const { progress } = this;
+    const { x, z } = this.player.position;
+    const site = SITES.find(
+      (s) => !progress.sites.has(s.id) && Math.hypot(s.x - x, s.z - z) < s.radius + 12,
+    );
+    return objective({
+      walked: this.walked,
+      seeds: progress.seeds.size,
+      hearts: progress.hearts.size,
+      carried: progress.carried,
+      glided: progress.learned.glided,
+      lifts: progress.learned.lifts,
+      rings: progress.rings.size,
+      sites: progress.sites,
+      finale: progress.finale,
+      site: site?.id,
     });
   }
 
@@ -324,6 +384,7 @@ export class Director {
       if (!this.liftRuns(index)) return;
       const { path, roof, foot } = this.towers[index]!;
       this.player.carry(path, 3 + (roof.y - foot.y) / 26);
+      this.progress.learned.lifts++;
       this.events.lift?.(target);
       return;
     }
