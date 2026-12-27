@@ -3,6 +3,7 @@ import {
   dot,
   floor,
   float,
+  max,
   fract,
   mix,
   mod,
@@ -59,6 +60,7 @@ export function streetInlay(
   street: Node<'float'>,
   slabs: Node<'float'>,
   steep: Node<'float'>,
+  slope: Node<'float'>,
 ): Node<'vec4'> {
   const middle = smoothstep(-1.03, -1.06, street);
   // The waves come and go, so that no street looks like the next one.
@@ -68,12 +70,12 @@ export function streetInlay(
   const swing = aside.mul(0.92);
   const phase = along.mul(0.74).add(sin(swing).mul(0.95));
   // Dividing by the slope turns the phase into metres, which keeps every edge sharp.
-  const slope = vec2(0.74, swing.cos().mul(0.95 * 0.92)).length();
+  const pace = vec2(0.74, swing.cos().mul(0.95 * 0.92)).length();
   const edge = abs(fract(phase.div(Math.PI)).sub(0.5))
     .mul(-1)
     .add(0.5)
     .mul(Math.PI)
-    .div(slope);
+    .div(pace);
   const dark = step(0.5, fract(phase.div(Math.PI * 2)));
   // Small stones in fan-shaped rows, in the warm or cool colour of the quarter.
   const row = floor(aside.add(sin(along.mul(3.6)).mul(0.05)).div(0.14));
@@ -108,13 +110,13 @@ export function streetInlay(
   const close = smoothstep(9, 3, positionView.z.negate());
   const grout = smoothstep(0.38, 0.46, inTile.x.max(inTile.y)).mul(close).mul(0.55);
   const curl = sin(place.x.add(place.y).mul(2.4)).mul(0.045);
-  const ribbon = smoothstep(-1.03, -1.02, street)
-    .mul(smoothstep(-0.75, -0.76, street))
-    .mul(
-      // On slopes the lines of equal distance bend, so the ribbon ends before them.
-      smoothstep(0.075, 0.045, steep),
-    );
-  const golden = smoothstep(0.034, 0.028, abs(street.add(0.89).add(curl)));
+  // In bends the field is not a true distance. Its slope turns it into one, so lines stay narrow.
+  const off = street.add(0.89).div(max(slope, 0.3)).toVar();
+  const ribbon = smoothstep(0.14, 0.13, abs(off))
+    .mul(smoothstep(0.55, 0.8, slope))
+    // On slopes the lines of equal distance bend, so the ribbon ends before them.
+    .mul(smoothstep(0.075, 0.045, steep));
+  const golden = smoothstep(0.034, 0.028, abs(off.add(curl)));
   const glass = mix(vec3(0.3, 0.62, 0.62), vec3(0.42, 0.56, 0.72), step(0.6, grain));
   const mosaic = mix(glass, vec3(1.25, 0.98, 0.52), golden)
     .mul(grain.mul(0.5).add(0.68))

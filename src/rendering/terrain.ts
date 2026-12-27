@@ -169,7 +169,13 @@ export function createTerrainMaterial(options: TerrainOptions): MeshStandardNode
   const planted = step(PLANTED_HEX, hex.random)
     .mul(isHex)
     .mul(smoothstep(0.05, 0.08, hex.joint));
-  const inlay = streetInlay(place, street, isGravel.max(isHex).oneMinus(), steep).toVar();
+  const slope = vec2(
+    fieldsAt(fields, place.add(vec2(1, 0))).x.sub(fieldsAt(fields, place.sub(vec2(1, 0))).x),
+    fieldsAt(fields, place.add(vec2(0, 1))).x.sub(fieldsAt(fields, place.sub(vec2(0, 1))).x),
+  )
+    .length()
+    .mul(0.5);
+  const inlay = streetInlay(place, street, isGravel.max(isHex).oneMinus(), steep, slope).toVar();
   // Feet polish the middle of the street, dust and damp gather along the kerb.
   const worn = mx_noise_float(place.mul(0.21).add(5.7))
     .mul(0.6)
