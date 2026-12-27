@@ -46,7 +46,14 @@ export function createSpaceElevator(atmosphere: Atmosphere): Group {
   const hazy = (material: MeshStandardNodeMaterial): MeshStandardNodeMaterial => {
     const share = smoothstep(900, 0, positionWorld.y).mul(0.3).add(0.32);
     material.fog = false;
-    material.outputNode = vec4(mix(output.rgb, air, mix(share, share.mul(0.6), dusk)), 1);
+    material.outputNode = vec4(
+      mix(
+        output.rgb.mul(mix(vec3(0.42, 0.52, 0.62), vec3(1), dusk)),
+        air.mul(mix(vec3(0.62, 0.76, 0.9), vec3(1), dusk)),
+        mix(share, share.mul(0.6), dusk),
+      ),
+      1,
+    );
     return material;
   };
   const group = new Group();

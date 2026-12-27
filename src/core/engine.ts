@@ -1,11 +1,4 @@
-import {
-  GPUTimer,
-  MeshStandardNodeMaterial,
-  PerspectiveCamera,
-  Scene,
-  WebGPURenderer,
-} from 'three/webgpu';
-import { attribute, mix, uv } from 'three/tsl';
+import { GPUTimer, PerspectiveCamera, Scene, WebGPURenderer } from 'three/webgpu';
 import { CONFIG } from '../config.ts';
 import { CameraRig } from '../player/camera.ts';
 import { Input } from '../player/input.ts';
@@ -22,12 +15,13 @@ import { GoalView } from '../rendering/goal-view.ts';
 import { createPrepass, Pipeline } from '../rendering/pipeline.ts';
 import { Effects } from '../rendering/effects.ts';
 import { createSpaceElevator } from '../rendering/elevator.ts';
-import { createFlatSurfaces } from '../rendering/flat-surfaces.ts';
+import { createMaterialLibrary } from '../rendering/materials/index.ts';
 import { createFieldTexture, createTerrainMaterial } from '../rendering/terrain.ts';
 import { createWater } from '../rendering/water.ts';
 import { updateWind } from '../rendering/wind.ts';
 import { DISTRICTS, SITES, START } from '../world/plan/layout.ts';
 import type { CompassMark, FrameStats, GameEvents, GameHandle } from './bridge.ts';
+import { DayCycle } from './day.ts';
 import { createDebugApi, type DebugApi } from './debug.ts';
 import { drawMap } from './map.ts';
 import { Emitter } from './events.ts';
@@ -119,7 +113,10 @@ export async function createGame(
       if (seeds.length > 0) effects.sense.value = 1;
       toast(seeds.length > 0 ? `${seeds.length} seeds nearby` : 'No seeds nearby');
     },
-    finale: () => toast('The city is awake', 'Stay as long as you like.', true),
+    finale: () => {
+      day.finish();
+      toast('The city is awake', 'Stay as long as you like.', true);
+    },
     travel: ({ x, z }) => {
       const here = DISTRICTS.find((d) => Math.hypot(d.x - x, d.z - z) < d.square * 1.5)?.id;
       events.emit(
@@ -128,21 +125,19 @@ export async function createGame(
       );
     },
   });
+  const day = new DayCycle();
   const saved = director.restore();
+  if (director.progress.finale) day.finish(true);
   const start = director.progress.position;
   if (start) {
     player.teleport(start[0], start[1] + 0.1, start[2]);
     input.yaw = start[3];
   }
   const bloom = new BloomTexture(director.bloom);
-  const awake = bloom.node();
-  const surfaces = createFlatSurfaces();
-  const structures = new MeshStandardNodeMaterial({ roughness: 0.8 });
-  const mark = attribute<'vec4'>('surface', 'vec4');
-  structures.colorNode = surfaces
-    .sample(mark.x, uv())
-    .albedo.mul(attribute<'vec3'>('color', 'vec3'))
-    .mul(mix(0.8, 1.1, awake));
+  // Even the sleeping city is green. Its bloom adds colour, growth and light.
+  const awake = bloom.node().mul(0.72).add(0.28);
+  onProgress({ value: 0.48, label: 'Weaving stone, glass and moss' });
+  const surfaces = await createMaterialLibrary(renderer, { size: 1024, anisotropy: 8 });
   const fields = createFieldTexture(city.plan);
   city.setMaterials({
     terrain: createTerrainMaterial({
@@ -151,7 +146,7 @@ export async function createGame(
       awake,
       dusk: atmosphere.dusk,
     }),
-    structures,
+    structures: surfaces.createSurfaceMaterial({ awake, dusk: atmosphere.dusk }),
   });
   const view = new GoalView(director);
   const effects = new Effects(fields, (place) => bloom.at(place), atmosphere.dusk, goals.seeds);
@@ -226,6 +221,7 @@ export async function createGame(
   };
 
   let debug: DebugApi | undefined;
+  let forcedDusk: number | undefined;
   let hudAt = 0;
   let hudKey = '';
 
@@ -281,6 +277,11 @@ export async function createGame(
     effects.update(Math.min(delta / 1000, 0.1));
     view.update(running ? Math.min(delta / 1000, 0.1) : 0);
     publishHud(now);
+    const dusk = day.update(
+      running ? Math.min(delta / 1000, 0.1) : 0,
+      director.progress.sites.size,
+    );
+    atmosphere.setDusk(forcedDusk ?? dusk);
     atmosphere.update(camera);
     updateWind(Math.min(delta / 1000, 0.1));
 
@@ -348,7 +349,7 @@ export async function createGame(
       start: resume,
       ground: (x, z) => city.plan.height.sample(x, z),
       stats: () => stats,
-      dusk: (value) => atmosphere.setDusk(value),
+      dusk: (value) => (forcedDusk = value),
       settled: () => city.settled(player.position.x, player.position.z),
       cut: () => rig.cut(),
     });
@@ -384,6 +385,7 @@ export async function createGame(
       events.clear();
       input.dispose();
       pipeline.dispose();
+      surfaces.dispose();
       atmosphere.dispose();
       physics.dispose();
       city.dispose();

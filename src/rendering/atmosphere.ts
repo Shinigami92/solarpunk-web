@@ -53,7 +53,7 @@ SunLight.registerNode(SunLightNode);
 const TAU = Math.PI * 2;
 /** Direction the sun comes from, measured from +x towards +z. */
 const SUN_AZIMUTH = 2.6;
-const DAY_ELEVATION = 0.47;
+const DAY_ELEVATION = 0.38;
 const DUSK_ELEVATION = 0.045;
 
 type SkySettings = Pick<
@@ -80,7 +80,7 @@ export class Atmosphere {
   readonly sunColor = uniform(new Color());
   /** Light scattered back by the city itself, seen from below. */
   private readonly groundColor = uniform(new Color());
-  private readonly haze = uniform(0.00034);
+  private readonly haze = uniform(0.00026);
   private readonly renderer: WebGPURenderer;
   private readonly scene: Scene;
   private readonly map: RenderTarget;
@@ -102,6 +102,11 @@ export class Atmosphere {
     this.sun.shadow.camera.far = shadowDistance;
     this.sun.shadow.normalBias = 0.06;
     this.sun.shadow.radius = 1.6;
+    // The real sun disc is so bright that bloom would flood the picture with it.
+    this.sky.material.colorNode = vec4(
+      (this.sky.skyNode as unknown as Node<'vec4'>).rgb.min(vec3(9, 8.2, 7)),
+      1,
+    );
     scene.add(this.sky, this.sun);
 
     this.map = new RenderTarget(512, 256, {
@@ -194,7 +199,7 @@ export class Atmosphere {
     );
     this.sun.position.copy(direction);
     const low = dusk ** 1.4;
-    this.sun.color.setRGB(1, lerp(0.8, 0.42, low), lerp(0.55, 0.2, low));
+    this.sun.color.setRGB(1, lerp(0.76, 0.42, low), lerp(0.48, 0.2, low));
     this.sun.intensity = lerp(6.6, 0.85, dusk);
     this.sunColor.value.copy(this.sun.color).multiplyScalar(this.sun.intensity);
     this.groundColor.value.setRGB(
@@ -202,11 +207,11 @@ export class Atmosphere {
       lerp(0.29, 0.032, dusk),
       lerp(0.19, 0.045, dusk),
     );
-    this.haze.value = lerp(0.00034, 0.0006, dusk);
+    this.haze.value = lerp(0.00026, 0.0006, dusk);
     this.scene.environmentIntensity = lerp(0.56, 0.8, dusk);
     for (const sky of [this.sky as SkySettings, this.mapSky as SkySettings]) {
       sky.rayleigh.value = lerp(1.25, 2.1, dusk);
-      sky.mieCoefficient.value = lerp(0.0048, 0.0065, dusk);
+      sky.mieCoefficient.value = lerp(0.0032, 0.0065, dusk);
       sky.mieDirectionalG.value = 0.8;
       sky.cloudCoverage.value = 0.42;
       sky.cloudDensity.value = 0.42;

@@ -1,5 +1,5 @@
 import { hash, Random } from '../random.ts';
-import { SITES, type DistrictId } from './layout.ts';
+import { SITES, START, type DistrictId } from './layout.ts';
 import { SpatialHash, type Raster } from './raster.ts';
 import { CLEARINGS, districtAt, type Street, type WaterField } from './streets.ts';
 
@@ -79,6 +79,20 @@ function pickRoof(chance: number, width: number, depth: number, x: number, z: nu
   if (chance < 0.88) return 'gable';
   const square = Math.min(width, depth) / Math.max(width, depth);
   return square > 0.75 ? 'dome' : 'vault';
+}
+
+const VIEW_REACH = 300;
+
+/** The game starts with a view over the whole skyline. Nothing nearby may stand in its way. */
+function blocksFirstView(lot: Lot, height: Raster): boolean {
+  const dx = lot.x - START.x;
+  const dz = lot.z - START.z;
+  const distance = Math.hypot(dx, dz);
+  if (distance > VIEW_REACH || distance < 1) return false;
+  const ahead = (-Math.sin(START.yaw) * dx - Math.cos(START.yaw) * dz) / distance;
+  if (ahead < 0.7) return false;
+  const eye = height.sample(START.x, START.z) + 1.7;
+  return lot.y + lot.floors * 3.4 + 4 > eye - distance * 0.05;
 }
 
 /** Two groups of skyscrapers. They are highest in the middle, so that the skyline has a shape. */
@@ -164,7 +178,7 @@ export function buildLots(streets: readonly Street[], ground: GroundFields): Lot
         high = Math.max(high, h);
       }
     }
-    if (high - low > 6) return false;
+    if (high - low > 6 || blocksFirstView(lot, ground.height)) return false;
     return !taken.some(lot.x, lot.z, 48, (other) => lotsOverlap(lot, other, 0.1));
   };
 

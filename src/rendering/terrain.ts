@@ -142,14 +142,18 @@ export function createTerrainMaterial(options: TerrainOptions): MeshStandardNode
   const layer = select(
     curb.greaterThan(0.5),
     float(surfaceId('limestone')),
-    select(isGravel.greaterThan(0.5), float(surfaceId('cobble')), float(surfaceId('paving'))),
+    select(
+      isGravel.greaterThan(0.5),
+      float(surfaceId('cobble')),
+      select(isHex.greaterThan(0.5), float(surfaceId('plaster')), float(surfaceId('paving'))),
+    ),
   );
   const road = surfaces.sample(layer, mix(aligned, place, isHex.max(isGravel)));
   const hex = hexagons(place, 1.15);
   const joint = float(1)
     .sub(smoothstep(0.012, 0.032, hex.joint))
     .mul(isHex);
-  const slab = mix(vec3(1), vec3(0.9, 0.93, 0.96).mul(hex.random.mul(0.22).add(0.98)), isHex);
+  const slab = mix(vec3(1), vec3(0.6, 0.6, 0.585).mul(hex.random.mul(0.3).add(0.88)), isHex);
   const planted = step(0.955, hex.random)
     .mul(isHex)
     .mul(smoothstep(0.05, 0.08, hex.joint));

@@ -10,7 +10,7 @@ import {
   max,
   mix,
   mrt,
-  normalView,
+  normalViewGeometry,
   pass,
   pow,
   renderOutput,
@@ -55,7 +55,7 @@ export interface PipelineOptions {
 export function createPrepass(scene: Scene, camera: PerspectiveCamera) {
   const before = pass(scene, camera);
   before.transparent = false;
-  before.setMRT(mrt({ output: normalView, velocity }));
+  before.setMRT(mrt({ output: normalViewGeometry, velocity }));
   return {
     pass: before,
     depth: before.getTextureNode('depth'),
@@ -112,7 +112,7 @@ export class Pipeline {
     this.disposables.push(resolved);
     let image = resolved as unknown as Node<'vec4'>;
     if (options.bloom) {
-      const glow = bloom(image, 0.12, 0.6, 1.6);
+      const glow = bloom(image, 0.075, 0.6, 1.8);
       image = vec4(image.rgb.add((glow as unknown as Node<'vec4'>).rgb), 1);
       this.disposables.push(glow);
     }
@@ -147,7 +147,7 @@ const grade = (image: Node<'vec4'>, dusk: Node<'float'>): Node<'vec4'> =>
     const light = luminance(color).toVar();
     // AgX is soft and pale. This brings back contrast and colour without clipping.
     const curve = color.mul(color).mul(vec3(3).sub(color.mul(2)));
-    color.assign(mix(color, curve, 0.42));
+    color.assign(mix(color, curve, 0.58));
     const saturation = mix(float(1.34), float(1.22), dusk);
     color.assign(max(mix(vec3(luminance(color)), color, saturation), 0));
     const shade = float(1).sub(smoothstep(0, 0.5, light));

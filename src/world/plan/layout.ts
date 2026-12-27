@@ -301,4 +301,4 @@ export const SITES: readonly SiteSpec[] = [
 ];
 
 /** The game opens on this terrace, looking over the river towards the evening sun. */
-export const START = { x: 172, z: -404, yaw: 2.74, radius: 20 } as const;
+export const START = { x: 372, z: -534, yaw: 2.72, radius: 15 } as const;
