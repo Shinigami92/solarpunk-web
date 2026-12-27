@@ -17,6 +17,7 @@ import {
 } from 'three/webgpu';
 import { attribute } from 'three/tsl';
 import type { Director } from '../gameplay/director.ts';
+import { Beacons } from './beacons.ts';
 import { Blossoms } from './blossoms.ts';
 import { ceramic, glowing, merged, PALETTE, turned } from './kit.ts';
 import { NEAR_LAYER } from './layers.ts';
@@ -36,6 +37,7 @@ export class GoalView {
   private readonly hearts: InstancedMesh;
   private readonly rims: InstancedMesh;
   private readonly flowers: Blossoms;
+  private readonly beacons: Beacons;
   private readonly vines: Blossoms;
   private readonly sites: SiteView;
   private readonly shafts: { pads: InstancedMesh; lines: InstancedMesh; power: Float32Array };
@@ -114,7 +116,8 @@ export class GoalView {
       goals.vine.map(({ x, y, z }) => ({ x, y: y + 0.25, z, size: 0.8, hue: 0.93 })),
     );
     this.rungs = this.addTrellises();
-    this.group.add(this.flowers.mesh, this.vines.mesh);
+    this.beacons = new Beacons(goals.hearts);
+    this.group.add(this.flowers.mesh, this.vines.mesh, this.beacons.mesh);
     for (const { mesh } of [this.flowers, this.vines]) mesh.layers.set(NEAR_LAYER);
 
     this.shafts = this.addTowerLifts();
@@ -277,6 +280,7 @@ export class GoalView {
       if (awake) this.put(this.rims, id, x, y + 0.79, z);
       else this.rims.setMatrixAt(id, HIDDEN);
       this.flowers.set(id, awake, now);
+      this.beacons.set(id, !awake);
     });
     this.rims.instanceMatrix.needsUpdate = true;
     if (this.hearts.instanceColor) this.hearts.instanceColor.needsUpdate = true;
@@ -291,6 +295,7 @@ export class GoalView {
     const { director, time } = this;
     const { goals, progress } = director;
     this.updateTowerLifts(delta);
+    this.beacons.update(delta, progress.carried > 0);
     this.flowers.update(delta, x, z);
     this.vines.update(delta, x, z);
     this.rungs.update(x, z);
