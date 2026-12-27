@@ -486,7 +486,9 @@ function furnishSquare(free: FreeGround, index: number): void {
       block(px, pz, reach, kind === 'stall' || wide < 1.4 ? 0.5 : 1.1);
     }
   };
-  wish(first!);
+  // Small squares have few places for the tram stop, so there it comes before the main piece.
+  const small = square <= 20;
+  if (!small) wish(first!);
 
   // The tram stop looks at the control from the side with the most space.
   let best: { x: number; z: number; angle: number; room: number } | undefined;
@@ -518,6 +520,7 @@ function furnishSquare(free: FreeGround, index: number): void {
     for (const b of [-2.4, 0, 2.4])
       block(best.x - Math.sin(best.angle) * b, best.z + Math.cos(best.angle) * b, 1.4, 0.9);
   }
+  if (small) wish(first!);
   for (const other of others) wish(other);
 }
 

@@ -169,8 +169,19 @@ export function createTerrainMaterial(options: TerrainOptions): MeshStandardNode
   const planted = step(PLANTED_HEX, hex.random)
     .mul(isHex)
     .mul(smoothstep(0.05, 0.08, hex.joint));
-  const inlay = streetInlay(place, street, isGravel.max(isHex).oneMinus());
-  const paved = mix(road.albedo.mul(slab).mul(inlay), vec3(0.09, 0.1, 0.07), joint.mul(0.8));
+  const inlay = streetInlay(place, street, isGravel.max(isHex).oneMinus(), steep).toVar();
+  // Feet polish the middle of the street, dust and damp gather along the kerb.
+  const worn = mx_noise_float(place.mul(0.21).add(5.7))
+    .mul(0.6)
+    .add(mx_noise_float(place.mul(0.9).add(1.3)).mul(0.4))
+    .toVar();
+  const damp = smoothstep(-1.9, -0.45, street.add(worn.mul(1.1)));
+  const stain = mix(float(1), 0.68, damp).mul(worn.mul(0.24).add(1));
+  const paved = mix(
+    road.albedo.mul(slab).mul(inlay.rgb).mul(stain),
+    vec3(0.09, 0.1, 0.07),
+    joint.mul(0.8),
+  );
   // Moss settles between the stones, mostly where nobody walks.
   const seam = smoothstep(0.42, 0.16, road.height)
     .mul(isHex.oneMinus())
@@ -207,8 +218,10 @@ export function createTerrainMaterial(options: TerrainOptions): MeshStandardNode
   const material = new MeshStandardNodeMaterial();
   material.colorNode = color;
   material.normalNode = transformNormalToView(normalize(normalWorldGeometry.add(relief)));
+  // Evening dew lets the stones mirror the sky and the windows.
+  const sheen = road.roughness.mul(worn.mul(0.34).add(mix(0.92, 0.6, dusk)));
   material.roughnessNode = mix(
-    mix(mix(lawn.roughness, second.roughness, groundMix), road.roughness, hard),
+    mix(mix(lawn.roughness, second.roughness, groundMix), clamp(sheen, 0.24, 1), hard),
     float(0.22),
     wet.mul(0.7),
   );
@@ -226,9 +239,12 @@ export function createTerrainMaterial(options: TerrainOptions): MeshStandardNode
   const guide = smoothstep(0.035, 0.02, abs(lawnEdge.sub(0.12)));
   const alive = smoothstep(0.55, 0.95, awake).mul(dusk);
   const seams = joint.mul(open.oneMinus()).mul(wave).mul(0.75);
+  // At dusk the golden thread in the glass ribbon shows the way through every street.
+  const thread = inlay.a.mul(dusk).mul(mix(0.5, 1.5, awake).add(wave.mul(1.4)));
   material.emissiveNode = vec3(0.3, 1, 0.72)
     .mul(seams.add(guide.mul(wave.mul(1.6).add(0.35))))
-    .mul(onStreet)
-    .mul(alive);
+    .mul(alive)
+    .add(vec3(1, 0.62, 0.24).mul(thread))
+    .mul(onStreet);
   return material;
 }

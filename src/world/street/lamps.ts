@@ -1,5 +1,5 @@
 import type { Lot } from '../plan/buildings.ts';
-import { TERRAIN_HALF } from '../plan/layout.ts';
+import { DISTRICTS, TERRAIN_HALF } from '../plan/layout.ts';
 import { CELL, SIDE, SpatialHash, type Raster } from '../plan/raster.ts';
 import type { PlannedStreet } from '../plan/plan.ts';
 import type { WaterField } from '../plan/streets.ts';
@@ -24,11 +24,14 @@ interface Surroundings {
 
 /** Distance between two lamps on the same side of a street. */
 const SPACING: Record<PlannedStreet['kind'], number> = {
-  avenue: 34,
-  promenade: 30,
-  street: 36,
-  lane: 32,
+  avenue: 32,
+  promenade: 24,
+  street: 26,
+  lane: 22,
 };
+
+/** Around the tram stop of a square, in metres. */
+const STOP_RADIUS = 14;
 
 /** Lamps along all streets. Wide streets have them on both sides, narrow ones alternate. */
 export function placeLamps(
@@ -74,6 +77,11 @@ export function placeLamps(
         if (streetEdge.sample(x, z) < 0.1 || water.edge.sample(x, z) < 0.6 || blocked(x, z)) {
           continue;
         }
+        // The squares keep the place of their tram stop free.
+        const stop = DISTRICTS.some(
+          (d) => Math.hypot(x - d.x - d.square * 0.6, z - d.z - 4) < STOP_RADIUS,
+        );
+        if (stop) continue;
         if (taken.some(x, z, 14, (other) => Math.hypot(other.x - x, other.z - z) < 14)) continue;
         const lamp: Lamp = {
           x,
@@ -174,7 +182,7 @@ export function bakeLampLight(
   };
   for (const { x, z, angle, height } of lamps) {
     const reach = height * 0.34;
-    add(x + Math.cos(angle) * reach, z + Math.sin(angle) * reach, 11 + height * 1.1, height, 1);
+    add(x + Math.cos(angle) * reach, z + Math.sin(angle) * reach, 7 + height, height * 0.8, 1);
   }
   for (const { x, z } of garlands) add(x, z, 8.5, 5, 0.42);
   // Warm light falls out of the ground floor. Some rooms are dark.
@@ -188,8 +196,11 @@ export function bakeLampLight(
       if (life < 0.3) continue;
       const side = ((i + 0.5) / rooms - 0.5) * width;
       const out = depth / 2 + 1;
-      add(x + c * out - s * side, z + s * out + c * side, 5.2, 2.6, 0.3 + life * 0.42);
+      add(x + c * out - s * side, z + s * out + c * side, 8, 4, 0.5 + life * 0.45);
     }
   }
-  return Uint8Array.from(light, (value) => Math.round(Math.min(1, value) * 255));
+  // Many lights in one place add up more and more slowly, so that nothing burns out.
+  return Uint8Array.from(light, (value) =>
+    Math.round(Math.min(1, (value * 1.5) / (1 + value * 1.2)) * 255),
+  );
 }

@@ -51,14 +51,15 @@ export function hexagons(place: Node<'vec2'>, size: number) {
 }
 
 /**
- * Waves of dark and light stone, like the promenades of the twentieth century, and a ribbon of
- * small glass tiles along the kerb.
+ * Waves of small coloured stones with a pale border, like the promenades of the twentieth century,
+ * and a ribbon of small glass tiles along the kerb. Alpha is the golden thread in the ribbon.
  */
 export function streetInlay(
   place: Node<'vec2'>,
   street: Node<'float'>,
   slabs: Node<'float'>,
-): Node<'vec3'> {
+  steep: Node<'float'>,
+): Node<'vec4'> {
   const middle = smoothstep(-1.03, -1.06, street);
   // The waves come and go, so that no street looks like the next one.
   const zone = smoothstep(-0.02, 0.02, mx_noise_float(place.mul(0.024).add(7.3)).add(0.06));
@@ -74,8 +75,30 @@ export function streetInlay(
     .mul(Math.PI)
     .div(slope);
   const dark = step(0.5, fract(phase.div(Math.PI * 2)));
-  const joint = smoothstep(0.05, 0.03, edge);
-  const wave = mix(mix(vec3(1.1, 1.07, 1), vec3(0.5, 0.54, 0.6), dark), vec3(0.34), joint);
+  // Small stones in fan-shaped rows, in the warm or cool colour of the quarter.
+  const row = floor(aside.add(sin(along.mul(3.6)).mul(0.05)).div(0.14));
+  const sett = vec2(
+    along.div(0.17).add(row.mul(0.5)),
+    aside.add(sin(along.mul(3.6)).mul(0.05)).div(0.14),
+  );
+  const inSett = abs(fract(sett).sub(0.5));
+  const near = smoothstep(26, 9, positionView.z.negate());
+  const gap = smoothstep(0.36, 0.47, inSett.x.max(inSett.y)).mul(near);
+  const tone = hash(mod(floor(sett), 512))
+    .sub(0.5)
+    .mul(near);
+  const quarter = smoothstep(-0.05, 0.05, mx_noise_float(place.mul(0.0062).add(2.6)));
+  const hue = mix(vec3(0.92, 0.5, 0.34), vec3(0.34, 0.64, 0.62), quarter);
+  const setts = hue.mul(tone.mul(0.5).add(1)).mul(gap.mul(-0.5).add(1));
+  const border = smoothstep(0.17, 0.15, edge).mul(dark);
+  const joint = smoothstep(0.02, 0.01, abs(edge.sub(0.16)))
+    .mul(dark)
+    .max(smoothstep(0.015, 0.005, edge));
+  const wave = mix(
+    mix(mix(vec3(1.08, 1.05, 1), setts, dark), vec3(1.28, 1.24, 1.14), border),
+    vec3(0.42),
+    joint.mul(near),
+  );
   const stone = mix(vec3(1), wave, zone.mul(middle).mul(slabs));
 
   const tiles = place.div(0.045);
@@ -85,16 +108,21 @@ export function streetInlay(
   const close = smoothstep(9, 3, positionView.z.negate());
   const grout = smoothstep(0.38, 0.46, inTile.x.max(inTile.y)).mul(close).mul(0.55);
   const curl = sin(place.x.add(place.y).mul(2.4)).mul(0.045);
-  const ribbon = smoothstep(-1.03, -1.02, street).mul(smoothstep(-0.75, -0.76, street));
+  const ribbon = smoothstep(-1.03, -1.02, street)
+    .mul(smoothstep(-0.75, -0.76, street))
+    .mul(
+      // On slopes the lines of equal distance bend, so the ribbon ends before them.
+      smoothstep(0.075, 0.045, steep),
+    );
   const golden = smoothstep(0.034, 0.028, abs(street.add(0.89).add(curl)));
   const glass = mix(vec3(0.3, 0.62, 0.62), vec3(0.42, 0.56, 0.72), step(0.6, grain));
   const mosaic = mix(glass, vec3(1.25, 0.98, 0.52), golden)
     .mul(grain.mul(0.5).add(0.68))
     .mul(grout.oneMinus());
-  return mix(stone, mosaic, ribbon);
+  return vec4(mix(stone, mosaic, ribbon), golden.mul(ribbon));
 }
 
-/** Petals that lie on the stones where the city is awake. Alpha tells where one is. */
+/** Petals where the city is awake, dry leaves along the kerb where not. Alpha tells where one is. */
 export function fallenPetals(
   place: Node<'vec2'>,
   street: Node<'float'>,
@@ -108,9 +136,13 @@ export function fallenPetals(
     .add(mx_noise_float(place.mul(0.83)).mul(0.7))
     .add(mx_noise_float(place.mul(2.9)).mul(0.35));
   // The wind sweeps them together and to the sides.
-  const amount = smoothstep(0.1, 0.95, drift.add(smoothstep(-3.4, -0.6, street).mul(0.42)))
-    .mul(smoothstep(0.6, 0.95, awake))
-    .mul(0.95);
+  const side = smoothstep(-3.4, -0.6, street);
+  const bloomed = smoothstep(0.6, 0.95, awake);
+  const amount = mix(
+    smoothstep(0.35, 1.25, drift.add(side.mul(0.62))),
+    smoothstep(0.1, 0.95, drift.add(side.mul(0.42))),
+    bloomed,
+  ).mul(0.95);
   const local = fract(grid)
     .sub(0.5)
     .sub(vec2(a.sub(0.5), b.sub(0.5)).mul(0.5));
@@ -129,5 +161,7 @@ export function fallenPetals(
     vec3(0.9, 0.5, 0.62),
     select(kind.greaterThan(-0.15), vec3(0.92, 0.86, 0.78), vec3(0.88, 0.44, 0.14)),
   );
-  return vec4(tint.mul(b.mul(0.35).add(0.75)), shape.mul(step(b, amount)));
+  const dry = mix(vec3(0.36, 0.17, 0.05), vec3(0.62, 0.38, 0.1), fract(a.mul(7.7)));
+  const color = select(b.mul(0.83).add(0.17).lessThan(bloomed), tint, dry);
+  return vec4(color.mul(b.mul(0.35).add(0.75)), shape.mul(step(b, amount)));
 }

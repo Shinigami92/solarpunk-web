@@ -100,13 +100,13 @@ class LampLightNode extends AnalyticLightNode<LampLight> {
     const height = exp(max(above.sub(3.4), 0).div(-2.6));
     const facing = mix(float(0.42), float(1), normalWorld.y.mul(0.5).add(0.5));
     const irradiance = vec3(1, 0.64, 0.32)
-      .mul(pool.mul(pool.add(0.35)))
+      .mul(pow(pool, 1.35))
       .mul(height)
       .mul(facing)
-      .mul(mix(0.35, 1, awake))
+      .mul(mix(0.6, 1.05, awake))
       .mul(smoothstep(0.35, 0.95, dusk))
       .mul(strength)
-      .mul(5.6);
+      .mul(10);
     const { irradiance: total } = (
       builder as unknown as { context: { irradiance: { addAssign(value: Node): void } } }
     ).context;
