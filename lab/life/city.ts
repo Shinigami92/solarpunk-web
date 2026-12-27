@@ -8,7 +8,11 @@ import { createMaterialLibrary } from '../../src/rendering/materials/index.ts';
 import { PlantField } from '../../src/rendering/plants/field.ts';
 import { createPlantLibrary } from '../../src/rendering/plants/library.ts';
 import type { Prepass } from '../../src/rendering/pipeline.ts';
-import { createFieldTexture, createTerrainMaterial } from '../../src/rendering/terrain.ts';
+import {
+  createFieldTexture,
+  createGreenTexture,
+  createTerrainMaterial,
+} from '../../src/rendering/terrain.ts';
 import { createWater } from '../../src/rendering/water.ts';
 import { City } from '../../src/world/city.ts';
 
@@ -32,9 +36,10 @@ export async function createLabCity(
   const city = await City.create();
   const surfaces = await createMaterialLibrary(renderer, { size: 1024, anisotropy: 8 });
   const fields = createFieldTexture(city.plan);
+  const greens = createGreenTexture(city.plan);
   const { dusk } = atmosphere;
   city.setMaterials({
-    terrain: createTerrainMaterial({ surfaces, fields, awake, dusk }),
+    terrain: createTerrainMaterial({ surfaces, fields, greens, awake, dusk }),
     structures: surfaces.createSurfaceMaterial({ awake, dusk }),
   });
   scene.add(city.group, new LampLight(city.plan, fields, awake, dusk));

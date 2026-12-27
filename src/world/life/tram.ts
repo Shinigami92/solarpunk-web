@@ -9,7 +9,11 @@ export const SECTIONS = 3;
 export const TRAM_WIDTH = 2.5;
 const LENGTH = SECTION * SECTIONS;
 /** Distance of each track to the middle of the street. */
-const TRACK = 2.15;
+export const TRACK = 2.15;
+/** Distance of each rail to the middle of its track. */
+export const GAUGE = 0.72;
+/** From here to the end of a line, trams change to the other track. */
+export const TURNOUT = LENGTH + 52;
 const STEP = 3;
 const CRUISE = 8.5;
 const ACCELERATE = 0.9;
@@ -196,7 +200,7 @@ function findStops({ x, z, length }: Track): number[] {
 /** Sideways place of the track. Before the ends both tracks cross over, so trams change sides. */
 export function trackShift(track: Track, at: number, direction: number): number {
   const toEnd = direction > 0 ? track.length - at : at;
-  return lerp(-TRACK, TRACK, smoothstep(LENGTH + 10, LENGTH + 52, toEnd));
+  return lerp(-TRACK, TRACK, smoothstep(LENGTH + 10, TURNOUT, toEnd));
 }
 
 /** Place on the track of one direction. The direction of `out` is the direction of travel. */

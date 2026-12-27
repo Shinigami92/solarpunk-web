@@ -33,6 +33,7 @@ import {
   type Node,
 } from 'three/webgpu';
 import {
+  GAUGE,
   sampleTrack,
   SECTION,
   SECTIONS,
@@ -322,8 +323,8 @@ function buildRails(tracks: readonly Track[]): BufferGeometry {
   for (const track of tracks) {
     for (const direction of [1, -1]) {
       for (const [offset, half] of [
-        [-0.72, 0.035],
-        [0.72, 0.035],
+        [-GAUGE, 0.04],
+        [GAUGE, 0.04],
       ] as const) {
         let before = -1;
         for (let at = 0; at <= track.length; at += 2) {

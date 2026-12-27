@@ -1,5 +1,6 @@
 import { fallenPetals, fieldsAt, HEX_SIZE, hexagons, PLANTED_HEX, streetInlay } from './paving.ts';
 import { grassGroundColor } from './plants/grass.ts';
+import { planGreenTracks, RAILS } from '../world/life/greens.ts';
 import {
   abs,
   clamp,
@@ -25,6 +26,7 @@ import {
   HalfFloatType,
   LinearFilter,
   MeshStandardNodeMaterial,
+  RGFormat,
   RGBAFormat,
   type Node,
 } from 'three/webgpu';
@@ -69,15 +71,31 @@ export function createFieldTexture(plan: CityPlan): DataTexture {
   return map;
 }
 
+/** The two fields of `planGreenTracks` as one texture. */
+export function createGreenTexture(plan: CityPlan): DataTexture {
+  const { lawn, line } = planGreenTracks(plan);
+  const data = new Uint16Array(SIDE * SIDE * 2);
+  for (let i = 0; i < SIDE * SIDE; i++) {
+    data[i * 2] = DataUtils.toHalfFloat(Math.min(6, lawn.data[i]!));
+    data[i * 2 + 1] = DataUtils.toHalfFloat(Math.min(6, line.data[i]!));
+  }
+  const map = new DataTexture(data, SIDE, SIDE, RGFormat, HalfFloatType);
+  map.minFilter = map.magFilter = LinearFilter;
+  map.needsUpdate = true;
+  return map;
+}
+
 export interface TerrainOptions {
   surfaces: SurfaceSampler;
   fields: DataTexture;
+  /** See `createGreenTexture`. */
+  greens: DataTexture;
   awake: Node<'float'>;
   dusk: Node<'float'>;
 }
 
 export function createTerrainMaterial(options: TerrainOptions): MeshStandardNodeMaterial {
-  const { surfaces, fields, awake, dusk } = options;
+  const { surfaces, fields, greens, awake, dusk } = options;
   const place = positionWorld.xz;
   const field = fieldsAt(fields, place).toVar();
   const wobble = mx_noise_float(place.mul(0.9))
@@ -160,7 +178,16 @@ export function createTerrainMaterial(options: TerrainOptions): MeshStandardNode
     .mul(curb.oneMinus());
   const mossed = mix(paved, vec3(0.1, 0.17, 0.045), seam.mul(0.8));
   const petals = fallenPetals(place, street, awake);
-  const roadColor = mix(mix(mossed, turf, planted), petals.rgb, petals.a).mul(
+  // Trams run through lawn with an edge of pale stone.
+  const tracks = fieldsAt(greens, place).toVar();
+  const lawnEdge = tracks.x;
+  const beside = tracks.y.sub(RAILS[0]).abs().min(tracks.y.sub(RAILS[1]).abs());
+  const railBed = smoothstep(0.13, 0.11, beside);
+  const track = smoothstep(0.02, -0.02, lawnEdge.sub(road.height.mul(0.03))).toVar();
+  const kerbstone = smoothstep(0.24, 0.22, lawnEdge).mul(track.oneMinus()).max(railBed);
+  const open = planted.max(track.mul(railBed.oneMinus())).toVar();
+  const stones = mix(mossed, vec3(0.5, 0.48, 0.44).mul(road.height.mul(0.3).add(0.8)), kerbstone);
+  const roadColor = mix(mix(stones, turf, open), petals.rgb, petals.a).mul(
     float(1).sub(gutter.mul(0.55)),
   );
 
@@ -177,17 +204,18 @@ export function createTerrainMaterial(options: TerrainOptions): MeshStandardNode
     .mul(dusty)
     .mul(float(1).sub(wet.mul(0.45)));
 
-  const flatNormal = mix(mix(lawn.normal, second.normal, groundMix), road.normal, onStreet);
+  const hard = onStreet.mul(open.oneMinus()).toVar();
+  const flatNormal = mix(mix(lawn.normal, second.normal, groundMix), road.normal, hard);
   const relief = vec3(flatNormal.x, 0, flatNormal.y.negate());
   const material = new MeshStandardNodeMaterial();
   material.colorNode = color;
   material.normalNode = transformNormalToView(normalize(normalWorldGeometry.add(relief)));
   material.roughnessNode = mix(
-    mix(mix(lawn.roughness, second.roughness, groundMix), road.roughness, onStreet),
+    mix(mix(lawn.roughness, second.roughness, groundMix), road.roughness, hard),
     float(0.22),
     wet.mul(0.7),
   );
-  material.aoNode = mix(mix(lawn.occlusion, second.occlusion, groundMix), road.occlusion, onStreet);
+  material.aoNode = mix(mix(lawn.occlusion, second.occlusion, groundMix), road.occlusion, hard);
   // At night, waves of light run through the joints of the paving where the quarter is awake.
   const ripple = sin(
     place.x
@@ -197,13 +225,13 @@ export function createTerrainMaterial(options: TerrainOptions): MeshStandardNode
       .sub(time),
   );
   const wave = pow(ripple.mul(0.5).add(0.5), 9);
+  // A line of light follows the trams along the edge of their lawn.
+  const guide = smoothstep(0.035, 0.02, abs(lawnEdge.sub(0.12)));
+  const alive = smoothstep(0.55, 0.95, awake).mul(dusk);
+  const seams = joint.mul(open.oneMinus()).mul(wave).mul(0.75);
   material.emissiveNode = vec3(0.3, 1, 0.72)
-    .mul(joint.mul(onStreet))
-    .mul(
-      wave
-        .mul(smoothstep(0.55, 0.95, awake))
-        .mul(dusk)
-        .mul(0.75),
-    );
+    .mul(seams.add(guide.mul(wave.mul(1.6).add(0.35))))
+    .mul(onStreet)
+    .mul(alive);
   return material;
 }

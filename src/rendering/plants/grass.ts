@@ -22,6 +22,7 @@ import {
   length,
   Loop,
   max,
+  min,
   mix,
   normalize,
   positionPrevious,
@@ -71,6 +72,7 @@ import { TERRAIN_HALF } from '../../world/plan/layout.ts';
 import type { CityPlan } from '../../world/plan/plan.ts';
 import { CELL, SIDE } from '../../world/plan/raster.ts';
 import { CLEARINGS } from '../../world/plan/streets.ts';
+import { RAILS } from '../../world/life/greens.ts';
 import { fieldsAt, HEX_SIZE, hexagons, PLANTED_HEX } from '../paving.ts';
 import { distanceToLot, grassGrowth } from '../../world/vegetation/scatter.ts';
 import { sway } from '../wind.ts';
@@ -136,6 +138,8 @@ export interface GrassFieldOptions {
   density?: number;
   /** Lets grass grow in the open slabs of the paving. See `createFieldTexture`. */
   fields?: DataTexture;
+  /** Lets grass grow between the rails. See `createGreenTexture`. */
+  greens?: DataTexture;
 }
 
 interface Layer {
@@ -355,7 +359,7 @@ export class GrassField {
     blades: StorageBufferAttribute,
     ground: DataTexture,
     growth: DataTexture,
-    { awake, fields }: GrassFieldOptions,
+    { awake, fields, greens }: GrassFieldOptions,
   ): Node {
     const { side, spacing, capacity, fade, width } = layer;
     const counters = storage(this.args, 'uint').toAtomic();
@@ -439,7 +443,8 @@ export class GrassField {
       const e = g11.toVar();
       const here = mix(mix(a, b, f.x), mix(c, e, f.x), f.y).toVar();
       const clear = here.y.toVar();
-      if (fields) {
+      const ragged = random(3).toVar();
+      if (fields && greens) {
         // A slab is open if nothing but the street keeps the grass away.
         If(clear.lessThan(-0.4), () => {
           const field = fieldsAt(fields, place).toVar();
@@ -452,9 +457,15 @@ export class GrassField {
           If(open, () => {
             clear.assign(0.75);
           });
+          // It is mown, so that the rails stay visible.
+          const lawn = fieldsAt(greens, place).xy.toVar();
+          const beside = min(lawn.y.sub(RAILS[0]).abs(), lawn.y.sub(RAILS[1]).abs());
+          const grows = lawn.x.lessThan(ragged.mul(-0.12).sub(0.02)).and(beside.greaterThan(0.15));
+          If(grows.and(clear.greaterThan(field.x.sub(0.3))), () => {
+            clear.assign(0.31);
+          });
         });
       }
-      const ragged = random(3).toVar();
       If(clear.lessThan(ragged.mul(0.3)).or(here.x.lessThan(0.35)), () => {
         Return();
       });

@@ -29,7 +29,11 @@ import { LampLight } from '../rendering/lamp-light.ts';
 import { PlantField } from '../rendering/plants/field.ts';
 import { GRASS_LAYER, GrassField } from '../rendering/plants/grass.ts';
 import { createPlantLibrary } from '../rendering/plants/library.ts';
-import { createFieldTexture, createTerrainMaterial } from '../rendering/terrain.ts';
+import {
+  createFieldTexture,
+  createGreenTexture,
+  createTerrainMaterial,
+} from '../rendering/terrain.ts';
 import { createWater } from '../rendering/water.ts';
 import { HillTurbines } from '../rendering/turbines.ts';
 import { updateWind } from '../rendering/wind.ts';
@@ -259,10 +263,12 @@ export async function createGame(
     anisotropy: 8,
   });
   const fields = createFieldTexture(city.plan);
+  const greens = createGreenTexture(city.plan);
   city.setMaterials({
     terrain: createTerrainMaterial({
       surfaces,
       fields,
+      greens,
       awake,
       dusk: atmosphere.dusk,
     }),
@@ -275,6 +281,7 @@ export async function createGame(
     awake,
     density: preset.grass,
     fields,
+    greens,
   });
   city.onPlants = (key, placements) => plants.setChunk(key, placements);
   const lamps = new LampLight(city.plan, fields, awake, atmosphere.dusk);

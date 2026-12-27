@@ -1,4 +1,4 @@
-import { distanceToSegment, type Polyline } from '../polyline.ts';
+import { distanceToSegment } from '../polyline.ts';
 import { TERRAIN_HALF } from './layout.ts';
 
 export const CELL = 2;
@@ -47,7 +47,7 @@ export class Raster {
 
 /** Calls back for every cell within the radius of a segment, with the exact distance to it. */
 export function stampSegment(
-  line: Polyline,
+  line: { readonly x: ArrayLike<number>; readonly z: ArrayLike<number> },
   segment: number,
   radius: number,
   visit: (cell: number, distance: number) => void,
