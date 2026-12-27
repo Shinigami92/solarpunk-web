@@ -46,7 +46,7 @@ function skirt([x, y]: P3, loose: number): Skin {
   const sway = loose * smoothstep(0.95, 0.4, y);
   if (y < 0.55) {
     // The lower part of long dresses also follows the shins, which matters for sitting.
-    const low = smoothstep(0.55, 0.15, y) * smoothstep(0.01, 0.11, Math.abs(x)) * 0.62;
+    const low = smoothstep(0.58, 0.24, y) * smoothstep(0, 0.085, Math.abs(x)) * 0.88;
     const rest = 1 - low;
     return [
       x > 0 ? bone('shinL') : bone('shinR'),
