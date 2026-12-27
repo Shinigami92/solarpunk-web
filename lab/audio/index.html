@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Audio lab</title>
+    <style>
+      body {
+        font: 15px/1.5 system-ui;
+        margin: 2rem;
+        background: #10201c;
+        color: #e8f2e4;
+      }
+      fieldset {
+        border: 1px solid #3c5a4c;
+        border-radius: 8px;
+        margin: 0 0 1rem;
+      }
+      button {
+        margin: 0.15rem;
+        padding: 0.35rem 0.8rem;
+        border: 0;
+        border-radius: 6px;
+        background: #f2c14e;
+        font: inherit;
+      }
+      label {
+        display: inline-block;
+        width: 15rem;
+      }
+      canvas {
+        display: block;
+        max-width: 100%;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Audio lab</h1>
+    <p id="status">Click any button to start the audio.</p>
+    <div id="controls"></div>
+    <div id="sheets"></div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

@@ -1,3 +1,4 @@
+import type { AudioEngine } from '../audio/engine.ts';
 import type { Input } from '../player/input.ts';
 import type { Director } from '../gameplay/director.ts';
 import type { Player } from '../player/player.ts';
@@ -46,6 +47,7 @@ export interface DebugHost {
   dusk(value: number): void;
   cut(): void;
   release(): void;
+  audio: AudioEngine;
 }
 
 export type DebugApi = ReturnType<typeof createDebugApi>;
@@ -109,6 +111,8 @@ export function createDebugApi(host: DebugHost) {
       rings: director.rings,
       lifts: director.lifts,
     }),
+    /** The sound engine, for measurements. */
+    audio: host.audio,
     /** Lets the lanterns of the finale rise. */
     lanterns: () => host.release(),
     /** Lets an area bloom at once, for pictures. */

@@ -41,10 +41,12 @@ onMounted(() => {
     for (const { kind, bearing, distance } of goals.toSorted((a, b) => a.bearing - b.bearing)) {
       const element = marks.get(kind);
       if (!element) continue;
-      seen.add(kind);
       const x = Math.max(-1, Math.min(1, bearing / VIEW));
       let row = 0;
       while (ends[row] !== undefined && x - ends[row]! < 0.17) row++;
+      // Goals behind the player pile up at the edges. Two rows say enough.
+      if (row > 1) continue;
+      seen.add(kind);
       ends[row] = x;
       place(element, bearing, row);
       const text =

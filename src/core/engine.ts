@@ -12,6 +12,7 @@ import { Atmosphere } from '../rendering/atmosphere.ts';
 import { BloomTexture } from '../rendering/bloom-texture.ts';
 import { Gear } from '../rendering/gear.ts';
 import { GoalView } from '../rendering/goal-view.ts';
+import { QUALITY, ResolutionGuard } from '../rendering/quality.ts';
 import { createPrepass, Pipeline } from '../rendering/pipeline.ts';
 import { Effects } from '../rendering/effects.ts';
 import { SkyLife } from '../rendering/sky-life.ts';
@@ -25,11 +26,12 @@ import { createFieldTexture, createTerrainMaterial } from '../rendering/terrain.
 import { createWater } from '../rendering/water.ts';
 import { updateWind } from '../rendering/wind.ts';
 import { DISTRICTS, SITES, START } from '../world/plan/layout.ts';
-import type { CompassMark, FrameStats, GameEvents, GameHandle } from './bridge.ts';
+import type { CompassMark, FrameStats, GameEvents, GameHandle, Settings } from './bridge.ts';
 import { DayCycle } from './day.ts';
 import { createDebugApi, type DebugApi } from './debug.ts';
 import { drawMap } from './map.ts';
 import { Emitter } from './events.ts';
+import { Soundscape } from './soundscape.ts';
 import { FixedStepper } from './loop.ts';
 
 declare global {
@@ -42,13 +44,14 @@ declare global {
 const ABILITY_TEXT: Record<Ability, string> = {
   sense: 'Press Q to see seeds nearby, even through walls.',
   updrafts: 'Warm air now rises over blooming hearts. Glide into it to climb.',
-  vines: 'Vines grow on more walls. Climb them to reach the roofs.',
+  vines: 'Vines cover the houses that are awake. Walk against any of their walls to climb it.',
   lifts: 'Fountains in the canals lift you up to the roofs.',
   tram: 'Use any tram stop to travel between the districts.',
 };
 
 export interface GameOptions {
   debug: boolean;
+  quality: Settings['quality'];
 }
 
 /** Share of the city that has to be there before the game starts. The rest streams in. */
@@ -60,6 +63,8 @@ export async function createGame(
   onProgress: (progress: GameEvents['progress']) => void,
 ): Promise<GameHandle> {
   const events = new Emitter<GameEvents>();
+
+  let preset = QUALITY[options.quality];
 
   onProgress({ value: 0.05, label: 'Waking the renderer' });
   const renderer = new WebGPURenderer({
@@ -82,12 +87,24 @@ export async function createGame(
 
   const scene = new Scene();
   const camera = new PerspectiveCamera(CONFIG.camera.fov, 1, CONFIG.camera.near, CONFIG.camera.far);
-  const atmosphere = new Atmosphere(renderer, scene, 2048, 420);
+  const atmosphere = new Atmosphere(renderer, scene, preset.shadowSize, 420);
   scene.add(city.group);
 
   const input = new Input(canvas);
   const rig = new CameraRig(camera);
-  const player = new Player(physics, { land: (speed) => rig.land(speed), splash: () => rig.cut() });
+  const player = new Player(physics, {
+    land: (speed) => {
+      rig.land(speed);
+      sound.audio.land(speed / 20);
+    },
+    splash: () => {
+      rig.cut();
+      sound.audio.splash();
+    },
+    jump: () => sound.audio.jump(),
+    step: () => sound.step(player),
+    mode: (mode) => sound.changeMode(mode),
+  });
   player.teleport(START.x, city.plan.height.sample(START.x, START.z) + 0.1, START.z);
   input.yaw = START.yaw;
   input.pitch = -0.06;
@@ -98,38 +115,54 @@ export async function createGame(
   const director = new Director(city.plan, goals, player, window.localStorage, {
     seed: ({ id }) => {
       effects.hideSeed(id);
+      sound.audio.seed(director.progress.seeds.size);
       toast('Seed found');
     },
-    needSeed: () => toast('Your bag is empty', 'Look for a golden glow.'),
+    needSeed: () => {
+      sound.audio.needSeed();
+      toast('Your bag is empty', 'Look for a golden glow.');
+    },
     heart: ({ x, y, z }) => {
       view.refresh();
       sky.refresh();
       effects.burst(x, y, z, BLOOM_RADIUS);
+      sound.audio.plant({ x, y, z });
       toast('The block wakes up');
     },
-    control: () => view.refresh(),
+    control: (control) => {
+      view.refresh();
+      sound.control(control);
+    },
     solved: (site, ability) => {
+      sound.audio.solved(site);
       view.refresh();
       sky.refresh();
       toast(`${SITES.find(({ id }) => id === site)!.name} restored`, ABILITY_TEXT[ability], true);
     },
     district: (_, name) => toast(name),
-    districtBloomed: (id) =>
-      toast(DISTRICTS.find((d) => d.id === id)!.name, 'The whole district is in bloom.', true),
+    districtBloomed: (id) => {
+      sound.audio.bloomFull();
+      toast(DISTRICTS.find((d) => d.id === id)!.name, 'The whole district is in bloom.', true);
+    },
     sense: (seeds) => {
+      sound.audio.sense();
       if (seeds.length > 0) effects.sense.value = 1;
       toast(seeds.length > 0 ? `${seeds.length} seeds nearby` : 'No seeds nearby');
     },
-    ring: ({ id }, first, complete) => {
+    ring: ({ id, index }, first, complete) => {
       sky.flash(id);
+      // Every ring of a trail sounds one note higher.
+      sound.audio.seed(index + 1);
       if (complete) toast('Ring trail complete', 'The streets below you are awake.', true);
       else if (first) toast('The street below wakes up');
     },
     finale: () => {
       day.finish();
       sky.release();
+      sound.audio.finale();
       toast('The city is awake', 'Stay as long as you like.', true);
     },
+    lift: () => sound.audio.tramBell(),
     travel: ({ x, z }) => {
       const here = DISTRICTS.find((d) => Math.hypot(d.x - x, d.z - z) < d.square * 1.5)?.id;
       events.emit(
@@ -140,6 +173,7 @@ export async function createGame(
   });
   const day = new DayCycle();
   const saved = director.restore();
+  const sound = new Soundscape(city.plan, director);
   if (director.progress.finale) day.finish(true);
   const start = director.progress.position;
   if (start) {
@@ -150,7 +184,10 @@ export async function createGame(
   // Even the sleeping city is green. Its bloom adds flowers, growth and light.
   const awake = bloom.node().mul(0.52).add(0.48);
   onProgress({ value: 0.48, label: 'Weaving stone, glass and moss' });
-  const surfaces = await createMaterialLibrary(renderer, { size: 1024, anisotropy: 8 });
+  const surfaces = await createMaterialLibrary(renderer, {
+    size: preset.textureSize,
+    anisotropy: 8,
+  });
   const fields = createFieldTexture(city.plan);
   city.setMaterials({
     terrain: createTerrainMaterial({
@@ -163,8 +200,8 @@ export async function createGame(
   });
   onProgress({ value: 0.52, label: 'Growing trees and meadows' });
   const library = await createPlantLibrary(renderer, { awake });
-  const plants = new PlantField(library);
-  const grass = new GrassField(renderer, city.plan, { awake });
+  const plants = new PlantField(library, { detail: preset.plants });
+  const grass = new GrassField(renderer, city.plan, { awake, density: preset.grass });
   city.onPlants = (key, placements) => plants.setChunk(key, placements);
   const lamps = new LampLight(city.plan.lamps, fields, awake, atmosphere.dusk);
   scene.add(plants.group, grass.group, lamps);
@@ -182,13 +219,15 @@ export async function createGame(
     occlusion: !off.includes('occlusion'),
     shafts: !off.includes('shafts'),
     bloom: !off.includes('bloom'),
-    effectScale: 0.5,
+    effectScale: preset.effects,
   });
 
+  const guard = new ResolutionGuard();
   const resize = (): void => {
     const width = Math.max(1, window.innerWidth);
     const height = Math.max(1, window.innerHeight);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    const share = Math.sqrt(preset.pixels / (width * height));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, share) * guard.scale);
     renderer.setSize(width, height, false);
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
@@ -232,7 +271,11 @@ export async function createGame(
       chunks: [city.loaded, city.total],
       memory: renderer.info.memory.total / 1048576,
       mode: player.mode,
-      speed: Math.hypot(player.velocity.x, player.velocity.y, player.velocity.z),
+      speed: Math.hypot(
+        player.velocity.x,
+        player.grounded ? 0 : player.velocity.y,
+        player.velocity.z,
+      ),
       position: [x, y, z],
     };
     events.emit('stats', stats);
@@ -344,6 +387,15 @@ export async function createGame(
         timing = false;
       });
     }
+    // Pictures and measurements need a fixed size.
+    if (!options.debug && running && guard.update(gpuTime, delta / 1000)) resize();
+    sound.update(
+      player,
+      input.yaw,
+      input.pitch,
+      atmosphere.dusk.value,
+      running ? Math.min(delta / 1000, 0.1) : 0,
+    );
     publishStats(now);
   };
 
@@ -356,6 +408,7 @@ export async function createGame(
   const pause = (): void => {
     if (!running) return;
     running = false;
+    sound.audio.pause();
     input.release();
     if (player.grounded) director.save(input.yaw);
     events.emit('paused', undefined);
@@ -365,6 +418,9 @@ export async function createGame(
     last = performance.now();
     running = true;
     input.activate();
+    // This runs inside a click, which browsers require before any sound.
+    void sound.audio.unlock();
+    sound.audio.resume();
   };
   input.onPause = pause;
   input.onMap = () => events.emit('map', undefined);
@@ -403,6 +459,7 @@ export async function createGame(
         rig.cut();
       },
       release: () => sky.release(),
+      audio: sound.audio,
     });
     window.debugGame = debug;
   }
@@ -412,7 +469,14 @@ export async function createGame(
     start: resume,
     pause,
     resume,
-    apply({ sensitivity, invertY, fov, reducedMotion }) {
+    apply({ sensitivity, invertY, fov, reducedMotion, volume, quality }) {
+      sound.audio.setVolume(volume);
+      if (preset !== QUALITY[quality]) {
+        // The resolution follows at once. Textures, shadows and plants follow after a reload.
+        preset = QUALITY[quality];
+        guard.reset();
+        resize();
+      }
       input.sensitivity = sensitivity;
       input.invertY = invertY;
       rig.fov = fov;

@@ -38,7 +38,11 @@ onMounted(async () => {
     const canvas = document.querySelector<HTMLCanvasElement>('#game');
     if (!canvas) throw new Error('The game canvas is missing.');
     const { createGame } = await import('../core/engine.ts');
-    const created = await createGame(canvas, { debug }, (next) => (progress.value = next));
+    const created = await createGame(
+      canvas,
+      { debug, quality: settings.value.quality },
+      (next) => (progress.value = next),
+    );
     created.on('paused', () => (phase.value = 'paused'));
     created.on('hud', (next) => (hud.value = next));
     created.on('map', () => openMap([]));

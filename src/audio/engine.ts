@@ -1,0 +1,337 @@
+import { clamp, Random } from '../world/random.ts';
+import { Ambience } from './ambience.ts';
+import { Cues, type ControlKind } from './cues.ts';
+import { SoundLibrary } from './library.ts';
+import { Mixer, type Place } from './mixer.ts';
+import { Music } from './music.ts';
+import { Sources, type SourceHandle, type SourceKind } from './sources.ts';
+
+export type { ControlKind } from './cues.ts';
+export type { Place } from './mixer.ts';
+export type { SourceHandle, SourceKind } from './sources.ts';
+
+export type Surface = 'stone' | 'gravel' | 'grass' | 'wood' | 'metal';
+
+/** What the engine has to know about the world. The caller keeps one object and changes it. */
+export interface AudioState {
+  /** Position of the ears. */
+  x: number;
+  y: number;
+  z: number;
+  /** Look direction. Yaw 0 looks to -z and grows to the left, pitch grows upwards. */
+  yaw: number;
+  pitch: number;
+  /** Speed in metres per second, including falling. */
+  speed: number;
+  mode: 'walk' | 'ride' | 'glide' | 'climb';
+  grounded: boolean;
+  /** Height of the ears above the ground. */
+  height: number;
+  /** Id of the district, as in the city plan. */
+  district: string;
+  /** Distance to the nearest water in metres, and the direction to it as a unit vector. */
+  waterDistance: number;
+  waterX: number;
+  waterZ: number;
+  /** Bloom at the listener, from 0 (dormant) to 1 (awake). */
+  bloom: number;
+  /** Share of the whole city in bloom. */
+  city: number;
+  /** Strength of the wind from 0 to 1. */
+  wind: number;
+  dusk: number;
+  /** From 0 (narrow lane) to 1 (open field). */
+  openness: number;
+}
+
+export interface AudioOptions {
+  /** Replaces the context, for example by an offline one. */
+  createContext?: () => BaseAudioContext;
+  /** Buffers that several engines share. */
+  library?: SoundLibrary;
+  /** Start of the random numbers. */
+  seed?: number;
+}
+
+const UPDATE_INTERVAL = 1 / 15;
+/** Echoes only fit to one rate, and with a fixed one they can be prepared before the click. */
+const RATE = 48000;
+
+const isLive = (context: BaseAudioContext | undefined): context is AudioContext =>
+  typeof AudioContext !== 'undefined' && context instanceof AudioContext;
+
+const STEPS: Record<Surface, { gain: number; room: number }> = {
+  stone: { gain: 0.32, room: 0.4 },
+  gravel: { gain: 0.24, room: 0.25 },
+  grass: { gain: 0.27, room: 0.1 },
+  wood: { gain: 0.3, room: 0.3 },
+  metal: { gain: 0.24, room: 0.4 },
+};
+
+interface Core {
+  mixer: Mixer;
+  music: Music;
+  ambience: Ambience;
+  cues: Cues;
+}
+
+/** All sound of the game. Without audio in the browser every method does nothing. */
+export class AudioEngine {
+  readonly library: SoundLibrary;
+  private readonly options: AudioOptions;
+  private readonly sources = new Sources();
+  private context: BaseAudioContext | undefined;
+  private core: Core | undefined;
+  private ready: Promise<void> | undefined;
+  private volume = 0.8;
+  private sites = 0;
+  private timer = 0;
+  private foot = 1;
+  private lastMode: AudioState['mode'] = 'walk';
+  private suspending: ReturnType<typeof setTimeout> | undefined;
+
+  constructor(options: AudioOptions = {}) {
+    this.options = options;
+    this.library = options.library ?? new SoundLibrary();
+  }
+
+  /**
+   * Calculates the sounds in advance, for example while the city loads. This is optional and works
+   * without a click. Without it `unlock` does the same work.
+   */
+  prepare(): Promise<void> {
+    if (typeof OfflineAudioContext === 'undefined') return Promise.resolve();
+    return this.library.load(RATE).catch(() => undefined);
+  }
+
+  /** Starts the audio. Must be called from a click or a key press, and may be called again. */
+  unlock(): Promise<void> {
+    this.ready ??= this.start().catch(() => {
+      this.core = undefined;
+    });
+    const { context } = this;
+    if (isLive(context) && context.state !== 'running') {
+      context.resume().catch(() => undefined);
+    }
+    return this.ready;
+  }
+
+  private async start(): Promise<void> {
+    const { createContext, seed = Date.now() } = this.options;
+    this.context =
+      createContext?.() ?? new AudioContext({ latencyHint: 'balanced', sampleRate: RATE });
+    const { context } = this;
+    const mixer = new Mixer(context, this.library, new Random(seed));
+    mixer.setVolume(this.volume);
+    const music = new Music(mixer, new Random(seed + 1));
+    music.mood.sites = this.sites;
+    this.core = { mixer, music, ambience: new Ambience(mixer), cues: new Cues(mixer, music) };
+    this.sources.attach(mixer);
+    const loading = this.library.load(context.sampleRate).then(() => mixer.openRooms());
+    // Sounds appear one after another. The game must not wait forever for a browser that is slow.
+    await Promise.race([loading, new Promise((resolve) => setTimeout(resolve, 5000))]);
+  }
+
+  /** For the test page. */
+  get debug(): (Core & { sources: Sources }) | undefined {
+    return this.core && { ...this.core, sources: this.sources };
+  }
+
+  setVolume(value: number): void {
+    this.volume = value;
+    this.core?.mixer.setVolume(value);
+  }
+
+  /** Number of sites that already run, for a restored game. `solved` counts on from there. */
+  setSites(count: number): void {
+    this.sites = count;
+    if (this.core) this.core.music.mood.sites = count;
+  }
+
+  pause(): void {
+    const { context } = this;
+    this.core?.mixer.fade(0, 0.3);
+    if (!isLive(context)) return;
+    clearTimeout(this.suspending);
+    this.suspending = setTimeout(() => {
+      context.suspend().catch(() => undefined);
+    }, 380);
+  }
+
+  resume(): void {
+    const { context } = this;
+    clearTimeout(this.suspending);
+    if (isLive(context)) context.resume().catch(() => undefined);
+    this.core?.mixer.fade(1, 0.5);
+  }
+
+  /** Called on every frame. Everything slow happens only fifteen times per second. */
+  update(state: AudioState, delta: number): void {
+    const { core } = this;
+    if (!core) return;
+    this.moveListener(state);
+    this.timer += delta;
+    if (state.mode !== this.lastMode) {
+      if (state.mode === 'climb') this.climb();
+      this.lastMode = state.mode;
+    }
+    if (this.timer < UPDATE_INTERVAL) return;
+    const elapsed = Math.min(this.timer, 0.25);
+    this.timer = 0;
+    const { mood } = core.music;
+    mood.bloom = state.bloom;
+    mood.city = state.city;
+    mood.dusk = state.dusk;
+    core.music.update();
+    core.mixer.setOpenness(state.openness);
+    core.ambience.update(state, elapsed);
+    this.sources.update(state, core.music.chord, elapsed);
+  }
+
+  private moveListener({ x, y, z, yaw, pitch }: AudioState): void {
+    const { listener } = this.context!;
+    const flat = Math.cos(pitch);
+    const up = Math.sin(pitch);
+    const forwardX = -Math.sin(yaw);
+    const forwardZ = -Math.cos(yaw);
+    if (listener.positionX === undefined) {
+      // Firefox only knows the old methods.
+      listener.setPosition(x, y, z);
+      listener.setOrientation(
+        forwardX * flat,
+        up,
+        forwardZ * flat,
+        -forwardX * up,
+        flat,
+        -forwardZ * up,
+      );
+      return;
+    }
+    listener.positionX.value = x;
+    listener.positionY.value = y;
+    listener.positionZ.value = z;
+    listener.forwardX.value = forwardX * flat;
+    listener.forwardY.value = up;
+    listener.forwardZ.value = forwardZ * flat;
+    listener.upX.value = -forwardX * up;
+    listener.upY.value = flat;
+    listener.upZ.value = -forwardZ * up;
+  }
+
+  addSource(kind: SourceKind, x: number, y: number, z: number): SourceHandle {
+    return this.sources.add(kind, x, y, z);
+  }
+
+  // Movement
+
+  /** Strength is about 0.5 for walking and 1 for running. */
+  footstep(surface: Surface, strength = 0.6, place?: Place): void {
+    const mixer = this.core?.mixer;
+    if (!mixer) return;
+    const { random } = mixer;
+    const { gain, room } = STEPS[surface];
+    const force = clamp(strength, 0.1, 1.2);
+    this.foot = -this.foot;
+    mixer.play({
+      name: `step-${surface}`,
+      bus: 'effects',
+      gain: gain * (0.45 + 0.75 * force) * random.range(0.8, 1.12),
+      rate: (0.95 + 0.07 * force) * random.range(0.94, 1.06),
+      pan: this.foot * random.range(0.06, 0.14),
+      lowpass: 2800 + 6000 * force * random.range(0.8, 1.2),
+      room,
+      place,
+    });
+  }
+
+  jump(): void {
+    this.effect('jump', 0.13, 0.2);
+  }
+
+  /** Strength from 0 to 1, for example the falling speed divided by 20. */
+  land(strength = 0.5): void {
+    const force = clamp(strength, 0.1, 1);
+    this.effect('land', 0.14 + 0.26 * force, 0.3, 1.12 - 0.2 * force);
+  }
+
+  splash(): void {
+    this.effect('splash', 0.42, 0.3);
+  }
+
+  glideStart(): void {
+    this.effect('cloth-open', 0.3, 0.2);
+  }
+
+  glideEnd(): void {
+    this.effect('cloth-close', 0.2, 0.2);
+  }
+
+  private climb(): void {
+    this.effect('jump', 0.12, 0.2, 0.8);
+    this.effect('step-stone', 0.09, 0.2, 0.85);
+  }
+
+  bicycleBell(): void {
+    this.effect('bicycle-bell', 0.17, 0.35);
+  }
+
+  tramBell(place?: Place): void {
+    this.effect('tram-bell', 0.26, 0.45, 1, place);
+  }
+
+  uiClick(): void {
+    this.effect('tick', 0.12, 0);
+  }
+
+  private effect(name: string, gain: number, room: number, rate = 1, place?: Place): void {
+    const mixer = this.core?.mixer;
+    if (!mixer) return;
+    const { random } = mixer;
+    mixer.play({
+      name,
+      bus: 'effects',
+      gain: gain * random.range(0.9, 1.08),
+      rate: rate * random.range(0.97, 1.03),
+      room,
+      place,
+      near: 8,
+      priority: 2,
+    });
+  }
+
+  // Goals
+
+  seed(index: number, place?: Place): void {
+    this.core?.cues.seed(index, place);
+  }
+
+  plant(place?: Place): void {
+    this.core?.cues.plant(place);
+  }
+
+  bloomFull(): void {
+    this.core?.cues.bloomFull();
+  }
+
+  control(kind: ControlKind, step: number, place?: Place): void {
+    this.core?.cues.control(kind, step, place);
+  }
+
+  /** The id of the site chooses the melody: solar, wind, garden, water or tram. */
+  solved(site: string): void {
+    this.setSites(Math.min(5, this.sites + 1));
+    this.core?.cues.solved(site);
+  }
+
+  sense(): void {
+    this.core?.cues.sense();
+  }
+
+  needSeed(): void {
+    this.core?.cues.needSeed();
+  }
+
+  finale(): void {
+    this.core?.cues.finale();
+  }
+}

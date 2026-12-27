@@ -3,6 +3,7 @@ import { storeToRefs } from 'pinia';
 import { useSettings } from './settings.ts';
 
 const { values } = storeToRefs(useSettings());
+const loaded = values.value.quality;
 </script>
 
 <template>
@@ -15,6 +16,9 @@ const { values } = storeToRefs(useSettings());
         <option value="high">High</option>
       </select>
     </label>
+    <p v-if="values.quality !== loaded" class="quiet">
+      The resolution changes at once. Plants, shadows and textures follow when you reload the page.
+    </p>
     <label>
       Mouse sensitivity
       <input v-model.number="values.sensitivity" type="range" min="0.2" max="3" step="0.05" />
