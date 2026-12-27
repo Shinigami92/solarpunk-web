@@ -4,6 +4,7 @@ import {
   mix,
   normalLocal,
   positionLocal,
+  positionView,
   smoothstep,
   step,
   time,
@@ -260,7 +261,9 @@ export class Currents {
     const airy = smoothstep(0.3, 0.5, streakAt(way.x)).mul(lit);
     const wire = smoothstep(0.5, 1.5, way.z);
     const falling = smoothstep(1.5, 1.6, way.z);
-    material.opacityNode = mix(mix(1, airy, wire), lit, falling);
+    // Far away the thin streaks of the wind would break up into dots.
+    const near = smoothstep(70, 45, positionView.z.negate());
+    material.opacityNode = mix(mix(1, airy.mul(near), wire), lit, falling);
     material.alphaTest = 0.5;
     const thin = streakAt(place.x).oneMinus().mul(place.w);
     material.positionNode = positionLocal.sub(

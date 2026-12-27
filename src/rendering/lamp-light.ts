@@ -104,7 +104,7 @@ const paneLight = (): Node<'float'> => {
     .mul(flat)
     .sub(x.mul((mx * my) / flat))
     .sub(z.mul((mz * my) / flat));
-  const bend = vec2(sin(v.mul(1.7).add(u.mul(0.6))), sin(u.mul(1.3).sub(v.mul(0.8)))).mul(0.16);
+  const bend = vec2(sin(v.mul(1.7).add(u.mul(0.6))), sin(u.mul(1.3).sub(v.mul(0.8)))).mul(0.06);
   const cell = vec2(u.div(1.9), v.div(1.35)).add(bend);
   const inPane = fract(cell).sub(0.5).abs();
   const pane = smoothstep(0.46, 0.3, inPane.x).mul(smoothstep(0.47, 0.27, inPane.y));
@@ -116,7 +116,11 @@ const paneLight = (): Node<'float'> => {
   const patch = sin(u.mul(0.071).add(sin(v.mul(0.053)).mul(1.9))).add(
     sin(v.mul(0.087).add(sin(u.mul(0.031)).mul(2.3))),
   );
-  return pane.mul(glow).mul(smoothstep(0.55, 1.15, patch));
+  return pane
+    .mul(0.7)
+    .add(0.3)
+    .mul(glow)
+    .mul(smoothstep(0.55, 1.15, patch));
 };
 
 class LampLightNode extends AnalyticLightNode<LampLight> {

@@ -83,14 +83,13 @@ export function planQuays(plan: Pick<CityPlan, 'waters' | 'height' | 'streetEdge
           }
           return [x, z, nx, nz, RIVER.top, width];
         }
-        // Along a street, the strip ends at the kerb.
+        // The strip covers the ground up to where it is level, or the edge would show a gap.
+        const inland = height.sample(x - nx * 4.5, z - nz * 4.5);
         let width: number = shelf;
-        for (let t = 0.7; t < shelf; t += 0.15) {
-          if (streetEdge.sample(x - nx * t, z - nz * t) < 0.1) {
-            width = t;
-            break;
-          }
+        while (width < 3.4 && height.sample(x - nx * width, z - nz * width) < inland - 0.04) {
+          width += 0.15;
         }
+        width += 0.2;
         let top = 1.35;
         for (const reach of [width - 0.2, width + 0.5]) {
           top = Math.max(top, height.sample(x - nx * reach, z - nz * reach) + 0.08);
@@ -250,13 +249,6 @@ export function buildQuay(out: SurfaceBuilder, quay: Quay, lod: 0 | 1 | 2 | 3): 
   }
   if (quay.stairs) drawStairs(pen, length, topAt, lod);
   if (lod > 0 || length < 6) return;
-  const shelfAt = (position: number): number => {
-    let i = 0;
-    while (i < last - 1 && position > at[i + 1]!) i++;
-    const t = (position - at[i]!) / (at[i + 1]! - at[i]! || 1);
-    return lerp(samples[i]![5], samples[i + 1]![5], Math.min(1, Math.max(0, t)));
-  };
-  drawPlanting(pen, length, topAt, seed, shelfAt);
   for (const t of quay.stairs ? [0.9] : [0.25, 0.75]) {
     drawRing(pen, length * t, topAt(length * t) - (river ? 0.65 : 0.95));
   }
@@ -323,22 +315,4 @@ function drawRing(pen: Pen, s: number, y: number): void {
     ring.push([s + 0.13 * Math.sin(angle), y - 0.13 + 0.13 * Math.cos(angle), 0.23]);
   }
   pen.tube(ring, 0.018, 4);
-}
-
-/** Low plants along the back of the strip. */
-function drawPlanting(
-  pen: Pen,
-  length: number,
-  top: (s: number) => number,
-  seed: number,
-  shelf: (s: number) => number,
-): void {
-  use(pen, paint('planter', [1, 1, 1], 0.6), 0.95, 0.5);
-  pen.grid(2, 8, (i, j): Spot => {
-    const t = j / 8;
-    const s = lerp(length * 0.1, length * 0.9, t);
-    const k = Math.sin(Math.PI * t) ** 0.5;
-    const b = -shelf(s) + 0.5 * k * (1 - i / 2) + 0.02;
-    return [s, top(s) + (i === 1 ? 0.24 * k + 0.06 * Math.sin(j * 2.7 + seed * 9) : 0.02), b];
-  });
 }
