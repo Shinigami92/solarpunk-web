@@ -156,7 +156,7 @@ export class Atmosphere {
     // The pure sky makes every shadow deep blue. Dust and bright walls soften that in a real city.
     const light = this.radiance(normalize(positionWorld), float(0));
     const soft = vec3(1.08, 1, 0.9).mul(dot(light, vec3(0.2126, 0.7152, 0.0722)));
-    dome.colorNode = mix(light, soft, mix(float(0.5), float(0.2), this.dusk));
+    dome.colorNode = mix(light, soft, mix(float(0.5), float(0), this.dusk));
     this.surroundings.add(new Mesh(new SphereGeometry(10, 48, 24), dome));
 
     scene.fogNode = this.createFog();
@@ -232,7 +232,7 @@ export class Atmosphere {
       lerp(0.19, 0.045, dusk),
     );
     this.haze.value = lerp(0.00015, 0.00045, dusk);
-    this.scene.environmentIntensity = lerp(0.56, 0.8, dusk);
+    this.scene.environmentIntensity = lerp(0.56, 1.35, dusk);
     for (const sky of [this.sky as SkySettings, this.mapSky as SkySettings]) {
       sky.rayleigh.value = lerp(1.25, 2.1, dusk);
       sky.mieCoefficient.value = lerp(0.0017, 0.006, dusk);

@@ -41,6 +41,7 @@ import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { sharpen } from 'three/addons/tsl/display/SharpenNode.js';
 import { traa } from 'three/addons/tsl/display/TRAANode.js';
 import type { Atmosphere } from './atmosphere.ts';
+import { lerp } from '../world/random.ts';
 import { lightShafts } from './shafts.ts';
 
 export interface PipelineOptions {
@@ -71,6 +72,8 @@ export class Pipeline {
   readonly exposure = uniform(1);
   private readonly pipeline: RenderPipeline;
   private readonly disposables: { dispose(): void }[] = [];
+  private readonly dusk: { readonly value: number };
+  private glow: ReturnType<typeof bloom> | undefined;
 
   constructor(
     renderer: WebGPURenderer,
@@ -81,6 +84,7 @@ export class Pipeline {
     options: PipelineOptions,
   ) {
     const { depth, normal } = prepass;
+    this.dusk = atmosphere.dusk;
     const main = pass(scene, camera);
     this.disposables.push(prepass.pass, main);
 
@@ -113,6 +117,7 @@ export class Pipeline {
     let image = resolved as unknown as Node<'vec4'>;
     if (options.bloom) {
       const glow = bloom(image, 0.075, 0.6, 1.8);
+      this.glow = glow;
       image = vec4(image.rgb.add((glow as unknown as Node<'vec4'>).rgb), 1);
       this.disposables.push(glow);
     }
@@ -131,6 +136,11 @@ export class Pipeline {
   }
 
   render(): void {
+    if (this.glow) {
+      // Lamps and light lines shine more when the sky gets dark.
+      this.glow.strength.value = lerp(0.075, 0.2, this.dusk.value);
+      this.glow.threshold.value = lerp(1.8, 0.95, this.dusk.value);
+    }
     this.pipeline.render();
   }
 
