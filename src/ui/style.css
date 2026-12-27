@@ -96,3 +96,208 @@ progress {
   margin: 0;
   text-align: right;
 }
+.button--quiet {
+  color: var(--ink);
+  background: rgb(63 115 80 / 16%);
+}
+.button--quiet:hover {
+  background: rgb(63 115 80 / 28%);
+}
+kbd {
+  display: inline-block;
+  min-width: 1.7em;
+  padding: 0.1em 0.45em;
+  border-radius: 0.35em;
+  color: var(--ink);
+  font:
+    600 0.85em ui-monospace,
+    Menlo,
+    monospace;
+  text-align: center;
+  background: var(--cream);
+  box-shadow: 0 2px 0 rgb(44 58 47 / 35%);
+}
+.controls {
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 0.35rem 1rem;
+  margin: 0.5rem 0 0;
+  text-align: left;
+}
+.controls dt {
+  text-align: right;
+}
+.controls dd {
+  margin: 0;
+}
+.settings {
+  display: grid;
+  gap: 0.6rem;
+  width: min(24rem, 86vw);
+  text-align: left;
+}
+.settings label {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+}
+.settings input[type='range'],
+.settings select {
+  flex: 1;
+  margin-left: auto;
+  max-width: 12rem;
+  accent-color: var(--leaf);
+  font: inherit;
+}
+.settings input[type='checkbox'] {
+  accent-color: var(--leaf);
+}
+.screen--map {
+  grid-template-columns: auto minmax(12rem, 18rem);
+  gap: 2rem;
+  align-items: center;
+  background: rgb(246 234 208 / 90%);
+}
+.screen--map canvas {
+  width: min(88vh, 60vw);
+  height: auto;
+  border-radius: 1rem;
+  box-shadow: 0 1rem 3rem rgb(44 58 47 / 30%);
+}
+.screen--map aside {
+  display: grid;
+  gap: 0.75rem;
+  justify-items: start;
+  text-align: left;
+}
+.screen--map h2 {
+  margin: 0;
+  font:
+    500 1.8rem 'Iowan Old Style',
+    Palatino,
+    Georgia,
+    serif;
+}
+.hud {
+  position: fixed;
+  inset: 0;
+  color: #fffaf0;
+  text-shadow: 0 1px 4px rgb(20 30 24 / 70%);
+  pointer-events: none;
+}
+.compass {
+  position: absolute;
+  top: 1.1rem;
+  left: 50%;
+  width: min(34rem, 60vw);
+  height: 3rem;
+  border-top: 1px solid rgb(255 250 240 / 45%);
+  transform: translateX(-50%);
+  container-type: inline-size;
+}
+.mark {
+  position: absolute;
+  top: 0.3rem;
+  left: 50%;
+  display: grid;
+  justify-items: center;
+  line-height: 1.1;
+}
+.mark[hidden] {
+  display: none;
+}
+.mark b {
+  font-size: 1.15rem;
+}
+.mark small {
+  font-size: 0.68rem;
+  font-variant-numeric: tabular-nums;
+}
+.mark--seed,
+.bag span:first-child b {
+  color: #ffd27a;
+}
+.mark--heart,
+.bag span:last-child b {
+  color: #a5e3a0;
+}
+.bag {
+  position: absolute;
+  right: 1.4rem;
+  bottom: 1.2rem;
+  display: flex;
+  gap: 1.2rem;
+  font-size: 1.15rem;
+  font-variant-numeric: tabular-nums;
+}
+.reticle {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 5px;
+  height: 5px;
+  margin: -2.5px;
+  border-radius: 50%;
+  background: rgb(255 250 240 / 75%);
+}
+.prompt {
+  position: absolute;
+  top: 62%;
+  left: 50%;
+  margin: 0;
+  padding: 0.4rem 1rem;
+  border-radius: 999px;
+  background: rgb(30 42 34 / 62%);
+  transform: translateX(-50%);
+}
+.prompt kbd {
+  margin-right: 0.4rem;
+  text-shadow: none;
+}
+.toasts {
+  position: fixed;
+  top: 6rem;
+  left: 50%;
+  display: grid;
+  justify-items: center;
+  gap: 0.5rem;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.toast {
+  display: grid;
+  max-width: min(32rem, 80vw);
+  padding: 0.45rem 1.2rem;
+  border-radius: 1rem;
+  color: #fffaf0;
+  text-align: center;
+  background: rgb(30 42 34 / 62%);
+}
+.toast--big {
+  padding: 0.9rem 2rem;
+  font-size: 1.1rem;
+}
+.toast--big strong {
+  font:
+    500 1.9rem 'Iowan Old Style',
+    Palatino,
+    Georgia,
+    serif;
+}
+.toast-enter-active,
+.toast-leave-active {
+  transition:
+    opacity 0.4s,
+    transform 0.4s;
+}
+.toast-enter-from,
+.toast-leave-to {
+  opacity: 0;
+  transform: translateY(-0.6rem);
+}
+@media (prefers-reduced-motion: reduce) {
+  .toast-enter-active,
+  .toast-leave-active {
+    transition: opacity 0.2s;
+  }
+}

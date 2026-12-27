@@ -1,0 +1,204 @@
+import { beforeAll, describe, expect, it } from 'vitest';
+import {
+  createGoals,
+  HEARTS_PER_DISTRICT,
+  ladderTest,
+  SEEDS_PER_DISTRICT,
+  VINE_LENGTH,
+  type Goals,
+} from '../src/gameplay/goals.ts';
+import { LightChain, Sluices, Switches, VineTrail, WindHead } from '../src/gameplay/puzzles.ts';
+import { Progress, type Storage } from '../src/gameplay/state.ts';
+import { Physics } from '../src/player/physics.ts';
+import { Player } from '../src/player/player.ts';
+import { DISTRICTS, SITES } from '../src/world/plan/layout.ts';
+import { createPlan, type CityPlan } from '../src/world/plan/plan.ts';
+
+const IDLE = {
+  moveX: 0,
+  moveZ: 0,
+  sprint: false,
+  jumpHeld: false,
+  jump: false,
+  interact: false,
+  bicycle: false,
+  sense: false,
+};
+let plan: CityPlan;
+let goals: Goals;
+beforeAll(() => {
+  plan = createPlan();
+  goals = createGoals(plan);
+});
+
+function memory(): Storage & { data: Map<string, string> } {
+  const data = new Map<string, string>();
+  return {
+    data,
+    getItem: (key) => data.get(key) ?? null,
+    setItem: (key, value) => void data.set(key, value),
+    removeItem: (key) => void data.delete(key),
+  };
+}
+
+/** Tries every combination of a puzzle with a few controls. */
+function solutions(
+  controls: number,
+  positions: number,
+  solved: (state: number[]) => boolean,
+): number {
+  let count = 0;
+  for (let code = 0; code < positions ** controls; code++) {
+    const state = Array.from(
+      { length: controls },
+      (_, i) => Math.floor(code / positions ** i) % positions,
+    );
+    if (solved(state)) count++;
+  }
+  return count;
+}
+
+describe('goals', () => {
+  it('gives every district its seeds and hearts, with seeds to spare', () => {
+    for (const { id } of DISTRICTS) {
+      expect(goals.seeds.filter((seed) => seed.district === id)).toHaveLength(SEEDS_PER_DISTRICT);
+      expect(goals.hearts.filter((heart) => heart.district === id)).toHaveLength(
+        HEARTS_PER_DISTRICT,
+      );
+    }
+    expect(goals.seeds.length).toBeGreaterThan(goals.hearts.length);
+  });
+
+  it('keeps goals above water and hearts off the street', () => {
+    for (const { x, y, z } of [...goals.seeds, ...goals.hearts]) {
+      expect(y).toBeGreaterThan(0.5);
+      expect(plan.water.edge.sample(x, z)).toBeGreaterThan(0);
+    }
+    for (const { x, z } of goals.hearts) expect(plan.streetEdge.sample(x, z)).toBeGreaterThan(0);
+  });
+});
+
+describe('roofs', () => {
+  it('gives every roof seed and the vine a trellis', () => {
+    expect(goals.vine).toHaveLength(VINE_LENGTH);
+    const tops = goals.trellises.map(({ top }) => top);
+    for (const { y } of goals.seeds.filter(({ place }) => place === 'roof')) {
+      expect(tops).toContain(y);
+    }
+    expect(tops).toContain(goals.vine[0]!.y);
+  });
+
+  it('can be climbed on a trellis', async () => {
+    const physics = await Physics.create(plan);
+    const stuck: string[] = [];
+    for (const { x, z, bottom, top, facing } of goals.trellises.slice(0, 40)) {
+      const player = new Player(physics);
+      const fx = Math.cos(facing);
+      const fz = Math.sin(facing);
+      player.ladder = ladderTest(goals.trellises);
+      player.teleport(x + fx * 0.9, bottom + 0.1, z + fz * 0.9);
+      const yaw = Math.atan2(fx, fz);
+      for (let i = 0; i < 700 && player.position.y < top - 0.1; i++) {
+        player.step(1 / 60, { ...IDLE, moveZ: 1 }, yaw, 0);
+      }
+      if (player.position.y < top - 0.2) stuck.push(`${x}, ${z}: ${player.position.y} of ${top}`);
+    }
+    expect(stuck).toEqual([]);
+  });
+});
+
+describe('puzzles', () => {
+  it('can be solved, but not without doing anything', () => {
+    const chain = (state: number[]): boolean => {
+      const puzzle = new LightChain();
+      state.forEach((turn, i) => (puzzle.mirrors[i]!.turn = turn));
+      return puzzle.trace().solved;
+    };
+    const sluices = (state: number[]): boolean => {
+      const puzzle = new Sluices();
+      state.forEach((position, i) => position && puzzle.turn(i));
+      return puzzle.solved;
+    };
+    const switches = (state: number[]): boolean => {
+      const puzzle = new Switches();
+      state.forEach((position, i) => position && puzzle.turn(i));
+      return puzzle.route().solved;
+    };
+    expect(solutions(4, 8, chain)).toBeGreaterThan(0);
+    expect(solutions(4, 2, sluices)).toBeGreaterThan(0);
+    expect(solutions(4, 2, switches)).toBeGreaterThan(0);
+    expect(new LightChain().trace().solved).toBe(false);
+    expect(new Sluices().solved).toBe(false);
+    expect(new Switches().route().solved).toBe(false);
+  });
+
+  it('turns the wind head only after all clamps are open', () => {
+    const head = new WindHead();
+    head.turn();
+    expect(head.heading).toBe(1);
+    [0, 1, 2].forEach((clamp) => head.open(clamp));
+    for (let i = 0; i < WindHead.STEPS && !head.solved; i++) head.turn();
+    expect(head.solved).toBe(true);
+  });
+
+  it('grows the vine only in order', () => {
+    const vine = new VineTrail(3);
+    expect(vine.touch(1)).toBe(false);
+    expect([0, 1, 2].map((i) => vine.touch(i))).toEqual([true, true, true]);
+    expect(vine.solved).toBe(true);
+  });
+});
+
+describe('progress', () => {
+  it('needs a seed for every heart', () => {
+    const progress = new Progress(goals);
+    expect(progress.plant(0)).toBe(false);
+    expect(progress.collect(3)).toBe(true);
+    expect(progress.collect(3)).toBe(false);
+    expect(progress.plant(0)).toBe(true);
+    expect(progress.plant(1)).toBe(false);
+    expect(progress.carried).toBe(0);
+  });
+
+  it('unlocks abilities and the finale', () => {
+    const progress = new Progress(goals);
+    expect(progress.has('sense')).toBe(false);
+    progress.restore('solar');
+    expect(progress.has('sense')).toBe(true);
+    for (const { id } of SITES) progress.restore(id);
+    expect(progress.finaleReady).toBe(true);
+    progress.finale = true;
+    expect(progress.finaleReady).toBe(false);
+  });
+
+  it('survives saving and loading', () => {
+    const storage = memory();
+    const progress = new Progress(goals);
+    [1, 2, 3].forEach((seed) => progress.collect(seed));
+    progress.plant(7);
+    progress.restore('water');
+    progress.position = [1, 2, 3, 0.5];
+    expect(progress.save(storage)).toBe(true);
+    const next = new Progress(goals);
+    expect(next.load(storage)).toBe(true);
+    expect([...next.seeds]).toEqual([1, 2, 3]);
+    expect(next.hearts.has(7)).toBe(true);
+    expect(next.has('lifts')).toBe(true);
+    expect(next.position).toEqual([1, 2, 3, 0.5]);
+  });
+
+  it('ignores broken saves', () => {
+    const storage = memory();
+    for (const broken of [
+      '{',
+      '[]',
+      '{"version":99}',
+      '{"version":1,"seeds":"x","hearts":[-1,1e9]}',
+    ]) {
+      storage.data.set('solarpunk-city', broken);
+      const progress = new Progress(goals);
+      progress.load(storage);
+      expect(progress.seeds.size + progress.hearts.size + progress.sites.size).toBe(0);
+    }
+  });
+});

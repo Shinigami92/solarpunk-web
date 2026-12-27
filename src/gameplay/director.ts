@@ -1,0 +1,385 @@
+import type { Player } from '../player/player.ts';
+import { DISTRICTS, SITES, type SiteId } from '../world/plan/layout.ts';
+import type { CityPlan } from '../world/plan/plan.ts';
+import { SpatialHash } from '../world/plan/raster.ts';
+import { districtAt } from '../world/plan/streets.ts';
+import { BloomField } from './bloom.ts';
+import { ladderTest, type Goals, type Heart, type Seed } from './goals.ts';
+import { LightChain, Sluices, Switches, VineTrail, WindHead } from './puzzles.ts';
+import { ABILITY_OF, Progress, type Ability, type Storage } from './state.ts';
+
+/** Something the player can use when standing close to it. */
+export interface Control {
+  id: string;
+  site: SiteId | 'stop';
+  index: number;
+  x: number;
+  y: number;
+  z: number;
+}
+
+export interface Hint {
+  kind: 'seed' | 'heart' | SiteId;
+  x: number;
+  z: number;
+  distance: number;
+}
+
+export interface DirectorEvents {
+  seed(seed: Seed): void;
+  heart(heart: Heart): void;
+  control(control: Control): void;
+  solved(site: SiteId, ability: Ability): void;
+  district(id: string, name: string): void;
+  districtBloomed(id: string): void;
+  sense(seeds: Seed[]): void;
+  needSeed(): void;
+  travel(control: Control): void;
+  finale(): void;
+}
+
+const COLLECT_RADIUS = 1.9;
+const USE_RADIUS = 2.6;
+const SENSE_RADIUS = 190;
+const SAVE_INTERVAL = 10;
+
+const siteOf = (id: SiteId): (typeof SITES)[number] => SITES.find((site) => site.id === id)!;
+
+/** Connects the player's actions with goals, puzzles, abilities and saving. */
+export class Director {
+  readonly goals: Goals;
+  readonly progress: Progress;
+  readonly bloom = new BloomField();
+  readonly controls: Control[] = [];
+  readonly solar = new LightChain();
+  readonly wind = new WindHead();
+  readonly water = new Sluices();
+  readonly tram = new Switches();
+  readonly vine: VineTrail;
+  /** Columns of rising water at the canals, once the water runs. */
+  readonly lifts: { x: number; y: number; z: number; top: number }[] = [];
+  /** Text for the key hint, or an empty string. */
+  prompt = '';
+  target: Control | Heart | undefined;
+
+  private readonly plan: CityPlan;
+  private readonly player: Player;
+  private readonly storage: Storage | undefined;
+  private readonly events: Partial<DirectorEvents>;
+  private readonly seedCells = new SpatialHash<Seed>(16);
+  private readonly heartCells = new SpatialHash<Heart>(16);
+  private saveTimer = 0;
+  private senseTimer = 0;
+  private district = '';
+
+  constructor(
+    plan: CityPlan,
+    goals: Goals,
+    player: Player,
+    storage: Storage | undefined,
+    events: Partial<DirectorEvents>,
+  ) {
+    this.plan = plan;
+    this.goals = goals;
+    this.player = player;
+    this.storage = storage;
+    this.events = events;
+    this.progress = new Progress(goals);
+    this.vine = new VineTrail(goals.vine.length);
+    for (const seed of goals.seeds) this.seedCells.add(seed.x, seed.z, seed);
+    for (const heart of goals.hearts) this.heartCells.add(heart.x, heart.z, heart);
+    this.placeControls();
+    this.placeLifts();
+    player.ladder = ladderTest(goals.trellises);
+    player.updraft = (x, y, z) => this.updraftAt(x, y, z);
+  }
+
+  /** Restores a saved game. Returns true when there was one. */
+  restore(): boolean {
+    if (!this.storage || !this.progress.load(this.storage)) return false;
+    for (const id of this.progress.hearts) {
+      const heart = this.goals.hearts[id]!;
+      this.bloom.add(heart.x, heart.z, undefined, 0);
+    }
+    for (const id of this.progress.sites) {
+      const { x, z } = siteOf(id);
+      this.bloom.add(x, z, 150, 0);
+      this.solve(id);
+    }
+    if (this.progress.finale) this.bloom.add(0, 0, 2600, 0);
+    return this.progress.seeds.size + this.progress.sites.size > 0;
+  }
+
+  /** Puts the puzzle of a restored site into its solved state. */
+  private solve(site: SiteId): void {
+    if (site === 'solar') {
+      [2, 0, 6, 7].forEach((turn, i) => (this.solar.mirrors[i]!.turn = turn));
+    } else if (site === 'wind') {
+      [0, 1, 2].forEach((clamp) => this.wind.open(clamp));
+      this.wind.heading = this.wind.wind;
+    } else if (site === 'garden') this.vine.reached = this.vine.count;
+    else if (site === 'water') {
+      [1, 0, 1, 1].forEach((position, i) => (this.water.gates[i] = position));
+    } else [1, 0, 0, 1].forEach((position, i) => (this.tram.points[i] = position));
+  }
+
+  private ground(x: number, z: number): number {
+    return this.plan.height.sample(x, z);
+  }
+
+  private control(site: Control['site'], index: number, x: number, z: number): void {
+    this.controls.push({ id: `${site}-${index}`, site, index, x, z, y: this.ground(x, z) });
+  }
+
+  private placeControls(): void {
+    const solar = siteOf('solar');
+    this.solar.mirrors.forEach(({ x, z }, i) => {
+      const place = this.gridPlace(x, z);
+      this.control('solar', i, place.x, place.z);
+    });
+    const ring = (site: SiteId, count: number, radius: number, turn: number, first = 0): void => {
+      const { x, z } = siteOf(site);
+      for (let i = 0; i < count; i++) {
+        const angle = turn + (i / count) * Math.PI * 2;
+        this.control(site, first + i, x + Math.cos(angle) * radius, z + Math.sin(angle) * radius);
+      }
+    };
+    ring('wind', 3, solar.radius * 0.75, 0.4);
+    ring('wind', 1, 6, 2.2, 3);
+    ring('water', 4, 15, 0.7);
+    ring('tram', 4, 12, 0.3);
+    for (const { x, z, square } of DISTRICTS) {
+      this.control('stop', this.controls.length, x + square * 0.6, z + 4);
+    }
+  }
+
+  /** World position of a cell of the light chain. */
+  gridPlace(x: number, z: number): { x: number; z: number } {
+    const site = siteOf('solar');
+    const half = (LightChain.SIZE - 1) / 2;
+    return { x: site.x + (x - half) * 6.5, z: site.z + (z - half) * 6.5 };
+  }
+
+  private placeLifts(): void {
+    const { waters, lots, water } = this.plan;
+    for (const { kind, line, halfWidth } of waters) {
+      if (kind !== 'canal') continue;
+      for (let i = 10; i < line.x.length - 10; i += 28) {
+        const x = line.x[i]!;
+        const z = line.z[i]!;
+        if (water.edge.sample(x, z) > -halfWidth * 0.5) continue;
+        const near = lots.filter((lot) => lot.floors > 0 && Math.hypot(lot.x - x, lot.z - z) < 26);
+        if (near.length === 0) continue;
+        const top = Math.max(...near.map((lot) => lot.y + lot.floors * 3.4)) + 5;
+        this.lifts.push({ x, y: 0, z, top });
+      }
+    }
+  }
+
+  private updraftAt(x: number, y: number, z: number): number {
+    if (this.progress.has('lifts')) {
+      for (const lift of this.lifts) {
+        if (y < lift.top && Math.hypot(lift.x - x, lift.z - z) < 2.6) return 12;
+      }
+    }
+    if (!this.progress.has('updrafts') || this.player.mode !== 'glide') return 0;
+    let rise = 0;
+    this.heartCells.some(x, z, 24, (heart) => {
+      const distance = Math.hypot(heart.x - x, heart.z - z);
+      const above = y - heart.y;
+      if (this.progress.hearts.has(heart.id) && distance < 24 && above < 110) {
+        rise = Math.max(rise, 9 * (1 - (distance / 24) ** 2) * (1 - above / 130));
+      }
+      return false;
+    });
+    return rise;
+  }
+
+  step(delta: number, use: boolean, sense: boolean, yaw: number): void {
+    const { x, y, z } = this.player.position;
+    this.bloom.update(delta);
+    this.collectSeeds(x, y, z);
+    this.followVine(x, y, z);
+    this.findTarget(x, y, z);
+    if (use) this.use();
+    this.senseTimer = Math.max(0, this.senseTimer - delta);
+    if (sense && this.progress.has('sense') && this.senseTimer === 0) {
+      this.senseTimer = 4;
+      const found = this.goals.seeds.filter(
+        (seed) =>
+          !this.progress.seeds.has(seed.id) && Math.hypot(seed.x - x, seed.z - z) < SENSE_RADIUS,
+      );
+      this.events.sense?.(found);
+    }
+    const { id, name } = districtAt(x, z);
+    if (id !== this.district) {
+      this.district = id;
+      this.events.district?.(id, name);
+    }
+    this.saveTimer += delta;
+    if (this.saveTimer > SAVE_INTERVAL && this.player.grounded) this.save(yaw);
+  }
+
+  save(yaw: number): void {
+    this.saveTimer = 0;
+    const { x, y, z } = this.player.safe;
+    this.progress.position = [x, y, z, yaw];
+    if (this.storage) this.progress.save(this.storage);
+  }
+
+  private collectSeeds(x: number, y: number, z: number): void {
+    // Fast riders and gliders get a larger reach, so that nobody has to slow down.
+    const reach = COLLECT_RADIUS + Math.min(this.player.groundSpeed * 0.09, 1.4);
+    this.seedCells.some(x, z, reach, (seed) => {
+      if (this.progress.seeds.has(seed.id)) return false;
+      if (Math.hypot(seed.x - x, seed.z - z) > reach || Math.abs(seed.y - y) > 2.6) return false;
+      this.progress.collect(seed.id);
+      this.events.seed?.(seed);
+      this.save(this.progress.position?.[3] ?? 0);
+      return true;
+    });
+  }
+
+  private followVine(x: number, y: number, z: number): void {
+    if (this.vine.solved) return;
+    const blossom = this.goals.vine[this.vine.reached];
+    if (!blossom || Math.hypot(blossom.x - x, blossom.z - z) > 3 || Math.abs(blossom.y - y) > 2.5) {
+      return;
+    }
+    const index = this.vine.reached;
+    this.vine.touch(index);
+    this.events.control?.({ id: `garden-${index}`, site: 'garden', index, ...blossom });
+    if (this.vine.solved) this.finish('garden');
+  }
+
+  private findTarget(x: number, y: number, z: number): void {
+    this.target = undefined;
+    this.prompt = '';
+    let best = USE_RADIUS;
+    for (const control of this.controls) {
+      const distance = Math.hypot(control.x - x, control.z - z);
+      if (distance > best || Math.abs(control.y - y) > 3) continue;
+      const prompt = this.describe(control);
+      if (!prompt) continue;
+      best = distance;
+      this.target = control;
+      this.prompt = prompt;
+    }
+    this.heartCells.some(x, z, USE_RADIUS, (heart) => {
+      const distance = Math.hypot(heart.x - x, heart.z - z);
+      if (distance > best || Math.abs(heart.y - y) > 3 || this.progress.hearts.has(heart.id)) {
+        return false;
+      }
+      best = distance;
+      this.target = heart;
+      this.prompt = this.progress.carried > 0 ? 'Plant a seed' : 'This green heart needs a seed';
+      return false;
+    });
+  }
+
+  private describe({ site, index }: Control): string {
+    if (site === 'stop') return this.progress.has('tram') ? 'Take the tram' : '';
+    if (this.progress.sites.has(site)) return '';
+    if (site === 'solar') return 'Turn the mirror';
+    if (site === 'water') return 'Turn the sluice';
+    if (site === 'tram') return 'Throw the switch';
+    if (site !== 'wind') return '';
+    if (index < 3) return this.wind.clamps[index] ? '' : 'Release the clamp';
+    return this.wind.free ? 'Turn the head into the wind' : 'Three clamps still hold the head';
+  }
+
+  private use(): void {
+    const { target } = this;
+    if (!target) return;
+    if (!('site' in target)) {
+      this.plantAt(target);
+      return;
+    }
+    const { site, index } = target;
+    if (site === 'stop') {
+      this.events.travel?.(target);
+      return;
+    }
+    if (site === 'solar') this.solar.turn(index);
+    else if (site === 'water') this.water.turn(index);
+    else if (site === 'tram') this.tram.turn(index);
+    else if (site === 'wind') {
+      if (index < 3) this.wind.open(index);
+      else this.wind.turn();
+    }
+    this.events.control?.(target);
+    if (this.isSolved(site)) this.finish(site);
+  }
+
+  private isSolved(site: SiteId): boolean {
+    if (site === 'solar') return this.solar.trace().solved;
+    if (site === 'water') return this.water.solved;
+    if (site === 'tram') return this.tram.route().solved;
+    if (site === 'wind') return this.wind.solved;
+    return this.vine.solved;
+  }
+
+  private plantAt(heart: Heart): void {
+    if (!this.progress.plant(heart.id)) {
+      this.events.needSeed?.();
+      return;
+    }
+    this.bloom.add(heart.x, heart.z);
+    this.events.heart?.(heart);
+    if (this.progress.bloom(heart.district) === 1) this.events.districtBloomed?.(heart.district);
+    this.save(this.progress.position?.[3] ?? 0);
+  }
+
+  private finish(site: SiteId): void {
+    if (!this.progress.restore(site)) return;
+    const { x, z } = siteOf(site);
+    this.bloom.add(x, z, 150, 7);
+    this.events.solved?.(site, ABILITY_OF[site]);
+    if (this.progress.finaleReady) {
+      this.progress.finale = true;
+      this.bloom.add(0, 0, 2600, 40);
+      this.events.finale?.();
+    }
+    this.save(this.progress.position?.[3] ?? 0);
+  }
+
+  /** What the map needs to know. */
+  forMap(): { goals: Goals; progress: Progress; player: { x: number; z: number } } {
+    return { goals: this.goals, progress: this.progress, player: this.player.position };
+  }
+
+  /** The goals that the compass shows: something to do now, and the next site. */
+  hints(): Hint[] {
+    const { x, z } = this.player.position;
+    const nearest = <T extends { x: number; z: number }>(
+      kind: Hint['kind'],
+      items: readonly T[],
+    ): Hint[] => {
+      let best: Hint | undefined;
+      for (const item of items) {
+        const distance = Math.hypot(item.x - x, item.z - z);
+        if (!best || distance < best.distance) best = { kind, x: item.x, z: item.z, distance };
+      }
+      return best ? [best] : [];
+    };
+    const { progress, goals } = this;
+    return [
+      ...nearest(
+        'seed',
+        goals.seeds.filter((seed) => !progress.seeds.has(seed.id)),
+      ),
+      ...(progress.carried > 0
+        ? nearest(
+            'heart',
+            goals.hearts.filter((heart) => !progress.hearts.has(heart.id)),
+          )
+        : []),
+      ...SITES.filter(({ id }) => !progress.sites.has(id)).map(({ id, x: sx, z: sz }) => ({
+        kind: id,
+        x: sx,
+        z: sz,
+        distance: Math.hypot(sx - x, sz - z),
+      })),
+    ];
+  }
+}

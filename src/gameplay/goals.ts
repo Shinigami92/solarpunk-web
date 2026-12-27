@@ -1,0 +1,238 @@
+import { lotHeight } from '../world/greybox.ts';
+import { lotsOverlap, type Lot } from '../world/plan/buildings.ts';
+import { DISTRICTS, HALF, SITES, type DistrictId } from '../world/plan/layout.ts';
+import type { CityPlan } from '../world/plan/plan.ts';
+import { SpatialHash } from '../world/plan/raster.ts';
+import { CLEARINGS, districtAt } from '../world/plan/streets.ts';
+import { Random } from '../world/random.ts';
+
+const SEED = 6021;
+
+/** Radius that blooms around a green heart. */
+export const BLOOM_RADIUS = 85;
+export const SEEDS_PER_DISTRICT = 11;
+export const HEARTS_PER_DISTRICT = 10;
+/** Number of roofs that the vine crosses. */
+export const VINE_LENGTH = 6;
+
+export type SeedPlace = 'street' | 'roof' | 'hidden';
+
+export interface Seed {
+  id: number;
+  district: DistrictId;
+  place: SeedPlace;
+  x: number;
+  y: number;
+  z: number;
+}
+
+/** A dormant planter. A seed makes the block around it bloom. */
+export interface Heart {
+  id: number;
+  district: DistrictId;
+  x: number;
+  y: number;
+  z: number;
+}
+
+/** A wooden lattice on a front wall that leads to the roof. */
+export interface Trellis {
+  /** Foot of the trellis at the wall. */
+  x: number;
+  z: number;
+  bottom: number;
+  top: number;
+  /** Direction from the wall to the street. */
+  facing: number;
+}
+
+export interface Goals {
+  seeds: Seed[];
+  hearts: Heart[];
+  trellises: Trellis[];
+  /** Blossoms on the roofs around the garden site, in the order of the vine. */
+  vine: { x: number; y: number; z: number }[];
+}
+
+interface Spot {
+  x: number;
+  y: number;
+  z: number;
+}
+
+/** Picks spots one by one, each time the best of several random candidates with enough distance. */
+function spread(
+  rng: Random,
+  candidates: readonly Spot[],
+  count: number,
+  taken: Spot[],
+  gap: number,
+): Spot[] {
+  const result: Spot[] = [];
+  for (let distance = gap; result.length < count && distance > 8; distance *= 0.8) {
+    for (let attempt = 0; attempt < 400 && result.length < count; attempt++) {
+      if (candidates.length === 0) return result;
+      const spot = rng.pick(candidates);
+      if (taken.some((t) => Math.hypot(t.x - spot.x, t.z - spot.z) < distance)) continue;
+      taken.push(spot);
+      result.push(spot);
+    }
+  }
+  return result;
+}
+
+const outsideClearings = (x: number, z: number, margin: number): boolean =>
+  CLEARINGS.every((c) => Math.hypot(c.x - x, c.z - z) > c.radius + margin);
+
+function inside(lot: Lot, x: number, z: number, margin: number): boolean {
+  const fx = Math.cos(lot.facing);
+  const fz = Math.sin(lot.facing);
+  const dx = x - lot.x;
+  const dz = z - lot.z;
+  return (
+    Math.abs(dx * fx + dz * fz) < lot.depth / 2 + margin &&
+    Math.abs(dz * fx - dx * fz) < lot.width / 2 + margin
+  );
+}
+
+export function createGoals(plan: CityPlan): Goals {
+  const rng = new Random(SEED);
+  const buildings = plan.lots.filter(({ floors }) => floors > 0);
+  const near = new SpatialHash<Lot>(32);
+  for (const lot of buildings) near.add(lot.x, lot.z, lot);
+  const free = (x: number, z: number, margin: number): boolean =>
+    plan.water.edge.sample(x, z) > 2 && !near.some(x, z, 24, (lot) => inside(lot, x, z, margin));
+
+  const spots = new Map<DistrictId, Record<SeedPlace | 'heart', Spot[]>>(
+    DISTRICTS.map(({ id }) => [id, { street: [], roof: [], hidden: [], heart: [] }]),
+  );
+  const put = (kind: SeedPlace | 'heart', x: number, y: number, z: number): void => {
+    spots.get(districtAt(x, z).id)![kind].push({ x, y, z });
+  };
+
+  for (const { line, y, width, bridge, closed } of plan.streets) {
+    if (closed) continue;
+    for (let i = 3; i < line.x.length - 3; i += 3) {
+      const x = line.x[i]!;
+      const z = line.z[i]!;
+      if (bridge[i] || !outsideClearings(x, z, 12)) continue;
+      put('street', x, y[i]!, z);
+      // Hearts stand at the roadside, where everybody passes them.
+      const dx = line.x[i + 1]! - line.x[i - 1]!;
+      const dz = line.z[i + 1]! - line.z[i - 1]!;
+      const length = Math.hypot(dx, dz) || 1;
+      for (const side of [-1, 1]) {
+        const offset = (width / 2 + 1.3) * side;
+        const hx = x - (dz / length) * offset;
+        const hz = z + (dx / length) * offset;
+        if (free(hx, hz, 1.4) && plan.streetEdge.sample(hx, hz) > 0.6) {
+          put('heart', hx, plan.height.sample(hx, hz), hz);
+        }
+      }
+    }
+  }
+  for (const lot of buildings) {
+    if (lot.floors <= 4) put('roof', lot.x, lot.y + lotHeight(lot.floors), lot.z);
+  }
+  for (let x = -HALF + 70; x < HALF - 70; x += 9) {
+    for (let z = -HALF + 70; z < HALF - 90; z += 9) {
+      const edge = plan.streetEdge.sample(x, z);
+      if (edge < 15 || edge > 46 || !free(x, z, 2) || !outsideClearings(x, z, 6)) continue;
+      const h = plan.height.sample(x, z);
+      const slope = Math.hypot(
+        plan.height.sample(x + 2, z) - plan.height.sample(x - 2, z),
+        plan.height.sample(x, z + 2) - plan.height.sample(x, z - 2),
+      );
+      if (h > 0.8 && slope < 2) put('hidden', x, h, z);
+    }
+  }
+
+  const seeds: Seed[] = [];
+  const hearts: Heart[] = [];
+  const takenSeeds: Spot[] = [];
+  const takenHearts: Spot[] = [];
+  for (const { id: district, reach } of DISTRICTS) {
+    const options = spots.get(district)!;
+    for (const spot of spread(rng, options.heart, HEARTS_PER_DISTRICT, takenHearts, reach * 0.36)) {
+      hearts.push({ id: hearts.length, district, ...spot });
+    }
+    const counts: [SeedPlace, number][] = [
+      ['street', 4],
+      ['roof', 4],
+      ['hidden', SEEDS_PER_DISTRICT - 8],
+    ];
+    for (const [place, count] of counts) {
+      for (const spot of spread(rng, options[place], count, takenSeeds, reach * 0.34)) {
+        seeds.push({ id: seeds.length, district, place, ...spot });
+      }
+    }
+  }
+  const vineLots = findRoofTrail(buildings);
+  const access = new Set<Lot>([vineLots[0]!]);
+  for (const seed of seeds) {
+    if (seed.place !== 'roof') continue;
+    const lot = buildings.find(({ x, z }) => x === seed.x && z === seed.z);
+    if (lot) access.add(lot);
+  }
+  for (const lot of buildings) if (lot.seed % 5 === 0) access.add(lot);
+  const trellises = [...access].map((lot): Trellis => {
+    const side = (lot.width / 2 - 1.1) * (lot.seed % 2 === 0 ? 1 : -1);
+    const fx = Math.cos(lot.facing);
+    const fz = Math.sin(lot.facing);
+    const x = lot.x + (fx * lot.depth) / 2 - fz * side;
+    const z = lot.z + (fz * lot.depth) / 2 + fx * side;
+    const bottom = plan.height.sample(x + fx * 0.4, z + fz * 0.4);
+    return { x, z, bottom, top: lot.y + lotHeight(lot.floors), facing: lot.facing };
+  });
+  const vine = vineLots.map((lot) => ({ x: lot.x, y: lot.y + lotHeight(lot.floors), z: lot.z }));
+  return { seeds, hearts, trellises, vine };
+}
+
+/** A chain of neighbouring roofs near the garden site that can be walked, jumped and climbed. */
+function findRoofTrail(buildings: readonly Lot[]): Lot[] {
+  const site = SITES.find(({ id }) => id === 'garden')!;
+  const roof = (lot: Lot): number => lot.y + lotHeight(lot.floors);
+  const close = buildings.filter((lot) => Math.hypot(lot.x - site.x, lot.z - site.z) < 130);
+  const next = (lot: Lot, used: readonly Lot[]): Lot[] =>
+    close.filter(
+      (other) =>
+        !used.includes(other) &&
+        lotsOverlap(lot, other, 2.6) &&
+        roof(other) - roof(lot) < 3.5 &&
+        roof(lot) - roof(other) < 7.5,
+    );
+  const byDistance = close.toSorted(
+    (a, b) => Math.hypot(a.x - site.x, a.z - site.z) - Math.hypot(b.x - site.x, b.z - site.z),
+  );
+  let best: Lot[] = [];
+  const extend = (trail: Lot[]): void => {
+    if (trail.length > best.length) best = trail;
+    if (best.length >= VINE_LENGTH) return;
+    for (const lot of next(trail.at(-1)!, trail)) {
+      extend([...trail, lot]);
+      if (best.length >= VINE_LENGTH) return;
+    }
+  };
+  for (const lot of byDistance.slice(0, 24)) {
+    extend([lot]);
+    if (best.length >= VINE_LENGTH) break;
+  }
+  return best;
+}
+
+/** Creates the lookup that tells the player whether a trellis is within reach. */
+export function ladderTest(
+  trellises: readonly Trellis[],
+): (x: number, y: number, z: number) => boolean {
+  const cells = new SpatialHash<Trellis>(16);
+  for (const trellis of trellises) cells.add(trellis.x, trellis.z, trellis);
+  return (x, y, z) =>
+    cells.some(x, z, 2, (t) => {
+      if (y < t.bottom - 1 || y > t.top) return false;
+      const dx = x - t.x;
+      const dz = z - t.z;
+      const out = dx * Math.cos(t.facing) + dz * Math.sin(t.facing);
+      const side = dz * Math.cos(t.facing) - dx * Math.sin(t.facing);
+      return out > -0.2 && out < 1 && Math.abs(side) < 0.9;
+    });
+}

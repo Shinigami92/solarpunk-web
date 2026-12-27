@@ -1,0 +1,116 @@
+import { beforeAll, describe, expect, it } from 'vitest';
+import { Director } from '../src/gameplay/director.ts';
+import { createGoals, type Goals } from '../src/gameplay/goals.ts';
+import { LightChain } from '../src/gameplay/puzzles.ts';
+import type { Storage } from '../src/gameplay/state.ts';
+import { Physics } from '../src/player/physics.ts';
+import { Player } from '../src/player/player.ts';
+import { SITES } from '../src/world/plan/layout.ts';
+import { createPlan, type CityPlan } from '../src/world/plan/plan.ts';
+
+let plan: CityPlan;
+let goals: Goals;
+let physics: Physics;
+beforeAll(async () => {
+  plan = createPlan();
+  goals = createGoals(plan);
+  physics = await Physics.create(plan);
+});
+
+function setup(storage?: Storage) {
+  const log: string[] = [];
+  const player = new Player(physics);
+  const director = new Director(plan, goals, player, storage, {
+    seed: ({ id }) => log.push(`seed ${id}`),
+    heart: ({ id }) => log.push(`heart ${id}`),
+    solved: (site, ability) => log.push(`solved ${site} ${ability}`),
+    needSeed: () => log.push('need seed'),
+    finale: () => log.push('finale'),
+  });
+  const at = (place: { x: number; y: number; z: number }, use = false): void => {
+    player.position.x = place.x;
+    player.position.y = place.y;
+    player.position.z = place.z;
+    director.step(1 / 60, use, false, 0);
+  };
+  return { log, player, director, at };
+}
+
+/** Uses the controls of a site like a player who knows the solution. */
+function solveSites({ director, at }: ReturnType<typeof setup>): void {
+  const press = (id: string): void =>
+    at(
+      director.controls.find((c) => c.id === id)!,
+      true,
+    );
+  outer: for (let code = 0; code < 8 ** 4; code++) {
+    const puzzle = new LightChain();
+    const turns = [0, 1, 2, 3].map((i) => Math.floor(code / 8 ** i) % 8);
+    turns.forEach((turn, i) => (puzzle.mirrors[i]!.turn = turn));
+    if (!puzzle.trace().solved) continue;
+    for (const [i, turn] of turns.entries()) {
+      while (director.solar.mirrors[i]!.turn !== turn) {
+        press(`solar-${i}`);
+        if (director.progress.sites.has('solar')) break outer;
+      }
+    }
+    break;
+  }
+  [0, 1, 2].forEach((i) => press(`wind-${i}`));
+  for (let i = 0; i < 8 && !director.wind.solved; i++) press('wind-3');
+  for (const gate of [0, 2, 3]) press(`water-${gate}`);
+  for (const point of [0, 3]) press(`tram-${point}`);
+  for (const blossom of goals.vine) at(blossom);
+}
+
+describe('director', () => {
+  it('collects a seed by touch and plants it with a wave', () => {
+    const game = setup();
+    const heart = goals.hearts[0]!;
+    game.at(heart, true);
+    expect(game.log).toContain('need seed');
+    game.at(goals.seeds[0]!);
+    game.at(heart, true);
+    expect(game.log).toEqual(expect.arrayContaining(['seed 0', 'heart 0']));
+    expect(game.director.bloom.at(heart.x, heart.z)).toBeLessThan(0.9);
+    for (let i = 0; i < 300; i++) game.director.bloom.update(1 / 60);
+    expect(game.director.bloom.at(heart.x, heart.z)).toBeGreaterThan(0.95);
+    expect(game.director.bloom.at(heart.x + 200, heart.z)).toBe(0);
+  });
+
+  it('can be played to the finale', () => {
+    const game = setup();
+    solveSites(game);
+    expect([...game.director.progress.sites].toSorted()).toEqual(
+      SITES.map(({ id }) => id).toSorted(),
+    );
+    expect(game.log.at(-1)).toBe('finale');
+    expect(game.log.filter((entry) => entry === 'finale')).toHaveLength(1);
+  });
+
+  it('restores solved sites after a reload', () => {
+    const data = new Map<string, string>();
+    const storage: Storage = {
+      getItem: (key) => data.get(key) ?? null,
+      setItem: (key, value) => void data.set(key, value),
+      removeItem: (key) => void data.delete(key),
+    };
+    solveSites(setup(storage));
+    const { director } = setup(storage);
+    expect(director.restore()).toBe(true);
+    expect(director.progress.finale).toBe(true);
+    expect(director.solar.trace().solved).toBe(true);
+    expect(director.wind.solved).toBe(true);
+    expect(director.water.solved).toBe(true);
+    expect(director.tram.route().solved).toBe(true);
+    expect(director.vine.solved).toBe(true);
+    expect(director.bloom.at(700, 700)).toBeGreaterThan(0.9);
+  });
+
+  it('always has a goal for the compass', () => {
+    const { director } = setup();
+    expect(director.hints().map(({ kind }) => kind)).toEqual(
+      expect.arrayContaining(['seed', 'solar', 'wind', 'garden', 'water', 'tram']),
+    );
+  });
+});

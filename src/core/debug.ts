@@ -1,4 +1,5 @@
 import type { Input } from '../player/input.ts';
+import type { Director } from '../gameplay/director.ts';
 import type { Player } from '../player/player.ts';
 import { DISTRICTS, SITES, START } from '../world/plan/layout.ts';
 import type { FrameStats } from './bridge.ts';
@@ -33,6 +34,7 @@ export const VIEWPOINTS: Record<string, Viewpoint> = {
 export interface DebugHost {
   input: Input;
   player: Player;
+  director: Director;
   start(): void;
   ground(x: number, z: number): number;
   stats(): FrameStats;
@@ -47,11 +49,16 @@ const wait = (milliseconds: number): Promise<void> =>
 
 /** Scripted control for tests. Player actions take the same way as real input. */
 export function createDebugApi(host: DebugHost) {
-  const { input, player } = host;
+  const { input, player, director } = host;
   const api = {
     start: () => host.start(),
     teleport(x: number, z: number, up = 0): void {
       player.teleport(x, host.ground(x, z) + up + 0.05, z);
+      host.cut();
+    },
+    /** Puts the player at an exact height, for example on a roof. */
+    place(x: number, y: number, z: number): void {
+      player.teleport(x, y + 0.05, z);
       host.cut();
     },
     look(yaw: number, pitch = 0): void {
@@ -87,6 +94,16 @@ export function createDebugApi(host: DebugHost) {
       pitch: input.pitch,
     }),
     stats: () => host.stats(),
+    /** Positions of everything that can be collected, planted or used. */
+    goals: () => ({ ...director.goals, controls: director.controls }),
+    progress: () => ({
+      seeds: [...director.progress.seeds],
+      hearts: [...director.progress.hearts],
+      sites: [...director.progress.sites],
+      finale: director.progress.finale,
+      prompt: director.prompt,
+      vine: director.vine.reached,
+    }),
     /** Resolves when all chunks around the player are loaded. */
     async settle(timeout = 20000): Promise<boolean> {
       const end = performance.now() + timeout;

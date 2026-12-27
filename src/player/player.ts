@@ -30,6 +30,8 @@ export class Player {
   heading = 0;
   /** Rising air at the current place, in metres per second. */
   updraft: (x: number, y: number, z: number) => number = () => 0;
+  /** True where a trellis can be climbed. */
+  ladder: (x: number, y: number, z: number) => boolean = () => false;
 
   private readonly physics: Physics;
   private readonly events: Partial<PlayerEvents>;
@@ -64,6 +66,10 @@ export class Player {
     return Math.hypot(this.velocity.x, this.velocity.z);
   }
 
+  private isClimbing(): boolean {
+    return this.mode === 'climb';
+  }
+
   private setMode(mode: Mode): void {
     if (this.mode === mode) return;
     this.mode = mode;
@@ -85,6 +91,8 @@ export class Player {
     if (this.mode === 'ride') this.stepRide(delta, intent, yaw);
     else if (this.mode === 'glide') this.stepGlide(delta, intent, yaw, pitch);
     else this.stepWalk(delta, intent, yaw);
+    // Reaching the top of a trellis starts a climb in the middle of the step.
+    if (this.isClimbing()) return;
 
     this.physics.setSnap(this.velocity.y <= 0 && this.mode !== 'glide');
     const { velocity } = this;
@@ -161,6 +169,23 @@ export class Player {
     }
     this.lean = lerp(this.lean, 0, 1 - Math.exp(-8 * delta));
     this.heading = yaw;
+    const { x, y, z } = this.position;
+    const rising = this.updraft(x, y, z);
+    if (rising > 6) {
+      // Water lifts and strong warm air carry the player even without the glider.
+      velocity.y = lerp(velocity.y, rising, 1 - Math.exp(-3 * delta));
+      this.sinceGround = 0;
+      return;
+    }
+    if (intent.moveZ !== 0 && this.ladder(x, y, z) && !(this.grounded && intent.moveZ < 0)) {
+      velocity.y = intent.moveZ * (intent.sprint ? 4.6 : 3.4);
+      velocity.x *= 0.4;
+      velocity.z *= 0.4;
+      this.sinceGround = 0;
+      if (this.jump(walk.jump)) return;
+      if (intent.moveZ > 0) this.tryClimb(yaw);
+      return;
+    }
     if (this.jump(walk.jump)) return;
     if (intent.jump && this.airTime > 0.16) {
       this.startGlide(yaw);

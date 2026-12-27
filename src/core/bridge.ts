@@ -14,7 +14,60 @@ export interface FrameStats {
   position: [x: number, y: number, z: number];
 }
 
+export interface HudState {
+  prompt: string;
+  /** False when the prompt only explains something. */
+  usable: boolean;
+  seeds: number;
+  carried: number;
+  hearts: number;
+  heartTotal: number;
+  sites: string[];
+  canSense: boolean;
+}
+
+export interface CompassMark {
+  kind: string;
+  /** Angle to the goal, relative to the view, in radians. Positive is to the right. */
+  bearing: number;
+  distance: number;
+}
+
+export interface Toast {
+  title: string;
+  text: string;
+  big: boolean;
+}
+
+export interface MapMark {
+  kind: 'player' | 'heart' | 'bloomed' | 'site' | 'restored' | 'seed';
+  x: number;
+  z: number;
+  yaw?: number;
+}
+
+export interface Settings {
+  sensitivity: number;
+  fov: number;
+  invertY: boolean;
+  volume: number;
+  quality: 'low' | 'medium' | 'high';
+  reducedMotion: boolean;
+}
+
+export interface Destination {
+  id: string;
+  name: string;
+}
+
 export interface GameEvents {
+  hud: HudState;
+  /** Sent on every frame. Listeners must not turn it into reactive state. */
+  compass: CompassMark[];
+  toast: Toast;
+  /** The player wants to see the map or stands at a tram stop. */
+  map: undefined;
+  travel: Destination[];
   progress: { value: number; label: string };
   stats: FrameStats;
   /** Pointer lock ended or the tab was hidden. */
@@ -26,6 +79,13 @@ export interface GameCommands {
   start(): void;
   pause(): void;
   resume(): void;
+  apply(settings: Settings): void;
+  /** Draws the city as the player knows it. The map covers the given half size around the centre. */
+  drawMap(context: CanvasRenderingContext2D, size: number): void;
+  travelTo(id: string): void;
+  hasSave(): boolean;
+  /** Deletes the progress. The page has to be loaded again afterwards. */
+  resetSave(): void;
   dispose(): void;
 }
 

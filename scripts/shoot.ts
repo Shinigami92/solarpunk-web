@@ -30,7 +30,7 @@ page.on('request', (request) => {
 const started = performance.now();
 await page.goto(url);
 try {
-  await page.waitForFunction(() => window.game !== undefined, undefined, { timeout: 90000 });
+  await page.waitForFunction(() => window.debugGame !== undefined, undefined, { timeout: 90000 });
 } catch {
   await page.screenshot({ path: `.screenshots/${label}-failed.png` });
   console.log(await page.locator('body').innerText(), problems);
@@ -39,12 +39,12 @@ try {
 }
 console.log(`ready after ${Math.round(performance.now() - started)} ms`);
 await page.locator('button').first().click();
-const views = only?.split(',') ?? (await page.evaluate(() => window.game!.views()));
+const views = only?.split(',') ?? (await page.evaluate(() => window.debugGame!.views()));
 for (const view of views) {
-  await page.evaluate((name) => window.game!.view(name), view);
-  const settled = await page.evaluate(() => window.game!.settle());
+  await page.evaluate((name) => window.debugGame!.view(name), view);
+  const settled = await page.evaluate(() => window.debugGame!.settle());
   await page.waitForTimeout(1200);
-  const stats = await page.evaluate(() => window.game!.stats());
+  const stats = await page.evaluate(() => window.debugGame!.stats());
   await page.screenshot({ path: `.screenshots/${label}-${view}.png` });
   console.log(
     view.padEnd(10),

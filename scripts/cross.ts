@@ -10,13 +10,13 @@ const crossings = Number(process.argv[2] ?? 2);
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
 await page.goto('http://127.0.0.1:47920/solarpunk-web/?debug');
-await page.waitForFunction(() => window.game !== undefined, undefined, { timeout: 60000 });
+await page.waitForFunction(() => window.debugGame !== undefined, undefined, { timeout: 60000 });
 await page.locator('button').first().click();
-await page.evaluate(() => window.game!.settle());
+await page.evaluate(() => window.debugGame!.settle());
 for (let i = 0; i < crossings; i++) {
   const result = await page.evaluate(
     async (reverse) => {
-      const game = window.game!;
+      const game = window.debugGame!;
       const frames: number[] = [];
       const missing: number[] = [];
       let at = -930;

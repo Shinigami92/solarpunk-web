@@ -1,15 +1,20 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
-import type { FrameStats, GameHandle } from '../core/bridge.ts';
+import { storeToRefs } from 'pinia';
+import { onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
+import type { Destination, FrameStats, GameHandle, HudState } from '../core/bridge.ts';
 import { probeGpu, type GpuSupport } from '../core/gpu.ts';
 import DebugOverlay from './DebugOverlay.vue';
+import Hud from './Hud.vue';
 import LoadingScreen from './LoadingScreen.vue';
+import MapScreen from './MapScreen.vue';
 import MessageScreen from './MessageScreen.vue';
 import PauseMenu from './PauseMenu.vue';
+import { useSettings } from './settings.ts';
 import StartScreen from './StartScreen.vue';
+import ToastList from './ToastList.vue';
 import UnsupportedScreen from './UnsupportedScreen.vue';
 
-type Phase = 'loading' | 'unsupported' | 'start' | 'playing' | 'paused' | 'failed';
+type Phase = 'loading' | 'unsupported' | 'start' | 'playing' | 'paused' | 'map' | 'failed';
 
 const phase = ref<Phase>('loading');
 const progress = ref({ value: 0, label: 'Looking for a graphics device' });
@@ -17,7 +22,11 @@ const support = shallowRef<GpuSupport>();
 const stats = shallowRef<FrameStats>();
 const failure = ref('');
 const debug = new URLSearchParams(location.search).has('debug');
-let game: GameHandle | undefined;
+const hud = shallowRef<HudState>();
+const destinations = shallowRef<Destination[]>([]);
+const game = shallowRef<GameHandle>();
+const { values: settings } = storeToRefs(useSettings());
+watch([settings, game], () => game.value?.apply({ ...settings.value }), { deep: true });
 
 onMounted(async () => {
   support.value = await probeGpu();
@@ -29,13 +38,17 @@ onMounted(async () => {
     const canvas = document.querySelector<HTMLCanvasElement>('#game');
     if (!canvas) throw new Error('The game canvas is missing.');
     const { createGame } = await import('../core/engine.ts');
-    game = await createGame(canvas, { debug }, (next) => (progress.value = next));
-    game.on('paused', () => (phase.value = 'paused'));
-    game.on('deviceLost', ({ message }) => {
+    const created = await createGame(canvas, { debug }, (next) => (progress.value = next));
+    created.on('paused', () => (phase.value = 'paused'));
+    created.on('hud', (next) => (hud.value = next));
+    created.on('map', () => openMap([]));
+    created.on('travel', openMap);
+    created.on('deviceLost', ({ message }) => {
       failure.value = message || 'The graphics device stopped responding.';
       phase.value = 'failed';
     });
-    if (debug) game.on('stats', (next) => (stats.value = next));
+    if (debug) created.on('stats', (next) => (stats.value = next));
+    game.value = created;
     phase.value = 'start';
   } catch (error) {
     console.error(error);
@@ -44,12 +57,28 @@ onMounted(async () => {
   }
 });
 
-onBeforeUnmount(() => game?.dispose());
+onBeforeUnmount(() => game.value?.dispose());
 
 function play(): void {
-  if (phase.value === 'start') game?.start();
-  else game?.resume();
+  if (phase.value === 'start') game.value?.start();
+  else game.value?.resume();
   phase.value = 'playing';
+}
+
+function openMap(stops: Destination[]): void {
+  destinations.value = stops;
+  game.value?.pause();
+  phase.value = 'map';
+}
+
+function travel(id: string): void {
+  game.value?.travelTo(id);
+  play();
+}
+
+function startOver(): void {
+  game.value?.resetSave();
+  location.reload();
 }
 
 function reload(): void {
@@ -60,8 +89,15 @@ function reload(): void {
 <template>
   <LoadingScreen v-if="phase === 'loading'" :value="progress.value" :label="progress.label" />
   <UnsupportedScreen v-else-if="phase === 'unsupported'" :support="support" />
-  <StartScreen v-else-if="phase === 'start'" @start="play" />
-  <PauseMenu v-else-if="phase === 'paused'" @resume="play" />
+  <StartScreen v-else-if="phase === 'start'" :saved="game?.hasSave() ?? false" @start="play" />
+  <PauseMenu v-else-if="phase === 'paused'" @resume="play" @reset="startOver" />
+  <MapScreen
+    v-else-if="phase === 'map' && game"
+    :game="game"
+    :destinations="destinations"
+    @close="play"
+    @travel="travel"
+  />
   <MessageScreen
     v-else-if="phase === 'failed'"
     title="The game had to stop"
@@ -69,5 +105,7 @@ function reload(): void {
     action="Reload the game"
     @action="reload"
   />
+  <Hud v-if="phase === 'playing' && game" :game="game" :state="hud" />
+  <ToastList v-if="game" :game="game" />
   <DebugOverlay v-if="debug && stats" :stats="stats" />
 </template>

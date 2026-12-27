@@ -31,7 +31,7 @@ export class City {
   private readonly worker: Worker;
   private readonly chunks: Chunk[] = [];
   private readonly ready: { chunk: Chunk; lod: number; mesh: MeshData }[] = [];
-  private readonly material = new MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.9 });
+  readonly material = new MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.9 });
   private requests = 0;
   private error: Error | undefined;
 

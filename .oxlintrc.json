@@ -19,6 +19,7 @@
       }
     ],
     "unicorn/require-post-message-target-origin": "off",
-    "eslint/no-await-in-loop": "off"
+    "eslint/no-await-in-loop": "off",
+    "unicorn/consistent-function-scoping": "off"
   }
 }
