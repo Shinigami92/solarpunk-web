@@ -34,7 +34,7 @@ import {
   type TextureNode,
 } from 'three/webgpu';
 import { Random } from '../world/random.ts';
-import { fieldsAt } from './terrain.ts';
+import { fieldsAt } from './paving.ts';
 import { windDirection, windTime } from './wind.ts';
 
 const TAU = Math.PI * 2;

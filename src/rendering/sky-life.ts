@@ -48,7 +48,7 @@ import { RING_RADIUS } from '../gameplay/rings.ts';
 import { Random } from '../world/random.ts';
 import { facing, lightMaterial, softDot, sprites } from './effects.ts';
 import { merged, wing } from './kit.ts';
-import { fieldsAt } from './terrain.ts';
+import { fieldsAt } from './paving.ts';
 import { windDirection, windTime } from './wind.ts';
 
 const TAU = Math.PI * 2;

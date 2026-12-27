@@ -30,7 +30,7 @@ import type { CityPlan } from '../world/plan/plan.ts';
 import { TERRAIN_HALF } from '../world/plan/layout.ts';
 import { CELL, SIDE } from '../world/plan/raster.ts';
 import { bakeLampLight } from '../world/street/lamps.ts';
-import { fieldsAt } from './terrain.ts';
+import { fieldsAt } from './paving.ts';
 
 /**
  * The light of all street lamps and windows at once, and that of the water. It is baked into a map of the city, so that thousands of

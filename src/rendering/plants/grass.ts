@@ -71,6 +71,7 @@ import { TERRAIN_HALF } from '../../world/plan/layout.ts';
 import type { CityPlan } from '../../world/plan/plan.ts';
 import { CELL, SIDE } from '../../world/plan/raster.ts';
 import { CLEARINGS } from '../../world/plan/streets.ts';
+import { fieldsAt, HEX_SIZE, hexagons, PLANTED_HEX } from '../paving.ts';
 import { distanceToLot, grassGrowth } from '../../world/vegetation/scatter.ts';
 import { sway } from '../wind.ts';
 import { growthOf, LeafMaterial, setLeafLight } from './shading.ts';
@@ -133,6 +134,8 @@ export interface GrassFieldOptions {
   awake: Node<'float'>;
   /** Share of the blades that are drawn, from 0 to 1. */
   density?: number;
+  /** Lets grass grow in the open slabs of the paving. See `createFieldTexture`. */
+  fields?: DataTexture;
 }
 
 interface Layer {
@@ -306,7 +309,7 @@ export class GrassField {
         4,
       );
       buffers.push(blades);
-      this.kernels.push(this.placeKernel(i, layer, blades, ground, growth, options.awake));
+      this.kernels.push(this.placeKernel(i, layer, blades, ground, growth, options));
       const geometry = geometries[i]!;
       geometry.setIndirect(this.args, i * 5 * 4);
       const material =
@@ -352,7 +355,7 @@ export class GrassField {
     blades: StorageBufferAttribute,
     ground: DataTexture,
     growth: DataTexture,
-    awake: Node<'float'>,
+    { awake, fields }: GrassFieldOptions,
   ): Node {
     const { side, spacing, capacity, fade, width } = layer;
     const counters = storage(this.args, 'uint').toAtomic();
@@ -435,7 +438,22 @@ export class GrassField {
       const c = g01.toVar();
       const e = g11.toVar();
       const here = mix(mix(a, b, f.x), mix(c, e, f.x), f.y).toVar();
-      const clear = here.y;
+      const clear = here.y.toVar();
+      if (fields) {
+        // A slab is open if nothing but the street keeps the grass away.
+        If(clear.lessThan(-0.4), () => {
+          const field = fieldsAt(fields, place).toVar();
+          const hex = hexagons(place, HEX_SIZE);
+          const open = hex.random
+            .greaterThan(PLANTED_HEX)
+            .and(hex.joint.greaterThan(0.085))
+            .and(field.w.lessThan(0.5))
+            .and(clear.greaterThan(field.x.sub(0.3)));
+          If(open, () => {
+            clear.assign(0.75);
+          });
+        });
+      }
       const ragged = random(3).toVar();
       If(clear.lessThan(ragged.mul(0.3)).or(here.x.lessThan(0.35)), () => {
         Return();

@@ -271,7 +271,11 @@ export async function createGame(
   onProgress({ value: 0.52, label: 'Growing trees and meadows' });
   const library = await createPlantLibrary(renderer, { awake });
   const plants = new PlantField(library, { detail: preset.plants });
-  const grass = new GrassField(renderer, city.plan, { awake, density: preset.grass });
+  const grass = new GrassField(renderer, city.plan, {
+    awake,
+    density: preset.grass,
+    fields,
+  });
   city.onPlants = (key, placements) => plants.setChunk(key, placements);
   const lamps = new LampLight(city.plan, fields, awake, atmosphere.dusk);
   scene.add(plants.group, grass.group, lamps);

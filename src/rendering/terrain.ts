@@ -1,13 +1,10 @@
+import { fallenPetals, fieldsAt, HEX_SIZE, hexagons, PLANTED_HEX, streetInlay } from './paving.ts';
 import { grassGroundColor } from './plants/grass.ts';
 import {
   abs,
   clamp,
-  dot,
-  floor,
   float,
-  fract,
   mix,
-  mod,
   mx_noise_float,
   normalWorldGeometry,
   normalize,
@@ -17,7 +14,6 @@ import {
   sin,
   smoothstep,
   step,
-  texture,
   time,
   transformNormalToView,
   vec2,
@@ -71,26 +67,6 @@ export function createFieldTexture(plan: CityPlan): DataTexture {
   map.minFilter = map.magFilter = LinearFilter;
   map.needsUpdate = true;
   return map;
-}
-
-/** Reads the fields at a place in the world. */
-export const fieldsAt = (map: DataTexture, place: Node<'vec2'>): Node<'vec4'> =>
-  texture(map, place.add(TERRAIN_HALF + CELL / 2).div(SIDE * CELL));
-
-const hash = (p: Node<'vec2'>): Node<'float'> =>
-  fract(sin(dot(p, vec2(127.1, 311.7))).mul(43758.5453));
-
-/** Hexagonal slabs. Returns the distance to the joint and a random value per slab. */
-function hexagons(place: Node<'vec2'>, size: number) {
-  const ratio = vec2(1, 1.7320508);
-  const p = place.div(size);
-  const a = mod(p, ratio).sub(ratio.mul(0.5));
-  const b = mod(p.sub(ratio.mul(0.5)), ratio).sub(ratio.mul(0.5));
-  const local = select(dot(a, a).lessThan(dot(b, b)), a, b);
-  const id = p.sub(local);
-  const q = abs(local);
-  const toEdge = float(0.5).sub(q.x.max(dot(q, vec2(0.5, 0.8660254))));
-  return { joint: toEdge.mul(size), random: hash(floor(id.mul(2).add(0.5))) };
 }
 
 export interface TerrainOptions {
@@ -160,19 +136,33 @@ export function createTerrainMaterial(options: TerrainOptions): MeshStandardNode
     ),
   );
   const road = surfaces.sample(layer, mix(aligned, place, isHex.max(isGravel)));
-  const hex = hexagons(place, 1.15);
+  const hex = hexagons(place, HEX_SIZE);
   const joint = float(1)
     .sub(smoothstep(0.012, 0.032, hex.joint))
     .mul(isHex);
-  const slab = mix(vec3(1), vec3(0.6, 0.6, 0.585).mul(hex.random.mul(0.3).add(0.88)), isHex);
-  const planted = step(0.955, hex.random)
+  // Whole slabs of a darker stone form bands that wind through the centre.
+  const band = mx_noise_float(hex.middle.mul(0.075)).toVar();
+  const basalt = smoothstep(0.1, 0.09, abs(band.sub(0.05)));
+  const slab = mix(
+    vec3(1),
+    mix(vec3(0.62, 0.615, 0.595), vec3(0.33, 0.37, 0.4), basalt).mul(hex.random.mul(0.3).add(0.88)),
+    isHex,
+  );
+  const planted = step(PLANTED_HEX, hex.random)
     .mul(isHex)
     .mul(smoothstep(0.05, 0.08, hex.joint));
-  const roadColor = mix(
-    mix(road.albedo.mul(slab), vec3(0.09, 0.1, 0.07), joint.mul(0.8)),
-    turf,
-    planted,
-  ).mul(float(1).sub(gutter.mul(0.55)));
+  const inlay = streetInlay(place, street, isGravel.max(isHex).oneMinus());
+  const paved = mix(road.albedo.mul(slab).mul(inlay), vec3(0.09, 0.1, 0.07), joint.mul(0.8));
+  // Moss settles between the stones, mostly where nobody walks.
+  const seam = smoothstep(0.42, 0.16, road.height)
+    .mul(isHex.oneMinus())
+    .mul(smoothstep(-2.6, -0.5, street.add(patches.mul(1.6))))
+    .mul(curb.oneMinus());
+  const mossed = mix(paved, vec3(0.1, 0.17, 0.045), seam.mul(0.8));
+  const petals = fallenPetals(place, street, awake);
+  const roadColor = mix(mix(mossed, turf, planted), petals.rgb, petals.a).mul(
+    float(1).sub(gutter.mul(0.55)),
+  );
 
   // The lawn grows over the edge of the paving a little.
   const onStreet = smoothstep(0.06, -0.04, street.add(wobble.mul(0.12)).sub(road.height.mul(0.05)));
