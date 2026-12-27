@@ -4,7 +4,7 @@ import type { CityPlan } from '../world/plan/plan.ts';
 import { SpatialHash } from '../world/plan/raster.ts';
 import { districtAt } from '../world/plan/streets.ts';
 import { BloomField } from './bloom.ts';
-import { ladderTest, type Goals, type Heart, type Seed } from './goals.ts';
+import { ladderTest, wallTest, type Goals, type Heart, type Seed } from './goals.ts';
 import { LightChain, Sluices, Switches, VineTrail, WindHead } from './puzzles.ts';
 import { objective, type Objective } from './guide.ts';
 import { createRings, passes, type Ring } from './rings.ts';
@@ -107,7 +107,11 @@ export class Director {
     for (const ring of this.rings) this.ringCells.add(ring.x, ring.z, ring);
     this.placeControls();
     this.placeLifts();
-    player.ladder = ladderTest(goals.trellises);
+    const trellis = ladderTest(goals.trellises);
+    const wall = wallTest(plan.lots);
+    player.ladder = (x, y, z, yaw) =>
+      trellis(x, y, z) ||
+      (this.progress.has('vines') && this.bloom.at(x, z) > 0.3 && wall(x, y, z, yaw) !== undefined);
     player.updraft = (x, y, z) => this.updraftAt(x, y, z);
   }
 

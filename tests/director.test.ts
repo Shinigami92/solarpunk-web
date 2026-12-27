@@ -113,4 +113,37 @@ describe('director', () => {
       expect.arrayContaining(['seed', 'solar', 'wind', 'garden', 'water', 'tram']),
     );
   });
+
+  it('lets the player climb blooming walls after the garden is restored', () => {
+    const { player, director } = setup();
+    const lot = plan.lots.find(
+      ({ floors, roof, x, z }) =>
+        roof !== 'tower' && floors === 3 && Math.hypot(x, z) > 150 && Math.hypot(x, z) < 700,
+    )!;
+    const cos = Math.cos(lot.facing);
+    const sin = Math.sin(lot.facing);
+    const x = lot.x + cos * (lot.depth / 2 + 0.6);
+    const z = lot.z + sin * (lot.depth / 2 + 0.6);
+    const yaw = Math.atan2(cos, sin);
+    const climb = (): number => {
+      player.teleport(x, plan.height.sample(x, z) + 0.1, z);
+      const intent = {
+        moveX: 0,
+        moveZ: 1,
+        sprint: false,
+        jump: false,
+        jumpHeld: false,
+        bicycle: false,
+        interact: false,
+        sense: false,
+      };
+      for (let i = 0; i < 300; i++) player.step(1 / 60, intent, yaw, 0);
+      return player.position.y;
+    };
+    expect(climb()).toBeLessThan(lot.y + 3);
+    director.progress.sites.add('garden');
+    expect(climb()).toBeLessThan(lot.y + 3);
+    director.bloom.add(x, z, 60, 0);
+    expect(climb()).toBeGreaterThan(lot.y + lot.floors * 3.4 - 0.2);
+  });
 });

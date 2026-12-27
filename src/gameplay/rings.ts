@@ -9,6 +9,8 @@ export interface Ring {
   id: number;
   /** Rings with the same trail lead from a roof down into the city. */
   trail: number;
+  /** Place within the trail, starting with 0. */
+  index: number;
   x: number;
   y: number;
   z: number;
@@ -94,13 +96,13 @@ export function createRings(plan: CityPlan, lifts: readonly TowerLift[]): Ring[]
     if (rings.length >= TRAILS * RINGS_PER_TRAIL) break;
     if (starts.some(({ roof }) => Math.hypot(roof.x - lift.roof.x, roof.z - lift.roof.z) < 90))
       continue;
-    let best: Omit<Ring, 'id' | 'trail'>[] | undefined;
+    let best: Omit<Ring, 'id' | 'trail' | 'index'>[] | undefined;
     let bestScore = -Infinity;
     for (let attempt = 0; attempt < 48; attempt++) {
       let yaw = (attempt / 48) * Math.PI * 2;
       const bend = rng.range(-0.4, 0.4);
       let { x, y, z } = lift.roof;
-      const path: Omit<Ring, 'id' | 'trail'>[] = [];
+      const path: Omit<Ring, 'id' | 'trail' | 'index'>[] = [];
       let clear = true;
       for (let i = 0; i < RINGS_PER_TRAIL && clear; i++) {
         yaw += i === 0 ? 0 : bend;
@@ -128,7 +130,9 @@ export function createRings(plan: CityPlan, lifts: readonly TowerLift[]): Ring[]
     if (!best) continue;
     starts.push(lift);
     const trail = starts.length - 1;
-    for (const ring of best) rings.push({ id: rings.length, trail, ...ring });
+    for (const [index, ring] of best.entries()) {
+      rings.push({ id: rings.length, trail, index, ...ring });
+    }
   }
   return rings;
 }

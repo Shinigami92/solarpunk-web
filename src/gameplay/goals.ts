@@ -263,3 +263,38 @@ export function ladderTest(
       return out > -0.2 && out < 1 && Math.abs(side) < 0.9;
     });
 }
+
+/** Reach of the hands in front of a wall. */
+const WALL_REACH = 0.85;
+
+/** Creates the lookup for walls that can be climbed anywhere, when the player faces them. */
+export function wallTest(
+  lots: readonly Lot[],
+): (x: number, y: number, z: number, yaw: number) => Lot | undefined {
+  const cells = new SpatialHash<Lot>(32);
+  for (const lot of lots) if (lot.floors > 0 && lot.roof !== 'tower') cells.add(lot.x, lot.z, lot);
+  return (x, y, z, yaw) => {
+    let found: Lot | undefined;
+    cells.some(x, z, 40, (lot) => {
+      if (y < lot.y - 2 || y > lot.y + lotHeight(lot.floors)) return false;
+      const c = Math.cos(lot.facing);
+      const s = Math.sin(lot.facing);
+      const along = (x - lot.x) * c + (z - lot.z) * s;
+      const side = (z - lot.z) * c - (x - lot.x) * s;
+      const front = Math.abs(along) - lot.depth / 2;
+      const flank = Math.abs(side) - lot.width / 2;
+      const gap = Math.max(front, flank);
+      if (gap < -0.3 || gap > WALL_REACH) return false;
+      const lookX = -Math.sin(yaw);
+      const lookZ = -Math.cos(yaw);
+      const inward =
+        front > flank
+          ? -Math.sign(along) * (lookX * c + lookZ * s)
+          : -Math.sign(side) * (lookZ * c - lookX * s);
+      if (inward < 0.7) return false;
+      found = lot;
+      return true;
+    });
+    return found;
+  };
+}

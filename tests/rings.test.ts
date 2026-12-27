@@ -73,8 +73,7 @@ describe('sky rings', () => {
       }
       if (next < rings.length) missed.push(`trail ${trail}: ${next} of ${rings.length}`);
     }
-    // A simple pilot flies most of them. People steer better.
-    expect(missed.length, missed.join('\n')).toBeLessThanOrEqual(2);
+    expect(missed).toEqual([]);
   });
 });
 
