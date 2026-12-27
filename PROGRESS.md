@@ -127,3 +127,12 @@ Random corners improved most, fixed viewpoints hardly at all. Costliest flaws: b
 
 Split until 06:45: plants (agent), towers (agent), ground, lamps, shade and bugs (me).
 
+## 06:05 After review round 2
+
+- Dusk: brighter lamps closer together, light from shop windows on the paving, threads of light in all streets (`lamp-light.ts`, `paving.ts`, `street/lamps.ts`). Overlapping light saturates softly.
+- Day: whiter and fewer clouds, less light in the shade, sunlight that comes back from the towers of the centre in patches.
+- Ground: coloured waves of small stones, wheel tracks and green joints in cobbled streets, dry leaves at the kerb. Its noise comes from a map now (`noise-map.ts`) instead of about 17 computed values per pixel. The gain is not measured yet, because agents use the GPU.
+- Reward for a whole district: a flower of light opens over the square and stays (`blossom-sign.ts`), residents cheer.
+- Fixed: gap between canal walls and paving, legs through long skirts, a tram stop that vanished from the wetlands when lamps moved.
+- The rooftop garden was played with real keys in the browser: stairs, bridge and all six roofs in 26 s, including two climbs of 2.5 and 3.1 m.
+
