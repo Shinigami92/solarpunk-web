@@ -87,7 +87,7 @@ export class Director {
   prompt = '';
   target: Control | Heart | undefined;
 
-  private readonly plan: CityPlan;
+  readonly plan: CityPlan;
   private readonly player: Player;
   private readonly storage: Storage | undefined;
   private readonly events: Partial<DirectorEvents>;

@@ -142,7 +142,7 @@ export class SiteView {
   /** The terrace of a site, as the plan of the city describes it. */
   private item(id: keyof SiteView['flows']): Furniture {
     // The director keeps its plan to itself, but the machines have to stand on the same ground.
-    return this.director['plan'].furniture.find(({ kind }) => kind === `${id}site`)!;
+    return this.director.plan.furniture.find(({ kind }) => kind === `${id}site`)!;
   }
 
   private place(id: keyof SiteView['flows']): Vector3 {

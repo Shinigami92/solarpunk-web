@@ -33,7 +33,7 @@ const PUZZLES: Record<SiteId, Objective> = {
   },
   garden: {
     title: 'Rooftop garden',
-    text: 'Climb the trellis and lead the vine across the roofs, from blossom to blossom.',
+    text: 'Climb the stairs of the great vine and lead it across the roofs, from blossom to blossom.',
   },
   water: {
     title: 'Water channel',
