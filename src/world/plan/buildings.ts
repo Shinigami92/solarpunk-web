@@ -242,3 +242,41 @@ export function buildLots(streets: readonly Street[], ground: GroundFields): Lot
   }
   return lots;
 }
+
+/**
+ * Sets the floors of a chain of houses next to a place, so that one can walk and jump from roof to
+ * roof. The first one is close to the place, and no step up is higher than one floor.
+ */
+export function alignRoofs(
+  lots: readonly Lot[],
+  place: { x: number; z: number },
+  length: number,
+): void {
+  const distance = (lot: Lot): number => Math.hypot(lot.x - place.x, lot.z - place.z);
+  const close = lots
+    .filter((lot) => lot.roof === 'terrace' && lot.floors > 0 && distance(lot) < 110)
+    .toSorted((a, b) => distance(a) - distance(b));
+  const roof = (lot: Lot): number => lot.y + lot.floors * 3.4;
+  const extend = (chain: readonly Lot[]): readonly Lot[] | undefined => {
+    if (chain.length === length) return chain;
+    const last = chain.at(-1)!;
+    for (const lot of close) {
+      if (chain.includes(lot) || !lotsOverlap(last, lot, 2.4)) continue;
+      const result = extend([...chain, lot]);
+      if (result) return result;
+    }
+    return undefined;
+  };
+  for (const start of close) {
+    const chain = extend([start]);
+    if (!chain) continue;
+    start.floors = 4;
+    for (let i = 1; i < chain.length; i++) {
+      const lot = chain[i]!;
+      const before = roof(chain[i - 1]!);
+      const wish = [5, 5, 6, 4, 5][(i - 1) % 5]!;
+      lot.floors = Math.min(wish, Math.max(3, Math.floor((before + 3.2 - lot.y) / 3.4)));
+    }
+    return;
+  }
+}

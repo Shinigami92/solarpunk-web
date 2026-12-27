@@ -20,9 +20,10 @@ import {
   uniform,
   vec3,
 } from 'three/tsl';
+import type { CityPlan } from '../world/plan/plan.ts';
 import { TERRAIN_HALF } from '../world/plan/layout.ts';
 import { CELL, SIDE } from '../world/plan/raster.ts';
-import { bakeLampLight, type Lamp } from '../world/street/lamps.ts';
+import { bakeLampLight } from '../world/street/lamps.ts';
 import { fieldsAt } from './terrain.ts';
 
 /**
@@ -37,7 +38,7 @@ export class LampLight extends Light {
   readonly strength = uniform(1);
 
   constructor(
-    lamps: readonly Lamp[],
+    { lamps, lots, furniture }: Pick<CityPlan, 'lamps' | 'lots' | 'furniture'>,
     fields: DataTexture,
     awake: Node<'float'>,
     dusk: Node<'float'>,
@@ -46,7 +47,14 @@ export class LampLight extends Light {
     this.fields = fields;
     this.awake = awake;
     this.dusk = dusk;
-    this.map = new DataTexture(bakeLampLight(lamps), SIDE, SIDE, RedFormat, UnsignedByteType);
+    const garlands = furniture.filter(({ kind }) => kind === 'garland');
+    this.map = new DataTexture(
+      bakeLampLight(lamps, lots, garlands),
+      SIDE,
+      SIDE,
+      RedFormat,
+      UnsignedByteType,
+    );
     this.map.unpackAlignment = 1;
     this.map.minFilter = this.map.magFilter = LinearFilter;
     this.map.needsUpdate = true;
@@ -78,7 +86,7 @@ class LampLightNode extends AnalyticLightNode<LampLight> {
       .mul(mix(0.35, 1, awake))
       .mul(smoothstep(0.35, 0.95, dusk))
       .mul(strength)
-      .mul(3.4);
+      .mul(5.6);
     const { irradiance: total } = (
       builder as unknown as { context: { irradiance: { addAssign(value: Node): void } } }
     ).context;

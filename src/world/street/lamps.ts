@@ -147,13 +147,17 @@ export function buildLamp(out: SurfaceBuilder, lamp: Lamp, lod: 0 | 1 | 2 | 3): 
   leaf(0.005, -0.05, 1, false);
 }
 
-/** Light that reaches the ground from all lamps, one value per terrain cell from 0 to 1. */
-export function bakeLampLight(lamps: readonly Lamp[]): Uint8Array {
+/**
+ * Light that reaches the ground from all lamps and from the windows of the houses, one value per
+ * terrain cell from 0 to 1.
+ */
+export function bakeLampLight(
+  lamps: readonly Lamp[],
+  lots: readonly Lot[] = [],
+  garlands: readonly { x: number; z: number }[] = [],
+): Uint8Array {
   const light = new Float32Array(SIDE * SIDE);
-  for (const { x, z, angle, height } of lamps) {
-    const cx = x + Math.cos(angle) * height * 0.34;
-    const cz = z + Math.sin(angle) * height * 0.34;
-    const radius = 11 + height * 1.1;
+  const add = (cx: number, cz: number, radius: number, height: number, power: number): void => {
     const x0 = Math.max(0, Math.ceil((cx - radius + TERRAIN_HALF) / CELL));
     const x1 = Math.min(SIDE - 1, Math.floor((cx + radius + TERRAIN_HALF) / CELL));
     const z0 = Math.max(0, Math.ceil((cz - radius + TERRAIN_HALF) / CELL));
@@ -164,8 +168,27 @@ export function bakeLampLight(lamps: readonly Lamp[]): Uint8Array {
         const dz = iz * CELL - TERRAIN_HALF - cz;
         const square = dx * dx + dz * dz;
         const edge = Math.max(0, 1 - square / (radius * radius));
-        light[iz * SIDE + ix]! += (edge * edge) / (1 + square / (height * height));
+        light[iz * SIDE + ix]! += (power * edge * edge) / (1 + square / (height * height));
       }
+    }
+  };
+  for (const { x, z, angle, height } of lamps) {
+    const reach = height * 0.34;
+    add(x + Math.cos(angle) * reach, z + Math.sin(angle) * reach, 11 + height * 1.1, height, 1);
+  }
+  for (const { x, z } of garlands) add(x, z, 8.5, 5, 0.42);
+  // Warm light falls out of the ground floor. Some rooms are dark.
+  for (const { x, z, facing, width, depth, floors, seed } of lots) {
+    if (floors === 0) continue;
+    const c = Math.cos(facing);
+    const s = Math.sin(facing);
+    const rooms = Math.max(1, Math.round(width / 4.6));
+    for (let i = 0; i < rooms; i++) {
+      const life = Math.abs(Math.sin((seed % 9973) * 12.9898 + i * 78.233) * 43758.5453) % 1;
+      if (life < 0.3) continue;
+      const side = ((i + 0.5) / rooms - 0.5) * width;
+      const out = depth / 2 + 1;
+      add(x + c * out - s * side, z + s * out + c * side, 5.2, 2.6, 0.3 + life * 0.42);
     }
   }
   return Uint8Array.from(light, (value) => Math.round(Math.min(1, value) * 255));

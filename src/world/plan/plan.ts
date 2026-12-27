@@ -5,7 +5,7 @@ import { planFurniture, type Furniture } from '../street/furniture.ts';
 import { placeLamps, type Lamp } from '../street/lamps.ts';
 import { planSkybridges, type Skybridge } from '../towers/skybridge.ts';
 import { lerp, smoothstep } from '../random.ts';
-import { buildLots, type Lot } from './buildings.ts';
+import { alignRoofs, buildLots, type Lot } from './buildings.ts';
 import { CELL, Raster, SIDE, stampSegment } from './raster.ts';
 import {
   buildStreets,
@@ -17,7 +17,7 @@ import {
   type WaterField,
 } from './streets.ts';
 import { naturalHeight } from './terrain.ts';
-import { TERRAIN_HALF } from './layout.ts';
+import { SITES, TERRAIN_HALF } from './layout.ts';
 
 export interface PlannedStreet extends Street {
   /** Height of the surface at each point. */
@@ -166,12 +166,18 @@ export function createPlan(): CityPlan {
     if (index < 0) continue;
     const { kind, bed } = waters[index]!;
     const edge = water.edge.data[cell]!;
-    const bank = kind === 'river' ? smoothstep(-7, 2, edge) : smoothstep(-1.4, 0.8, edge);
+    const bank = kind === 'river' ? smoothstep(-7, 2, edge) : smoothstep(-0.95, 0.8, edge);
     const land = height.data[cell]!;
     height.data[cell] = lerp(Math.min(bed, land), land < 0 ? land : Math.max(land, 1.4), bank);
   }
 
   const lots = buildLots(streets, { height, street: streetEdge, water });
+  // The great vine of the garden grows from roof to roof.
+  alignRoofs(
+    lots,
+    SITES.find(({ id }) => id === 'garden')!,
+    6,
+  );
   const plan = {
     height,
     streetEdge,

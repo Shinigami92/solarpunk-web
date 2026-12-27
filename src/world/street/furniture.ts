@@ -22,6 +22,7 @@ import {
   stall,
 } from './centre.ts';
 import { GREAT, type KindName } from './kinds.ts';
+import { garland, island } from './overhead.ts';
 import { placeAll } from './place.ts';
 import { Boxes, TAU } from './shapes.ts';
 import { bed, bench, bikes, cafe, fountain, locker, planter, post, spinner } from './small.ts';
@@ -40,7 +41,7 @@ export interface Furniture {
   size?: number;
   /**
    * Only for the paving of a square: where it starts and which streets run through. Terraces of
-   * puzzles keep their outline here.
+   * puzzles keep their outline here. For garlands, the length of the other half.
    */
   inner?: number;
   cuts?: number[][];
@@ -76,6 +77,8 @@ const BUILDERS: Record<KindName, Builder> = {
   post,
   locker,
   bed,
+  island,
+  garland: (d, rng, seed, size, { inner = size }) => garland(d, rng, seed, size, inner),
   greenhouse,
   beehives,
   pergola,
@@ -187,6 +190,10 @@ const SHAPES: Partial<Record<KindName, Shaper>> = {
   cafe: (b) => b.add(0, 0, 0.32, 0.32, 0, 0.75, true),
   locker: (b) => b.add(0, 0, 0.3, 1.2, -0.3, 1.72, true),
   bed: (b) => b.add(0, 0, 0.53, 1.43, -0.4, 0.52, true),
+  island: (b) => {
+    b.add(0, 0, 0.7, 2.1, -0.4, 0.45, true);
+    b.add(0, 0, 0.12, 0.12, 0.4, 2.2);
+  },
   greenhouse: (b) => {
     b.add(0, 0, 3.35, 1.9, -0.5, 1.9);
     b.add(0, 0, 3.35, 1.2, 1.9, 2.75, true);

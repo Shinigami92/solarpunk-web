@@ -34,6 +34,9 @@ export const KINDS = {
   beehives: { hx: 0.5, hz: 1.7, rise: 0.3 },
   pergola: { hx: 1.4, hz: 2.9, rise: 0.4 },
   deck: { hx: 1.9, hz: 2.3, rise: 0.5 },
+  island: { hx: 0.72, hz: 2.5, rise: 0.36 },
+  // Hangs between two houses, high above the street.
+  garland: { hx: 0, hz: 0, rise: 9 },
   // The terraces of the puzzles. Pieces of ground below them keep plants and people away.
   solarsite: { hx: 0, hz: 0, rise: 0.3 },
   windsite: { hx: 0, hz: 0, rise: 0.3 },

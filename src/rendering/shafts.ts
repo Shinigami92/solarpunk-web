@@ -5,6 +5,7 @@ import {
   cameraPosition,
   exp,
   float,
+  mix,
   fract,
   getViewPosition,
   interleavedGradientNoise,
@@ -87,6 +88,13 @@ export function lightShafts(
       lit.addAssign(visible.mul(density).mul(width));
     });
     const glow = atmosphere.sunGlow(direction).add(0.02);
-    return vec4(atmosphere.sunColor.mul(lit).mul(glow).mul(strength).mul(0.0005), 1);
+    return vec4(
+      atmosphere.sunColor
+        .mul(lit)
+        .mul(glow)
+        .mul(strength)
+        .mul(mix(float(0.0005), float(0.00018), atmosphere.dusk)),
+      1,
+    );
   })();
 }

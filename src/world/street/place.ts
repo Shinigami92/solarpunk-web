@@ -221,6 +221,25 @@ class FreeGround {
     });
   }
 
+  /** Distance to the front of a house in a direction, if it is high enough to hold a cable. */
+  wall(x: number, z: number, nx: number, nz: number, from: number): number | undefined {
+    for (let t = from; t < from + 4.6; t += 0.2) {
+      const px = x + nx * t;
+      const pz = z + nz * t;
+      let found: Lot | undefined;
+      this.lots.some(px, pz, 0, (lot) => {
+        if (lot.floors === 0) return false;
+        const a = (px - lot.x) * Math.cos(lot.facing) + (pz - lot.z) * Math.sin(lot.facing);
+        const b = (pz - lot.z) * Math.cos(lot.facing) - (px - lot.x) * Math.sin(lot.facing);
+        if (Math.abs(a) > lot.depth / 2 || Math.abs(b) > lot.width / 2 - 0.8) return false;
+        found = lot;
+        return true;
+      });
+      if (found) return found.floors > 1 && found.roof !== 'tower' ? t + 0.1 : undefined;
+    }
+    return undefined;
+  }
+
   crowded(x: number, z: number, distance: number): boolean {
     return this.taken.some(x, z, distance, (t) => Math.hypot(t.x - x, t.z - z) < distance);
   }
@@ -580,18 +599,30 @@ const TRADE: readonly Scene[] = [
   ],
 ];
 
+const ISLES: readonly Scene[] = [
+  [['island', 0]],
+  [
+    ['island', -1.1],
+    ['bench', 2.6],
+  ],
+  [
+    ['island', 1.1],
+    ['cafe', -2.6],
+  ],
+];
+
 const CHANCE: Record<PlannedStreet['kind'], number> = {
-  avenue: 0.3,
+  avenue: 0.75,
   promenade: 0.62,
-  street: 0.13,
-  lane: 0.05,
+  street: 0.52,
+  lane: 0.2,
 };
 
 function furnishStreets(free: FreeGround): void {
   const { streets, water } = free.plan;
   for (const [index, { line, width, kind, bridge, closed }] of streets.entries()) {
     if (closed) continue;
-    for (let i = 4; i + 1 < line.x.length - 1; i += 3) {
+    for (let i = 4; i + 1 < line.x.length - 1; i += 2) {
       if (bridge[i] || bridge[i + 1]) continue;
       const rng = new Random(hash(SEED + 1, index, i));
       const x = (line.x[i]! + line.x[i + 1]!) / 2;
@@ -617,7 +648,8 @@ function furnishStreets(free: FreeGround): void {
             ? 1
             : -1;
       }
-      if (free.crowded(x + nx * side * 3, z + nz * side * 3, 15)) continue;
+      if (free.crowded(x + nx * side * 3, z + nz * side * 3, kind === 'promenade' ? 15 : 8))
+        continue;
       const housed = free.housed(x + nx * side * (width / 2), z + nz * side * (width / 2));
       const roll = rng.next();
       const sets =
@@ -627,17 +659,19 @@ function furnishStreets(free: FreeGround): void {
             : roll < 0.8
               ? WIND
               : RIDE
-          : housed && roll < 0.42
-            ? CAFE
-            : id === 'market' && kind === 'avenue' && roll < 0.6
-              ? TRADE
-              : roll < 0.62
-                ? REST
-                : roll < 0.78
-                  ? GREEN
-                  : roll < 0.9
-                    ? RIDE
-                    : WIND;
+          : roll < 0.4 && kind !== 'lane'
+            ? ISLES
+            : housed && roll < 0.58
+              ? CAFE
+              : id === 'market' && kind === 'avenue' && roll < 0.74
+                ? TRADE
+                : roll < 0.76
+                  ? REST
+                  : roll < 0.84
+                    ? GREEN
+                    : roll < 0.93
+                      ? RIDE
+                      : WIND;
       const angle = Math.atan2(-nz * side, -nx * side);
       for (const [what, along, size] of rng.pick(sets)) {
         const { hx } = footprint(what);
@@ -647,6 +681,49 @@ function furnishStreets(free: FreeGround): void {
         const pz = z + (dz / l) * along + nz * offset;
         free.put(what, px, pz, angle, rng, size);
       }
+    }
+  }
+}
+
+/** Share of the streets with cables from house to house. */
+const FESTIVE: Record<DistrictId, number> = {
+  centre: 0.5,
+  canals: 0.62,
+  market: 0.66,
+  terraces: 0.4,
+  energy: 0.3,
+  wetlands: 0.3,
+};
+
+/** Garlands hang in groups, so that some streets feel like a festival and others are calm. */
+function hangGarlands(free: FreeGround): void {
+  for (const [index, { line, width, bridge, closed }] of free.plan.streets.entries()) {
+    if (closed) continue;
+    for (let i = 3; i + 1 < line.x.length - 2; i += 2) {
+      const x = line.x[i]!;
+      const z = line.z[i]!;
+      const { id } = districtAt(x, z);
+      const group = hash(SEED + 5, index, i >> 3) / 4294967296;
+      if (bridge[i] || group > FESTIVE[id]) continue;
+      if (CLEARINGS.some((c) => Math.hypot(c.x - x, c.z - z) < c.radius + 4)) continue;
+      const dx = line.x[i + 1]! - line.x[i - 1]!;
+      const dz = line.z[i + 1]! - line.z[i - 1]!;
+      const l = Math.hypot(dx, dz) || 1;
+      const right = free.wall(x, z, -dz / l, dx / l, width / 2);
+      const left = free.wall(x, z, dz / l, -dx / l, width / 2);
+      if (right === undefined || left === undefined) continue;
+      const rng = new Random(hash(SEED + 6, index, i));
+      free.items.push({
+        kind: 'garland',
+        x,
+        y: free.plan.height.sample(x, z),
+        z,
+        angle: Math.atan2(dx, -dz),
+        // One group has one style.
+        seed: Math.min(0.999, (group / FESTIVE[id]) * 0.94 + rng.next() * 0.05),
+        size: right,
+        inner: left,
+      });
     }
   }
 }
@@ -703,7 +780,8 @@ function furnishParks(free: FreeGround): void {
 export function placeAll(plan: Ground): Furniture[] {
   const free = new FreeGround(plan);
   for (let i = 0; i < DISTRICTS.length; i++) furnishSquare(free, i);
-  furnishStreets(free);
   furnishParks(free);
+  furnishStreets(free);
+  hangGarlands(free);
   return free.items;
 }

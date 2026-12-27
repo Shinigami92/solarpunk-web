@@ -18,7 +18,8 @@ export function naturalHeight(x: number, z: number): number {
     6 * hill(x, z, 520, 330, 300);
   const rough = clamp((h - 8) / 40, 0.12, 1);
   h += fbm2(x / 260, z / 260, SEED, 4) * (6 + 16 * rough);
-  h = lerp(h, 2.9 + fbm2(x / 90, z / 90, SEED + 9, 2) * 0.5, clamp(canals * 1.5, 0, 1));
+  // The canal quarter lies low, so that one sees its water from the street.
+  h = lerp(h, 1.9 + fbm2(x / 90, z / 90, SEED + 9, 2) * 0.35, clamp(canals * 1.5, 0, 1));
   h = lerp(h, 1.7 + fbm2(x / 70, z / 70, SEED + 17, 3) * 1.8, south * 0.92);
 
   // Wooded hills close the horizon in the north, east and west. The south opens to a lake.

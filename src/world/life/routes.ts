@@ -70,7 +70,8 @@ export class RoutePlanner {
   constructor(plan: CityPlan) {
     this.plan = plan;
     for (const item of plan.furniture) {
-      if (item.kind !== 'floor') this.furniture.add(item.x, item.z, item);
+      if (item.kind !== 'floor' && item.kind !== 'garland')
+        this.furniture.add(item.x, item.z, item);
     }
     this.junctions = plan.streets.map(() => []);
     for (const { a, b, atA, atB } of findCrossings(plan.streets)) {

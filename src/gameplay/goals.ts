@@ -193,8 +193,10 @@ export function createGoals(plan: CityPlan): Goals {
       .filter((item) => item.district === home)
       .reduce((a, b) => (distance(a) < distance(b) ? a : b));
   };
-  Object.assign(nearest(seeds.filter(({ place }) => place === 'street')), ahead(13, 0.6));
-  Object.assign(nearest(hearts), ahead(27, -4.5));
+  const firstSeed = nearest(seeds.filter(({ place }) => place === 'street'));
+  const firstHeart = nearest(hearts);
+  Object.assign(firstSeed, ahead(13, 0.6));
+  Object.assign(firstHeart, ahead(27, -4.5));
   // The next pair waits at the skyscraper where the first flight ends.
   const landing = buildings
     .filter(({ roof }) => roof === 'tower')
@@ -217,13 +219,26 @@ export function createGoals(plan: CityPlan): Goals {
   };
   const home = districtAt(front.x, front.z).id;
   bring(
-    hearts.filter(({ district }) => district === home),
+    hearts.filter((heart) => heart.district === home && heart !== firstHeart),
     area.heart,
   );
   bring(
-    seeds.filter(({ district, place }) => district === home && place === 'street'),
+    seeds.filter((seed) => seed.district === home && seed.place === 'street' && seed !== firstSeed),
     area.street,
   );
+
+  // Its lift leads to a sky garden, where the next seed waits.
+  const garden = terracePlaces(landing).at(-1);
+  const high = seeds.filter(({ place }) => place === 'tower');
+  if (garden && !high.some(({ x, z }) => x === garden.x && z === garden.z)) {
+    const gap = (seed: Seed): number => Math.hypot(seed.x - garden.x, seed.z - garden.z);
+    const own = high.filter(({ district }) => district === home);
+    if (own.length > 0)
+      Object.assign(
+        own.reduce((a, b) => (gap(a) < gap(b) ? a : b)),
+        garden,
+      );
+  }
 
   const vineLots = findRoofTrail(terraces);
   const access = new Set<Lot>([vineLots[0]!]);

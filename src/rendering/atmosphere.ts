@@ -60,7 +60,8 @@ SunLight.registerNode(SunLightNode);
 const TAU = Math.PI * 2;
 /** Direction the sun comes from, measured from +x towards +z. */
 const SUN_AZIMUTH = 3.45;
-const DAY_ELEVATION = 0.34;
+/** High enough to reach the ground between the houses, low enough for long shadows. */
+const DAY_ELEVATION = 0.5;
 const DUSK_ELEVATION = 0.045;
 const DUSK_STEPS = 500;
 
@@ -167,7 +168,7 @@ export class Atmosphere {
     // The pure sky makes every shadow deep blue. Dust and bright walls soften that in a real city.
     const light = this.radiance(normalize(positionWorld), float(0));
     const soft = vec3(1.08, 1, 0.9).mul(dot(light, vec3(0.2126, 0.7152, 0.0722)));
-    dome.colorNode = mix(light, soft, mix(float(0.5), float(0), this.dusk));
+    dome.colorNode = mix(light, soft, mix(float(0.32), float(0), this.dusk));
     this.surroundings.add(new Mesh(new SphereGeometry(10, 48, 24), dome));
 
     scene.fogNode = this.createFog();
@@ -241,7 +242,7 @@ export class Atmosphere {
     this.sun.position.copy(direction);
     const low = dusk ** 1.4;
     this.sun.color.setRGB(1, lerp(0.76, 0.42, low), lerp(0.48, 0.2, low));
-    this.sun.intensity = lerp(6.6, 0.85, dusk);
+    this.sun.intensity = lerp(7.4, 0.85, dusk);
     this.sunColor.value.copy(this.sun.color).multiplyScalar(this.sun.intensity);
     this.directSun.value.copy(this.sunColor.value);
     this.groundColor.value.setRGB(
@@ -250,7 +251,7 @@ export class Atmosphere {
       lerp(0.19, 0.045, dusk),
     );
     this.haze.value = lerp(0.00015, 0.00045, dusk);
-    this.scene.environmentIntensity = lerp(0.56, 1.35, dusk);
+    this.scene.environmentIntensity = lerp(0.38, 1.8, dusk);
     for (const sky of [this.sky as SkySettings, this.mapSky as SkySettings]) {
       sky.rayleigh.value = lerp(1.35, 2.1, dusk);
       sky.mieCoefficient.value = lerp(0.0009, 0.006, dusk);

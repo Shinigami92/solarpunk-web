@@ -7,6 +7,7 @@ import {
   VINE_LENGTH,
   type Goals,
 } from '../src/gameplay/goals.ts';
+import { createTowerLifts } from '../src/gameplay/towers.ts';
 import { LightChain, Sluices, Switches, VineTrail, WindHead } from '../src/gameplay/puzzles.ts';
 import { Progress, type Storage } from '../src/gameplay/state.ts';
 import { Physics } from '../src/player/physics.ts';
@@ -79,6 +80,16 @@ describe('goals', () => {
 });
 
 describe('roofs', () => {
+  it('keeps a seed in the sky garden above the end of the first flight', () => {
+    const lift = createTowerLifts(plan).reduce((a, b) =>
+      Math.hypot(a.foot.x - 151, a.foot.z + 309) < Math.hypot(b.foot.x - 151, b.foot.z + 309)
+        ? a
+        : b,
+    );
+    const { x, y, z } = lift.roof;
+    expect(goals.seeds.filter((s) => Math.hypot(s.x - x, s.y - y, s.z - z) < 3)).toHaveLength(1);
+  });
+
   it('gives every roof seed and the vine a trellis', () => {
     expect(goals.vine).toHaveLength(VINE_LENGTH);
     const tops = goals.trellises.map(({ top }) => top);

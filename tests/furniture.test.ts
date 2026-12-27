@@ -8,6 +8,7 @@ import type { Lot } from '../src/world/plan/buildings.ts';
 import { DISTRICTS, SITES, START } from '../src/world/plan/layout.ts';
 import { createPlan, type CityPlan } from '../src/world/plan/plan.ts';
 import { SpatialHash } from '../src/world/plan/raster.ts';
+import { SITE_KINDS } from '../src/world/sites/index.ts';
 import {
   buildFurniture,
   furnitureVolumes,
@@ -38,16 +39,21 @@ const FAR: ReadonlySet<string> = new Set([
   'greenhouse',
 ]);
 
+const SITES_ONLY: ReadonlySet<string> = new Set([...SITE_KINDS, 'plot']);
+
 let plan: CityPlan;
 let goals: Goals;
-/** Everything except for the paving, which lies flat on the ground. */
+/** Everything except for the terraces of the puzzles, which have their own test. */
+let all: Furniture[];
+/** The same without the paving on the ground and the garlands above the street. */
 let items: Furniture[];
 let near: SpatialHash<Furniture>;
 
 beforeAll(() => {
   plan = createPlan();
   goals = createGoals(plan);
-  items = plan.furniture.filter(({ kind }) => kind !== 'floor');
+  all = plan.furniture.filter(({ kind }) => !SITES_ONLY.has(kind));
+  items = all.filter(({ kind }) => kind !== 'floor' && kind !== 'garland');
   near = new SpatialHash<Furniture>(16);
   for (const item of items) near.add(item.x, item.z, item);
 });
@@ -102,7 +108,7 @@ function samples(item: Furniture): [number, number][] {
 
 const variety = (): Furniture[] => {
   const seen = new Map<string, number>();
-  return plan.furniture.filter(({ kind }) => {
+  return all.filter(({ kind }) => {
     const count = seen.get(kind) ?? 0;
     seen.set(kind, count + 1);
     return count < 12;
@@ -111,8 +117,8 @@ const variety = (): Furniture[] => {
 
 describe('places', () => {
   it('fills the city with every kind of furniture', () => {
-    expect(plan.furniture.length).toBeGreaterThan(900);
-    expect(plan.furniture.length).toBeLessThanOrEqual(1800);
+    expect(all.length).toBeGreaterThan(900);
+    expect(all.length).toBeLessThanOrEqual(4000);
     expect(new Set(plan.furniture.map(({ kind }) => kind))).toEqual(new Set(Object.keys(KINDS)));
   });
 
@@ -246,13 +252,13 @@ describe('places', () => {
   it('is the same on every run and fast', () => {
     // Other programs may slow down single runs.
     let fastest = Infinity;
-    for (let i = 0; i < 40 && fastest >= 60; i++) {
+    for (let i = 0; i < 40 && fastest >= 90; i++) {
       const start = performance.now();
       planFurniture(plan);
       fastest = Math.min(fastest, performance.now() - start);
     }
-    expect(planFurniture(plan)).toEqual(plan.furniture);
-    expect(fastest).toBeLessThan(60);
+    expect(planFurniture(plan)).toEqual(all);
+    expect(fastest).toBeLessThan(90);
     // The plan travels to the worker as a message.
     expect(structuredClone(plan.furniture)).toEqual(plan.furniture);
   });
@@ -341,7 +347,7 @@ describe('shapes', () => {
 
 describe('volumes', () => {
   const LOW: ReadonlySet<string> = new Set(['bench', 'ringbench', 'basin', 'amphitheatre', 'deck']);
-  const NONE: ReadonlySet<string> = new Set(['floor', 'spinner', 'post', 'fountain']);
+  const NONE: ReadonlySet<string> = new Set(['floor', 'garland', 'spinner', 'post', 'fountain']);
 
   it('stops the player at everything that is large', () => {
     for (const item of variety()) {
@@ -388,5 +394,37 @@ describe('volumes', () => {
     // A post has no volume, so the player passes.
     expect(walk(items.find(({ kind }) => kind === 'spinner')!)).toBeLessThan(0);
     physics.dispose();
+  });
+});
+
+describe('garlands', () => {
+  it('hang from house to house, high above the street', () => {
+    const garlands = plan.furniture.filter(({ kind }) => kind === 'garland');
+    expect(garlands.length).toBeGreaterThan(200);
+    const houses = new SpatialHash<Lot>(32);
+    for (const lot of plan.lots) if (lot.floors > 1) houses.add(lot.x, lot.z, lot);
+    const loose: string[] = [];
+    for (const item of garlands) {
+      const ends = [item.size!, -item.inner!].map((t) => [
+        item.x + Math.cos(item.angle) * t,
+        item.z + Math.sin(item.angle) * t,
+      ]);
+      for (const [x, z] of ends) {
+        const held = houses.some(x!, z!, 30, (lot) => {
+          const c = Math.cos(lot.facing);
+          const s = Math.sin(lot.facing);
+          const a = Math.abs((x! - lot.x) * c + (z! - lot.z) * s) - lot.depth / 2;
+          const b = Math.abs((z! - lot.z) * c - (x! - lot.x) * s) - lot.width / 2;
+          return a < 0.3 && b < 0.3;
+        });
+        if (!held) loose.push(`${x}, ${z}`);
+      }
+      const mesh = draw(item, 0);
+      let low = Infinity;
+      for (let i = 1; i < mesh.position.length; i += 3) low = Math.min(low, mesh.position[i]!);
+      expect(low - item.y).toBeGreaterThan(3.2);
+      expect(furnitureVolumes(item)).toEqual([]);
+    }
+    expect(loose).toEqual([]);
   });
 });

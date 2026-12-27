@@ -113,7 +113,7 @@ describe('quays', () => {
     for (const { samples } of quays) {
       for (const [x, z] of samples) {
         for (const { line, halfWidth, kind } of plan.waters) {
-          const reach = halfWidth - (kind === 'river' ? 5.2 : 1.5) - 0.3;
+          const reach = halfWidth - (kind === 'river' ? 5.2 : 0.5) - 0.3;
           for (let i = 0; i < line.x.length; i++) {
             if (Math.hypot(line.x[i]! - x, line.z[i]! - z) < reach) blocked.push(`${x} ${z}`);
           }

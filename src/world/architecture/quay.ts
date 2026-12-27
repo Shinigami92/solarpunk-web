@@ -29,7 +29,7 @@ export interface Quay {
 }
 
 /** Distance of the wall from the bank line. The terrain in front of it lies under water. */
-const CANAL = { face: 1.5, shelf: 2.7 };
+const CANAL = { face: 0.5, shelf: 1.75 };
 const RIVER = { face: 5.2, shelf: 2.6, top: 1.35 };
 /** Number of steps of the water line in one piece. */
 const PIECE = 4;
@@ -83,13 +83,21 @@ export function planQuays(plan: Pick<CityPlan, 'waters' | 'height' | 'streetEdge
           }
           return [x, z, nx, nz, RIVER.top, width];
         }
-        let top = 1.5;
-        for (const reach of [shelf - 0.3, shelf + 0.5]) {
-          top = Math.max(top, height.sample(x - nx * reach, z - nz * reach) + 0.1);
+        // Along a street, the strip ends at the kerb.
+        let width: number = shelf;
+        for (let t = 0.7; t < shelf; t += 0.15) {
+          if (streetEdge.sample(x - nx * t, z - nz * t) < 0.1) {
+            width = t;
+            break;
+          }
         }
-        // Streets and bridges keep their own surface.
-        if (streetEdge.sample(x - nx * 1.4, z - nz * 1.4) < 1) top -= 0.55;
-        return [x, z, nx, nz, top, shelf];
+        let top = 1.35;
+        for (const reach of [width - 0.2, width + 0.5]) {
+          top = Math.max(top, height.sample(x - nx * reach, z - nz * reach) + 0.08);
+        }
+        // Bridges keep their own surface.
+        if (streetEdge.sample(x, z) < 0.6) top -= 0.6;
+        return [x, z, nx, nz, top, width];
       });
       const even = wall.map((sample, i): QuaySample => {
         const a = wall[Math.max(0, i - 1)]![4];

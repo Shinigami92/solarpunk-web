@@ -147,7 +147,7 @@ export class PlantField {
   private plantCount = 0;
 
   constructor(library: PlantLibrary, options: PlantFieldOptions = {}) {
-    const { capacity = 327680, detail = 1, distance = 1600, shadows = true } = options;
+    const { capacity = 393216, detail = 1, distance = 1600, shadows = true } = options;
     this.library = library;
     this.capacity = Math.ceil(capacity / PAGE) * PAGE;
     this.detail.value = detail;

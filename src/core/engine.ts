@@ -270,7 +270,7 @@ export async function createGame(
   const plants = new PlantField(library, { detail: preset.plants });
   const grass = new GrassField(renderer, city.plan, { awake, density: preset.grass });
   city.onPlants = (key, placements) => plants.setChunk(key, placements);
-  const lamps = new LampLight(city.plan.lamps, fields, awake, atmosphere.dusk);
+  const lamps = new LampLight(city.plan, fields, awake, atmosphere.dusk);
   scene.add(plants.group, grass.group, lamps);
   camera.layers.enable(GRASS_LAYER);
   const view = new GoalView(director);

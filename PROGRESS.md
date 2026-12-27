@@ -77,3 +77,18 @@ Read this first when starting or resuming. The task is in `prompt.md`.
 - Lawns are dark at full dusk.
 - Not tested: pointer lock, gamepad, the deploy workflow, a base M1.
 - Sound and fun can only be judged by a person.
+
+## 04:05 Independent visual review, round 1
+
+An agent that did not build the scene scored 48 pictures (12 viewpoints and 12 random corners, day and dusk). Average **3.06 of 5**.
+
+| Set | Light | Materials | Detail | Vegetation | Composition |
+| --- | --- | --- | --- | --- | --- |
+| Day, viewpoints | 3.50 | 3.08 | 2.83 | 3.17 | 3.50 |
+| Day, random corners | 2.92 | 2.83 | 2.75 | 3.25 | 3.33 |
+| Dusk, viewpoints | 3.75 | 3.08 | 3.08 | 2.92 | 3.67 |
+| Dusk, random corners | 2.58 | 2.75 | 2.58 | 2.58 | 3.08 |
+
+Costliest flaws: empty paving, flat shade by day, dark bare strips between houses and kerbs, lamps and windows that do not light their surroundings, blank facades, lifeless glass, uniform plants, smeared rock banks, stiff people, rings that clutter the sky.
+
+Plan: streets, plants, light and rock (me), facades and glass (agent). Then round 2 with the same corners.

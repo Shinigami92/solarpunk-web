@@ -185,7 +185,7 @@ describe('vegetation', () => {
 
   it('plants enough of everything, but not more than can be drawn', () => {
     expect(all.length).toBeGreaterThan(150_000);
-    expect(all.length).toBeLessThan(327_680);
+    expect(all.length).toBeLessThan(393_216);
     const rare = PLANT_KINDS.filter(
       (kind) => all.filter((plant) => plant.kind === kind).length < 200,
     );

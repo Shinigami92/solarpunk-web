@@ -416,6 +416,16 @@ function garden(s: Scatter, lot: Lot): void {
   }
 }
 
+/** Plants that share a bed at the foot of a house. */
+const BEDS: readonly (readonly [PlantKind, PlantKind])[] = [
+  ['lavender', 'daisy'],
+  ['hydrangea', 'fern'],
+  ['lavender', 'poppy'],
+  ['fern', 'daisy'],
+  ['hydrangea', 'lavender'],
+  ['oleander', 'lavender'],
+];
+
 /** Vines on the walls, plants that hang from flat roofs and bushes at the foot of the house. */
 function facade(s: Scatter, lot: Lot): void {
   const rng = new Random(hash(SEED + 30, lot.seed));
@@ -479,29 +489,25 @@ function facade(s: Scatter, lot: Lot): void {
         });
       }
     }
-    // Bushes at the wall, where there is ground between house and street.
-    for (let side = -span + 0.8; side <= span - 0.8; side += 1.5) {
-      if (!rng.chance(i === 0 ? 0.3 : 0.36) || (i === 0 && Math.abs(side) < 1.7)) continue;
-      const [x, z] = place(0.62, side + rng.range(-0.3, 0.3));
-      const kind = rng.pick<PlantKind>([
-        'hydrangea',
-        'lavender',
-        'laurel',
-        'fern',
-        'oleander',
-        'hydrangea',
-      ]);
-      const scale = rng.range(0.5, 0.78);
-      const r = PLANT_SIZE[kind].radius * scale;
-      if (
-        !s.site.free(x, z, {
-          street: Math.max(0.3, Math.min(0.6, r * 0.7)),
-          building: Math.min(0.5, r * 0.6),
-          water: 0.6,
-        })
-      ) {
-        continue;
-      }
+    // Beds at the wall, where there is ground between house and street. Somebody planned them:
+    // two kinds take turns in longer drifts, and the door stays free.
+    const bed = BEDS[Math.floor(rng.next() * BEDS.length)]!;
+    const [fx, fz] = place(1.4, 0);
+    const tended = i === 0 || plan.streetEdge.sample(fx, fz) < 2.5 ? 0.92 : 0.34;
+    let side = -span + 0.7;
+    while (side <= span - 0.7) {
+      const kind = bed[noise2(lot.seed % 991, side / 2.6 + i * 5, SEED + 32) > 0 ? 0 : 1];
+      // The strip is narrow, so plants get as wide as it is and stand in its middle.
+      const [wx, wz] = place(0.02, side);
+      const strip = i === 0 ? clamp(plan.streetEdge.sample(wx, wz), 0.5, 1.5) : 1.3;
+      const { radius } = PLANT_SIZE[kind];
+      const scale = clamp((strip * 0.62) / radius, 0.42, 0.82) * rng.range(0.85, 1.12);
+      const r = radius * scale;
+      const spot = side + rng.range(-0.1, 0.1);
+      side += Math.max(0.5, r * 1.3);
+      if (!rng.chance(tended) || (i === 0 && Math.abs(spot) < 1.5)) continue;
+      const [x, z] = place(strip * 0.46, spot);
+      if (!s.site.free(x, z, { street: 0.26, building: 0.22, water: 0.6 })) continue;
       s.add(kind, x, z, rng, { scale });
     }
   }
