@@ -182,3 +182,10 @@ A read-only agent looked for dead ends and lost progress. Fixed, each with a tes
 - Walking along a wall pulled the player up every trellis. Climbing needs a look towards the wall now.
 
 Also since 07:10: distant meadows have tufts and drifts of clover, shops glow more in the evening. The finale at 1440p takes 14.7 ms of GPU time. The production build is playable after 7.5 s with an empty cache, loads 2.25 MB and contacts no other address.
+
+## 07:36 Final verification
+
+- `pnpm check` passes with 201 tests. `scripts/play.ts`, `scripts/cross.ts`, the opening with real keys, the production build and the pictures of title, map, pause menu and finale show no problem.
+- The GPU times rose by 2 to 3 ms after 07:28. Compared in turns with a build from 07:11, both versions vary in the same range, so it is the state of the Mac and not the code.
+- Main pass: 455 draw calls in `canal`, 452 in `start`.
+- The report for 08:00 is in `REPORT.md`. Nothing new was started after 07:30.
