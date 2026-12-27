@@ -165,7 +165,8 @@ const grade = (image: Node<'vec4'>, dusk: Node<'float'>): Node<'vec4'> =>
     const light = luminance(color).toVar();
     // AgX is soft and pale. This brings back contrast and colour without clipping.
     const curve = color.mul(color).mul(vec3(3).sub(color.mul(2)));
-    color.assign(mix(color, curve, 0.58));
+    // Dark tones get less of it, so that lawns and leaves in the shade stay green.
+    color.assign(mix(color, curve, mix(float(0.2), float(0.58), smoothstep(0.03, 0.42, light))));
     const saturation = mix(float(1.34), float(1.22), dusk);
     color.assign(max(mix(vec3(luminance(color)), color, saturation), 0));
     const shade = float(1).sub(smoothstep(0, 0.5, light));
