@@ -136,3 +136,13 @@ Split until 06:45: plants (agent), towers (agent), ground, lamps, shade and bugs
 - Fixed: gap between canal walls and paving, legs through long skirts, a tram stop that vanished from the wetlands when lamps moved.
 - The rooftop garden was played with real keys in the browser: stairs, bridge and all six roofs in 26 s, including two climbs of 2.5 and 3.1 m.
 
+## 06:35 Fewer triangles, better squares, towers
+
+- Triangles per frame in `canal` fell from about 10.8 to 5.8 million. The worker sorts each block into cells of 32 m that every pass can skip (`split.ts`). The far shadow cascade gets the blocks around the player in the next coarser level, and no people, vehicles or flowers (`layers.ts`). Large flowers and trellis rungs are drawn up to 220 and 240 m only (`near-instances.ts`).
+- Squares: mosaic borders instead of blank slabs, floors without holes behind streets that end there, grass on their lawns.
+- Bridges carry real plants. The slabs along the canals sink into the paving. Feet of masts reach into sloped ground. The distant sea fades into the sky.
+- Mirrors of the solar array are made of golden hexagons. Before, they showed a flat brown half.
+- Skyscrapers have five finishes (pearl, timber, terracotta, bronze, planted), lit floors and vertical blocks at dusk (tower agent).
+- Checks at 06:27 and 06:33: 198 of 198 tests, `scripts/play.ts` all 14 checks, the opening bot reaches the top of the first tower after 55 s. The solar array was solved with real keys in 21 s.
+- The page was broken from 05:58:10 to 05:59:38 while an agent tried a shader. Nothing of that was committed.
+
