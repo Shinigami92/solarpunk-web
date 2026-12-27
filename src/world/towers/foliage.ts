@@ -65,7 +65,7 @@ export function bush(
       p[4] = lift * ry;
       p[5] = 0.5 + 0.5 * (j / rows);
     },
-    (i, j) => shade(tone, 0.62 + 0.42 * (j / rows) + 0.36 * lump(i, j)),
+    (i, j) => shade(tone, (d.lod === 0 ? 0.5 : 0.62) + 0.42 * (j / rows) + 0.36 * lump(i, j)),
   );
   if (d.lod > 0 || density <= 0) return;
   const size = Math.sqrt((rx * ry + ry * rz + rx * rz) / 3);
@@ -104,8 +104,8 @@ export function bush(
     }
     return;
   }
-  const count = Math.round(Math.min(34, 22 * size ** 0.8) * density);
-  const tuft = 0.13 + size * 0.1;
+  const count = Math.round(Math.min(whole ? 40 : 30, 24 * size ** 0.6) * density);
+  const tuft = 0.14 + size * (whole ? 0.13 : 0.1);
   for (let k = 0; k < count; k++) {
     const sin = rng.range(start * 0.7, 1);
     const cos = Math.sqrt(1 - sin * sin);
@@ -193,22 +193,22 @@ export function tree(d: Draft, rng: Random, x: number, y: number, z: number, hei
       d.by(5, 3, 3, 3),
     );
   }
-  const parts = d.by(3, 3, 1, 1);
-  const wide = d.by(1, 1.05, 1.5, 1.6);
+  const parts = d.by(4, 2, 1, 1);
+  const wide = d.by(0.92, 1.2, 1.45, 1.5);
   for (let k = 0; k < parts; k++) {
     const angle = lean + k * 2.4;
-    const off = parts === 1 || k === 0 ? 0 : crown * 0.72;
+    const off = parts === 1 || k === 0 ? 0 : crown * 0.62;
     const r = crown * (k === 0 ? 0.92 : 0.7) * wide;
     bush(
       d,
       rng,
       topX + Math.cos(angle) * off,
-      y + height * (k === 0 ? 0.84 : 0.72 - 0.03 * k),
+      y + height * (k === 0 ? 0.83 : 0.69 + 0.035 * (k % 3)),
       topZ + Math.sin(angle) * off,
       r,
-      r * rng.range(0.55, 0.72),
+      r * rng.range(0.7, 0.9),
       r,
-      0.55,
+      0.7,
       true,
     );
   }
@@ -227,36 +227,41 @@ export function vine(
   length: number,
 ): void {
   const tone = rng.pick(GREENS);
-  const strands = Math.max(1, Math.round(width / d.by(0.75, 1.4, 3, 9)));
-  const rows = d.by(3, 2, 1, 1);
-  const wide = (width / strands) * d.by(0.72, 0.85, 1, 1);
+  const strands = Math.max(1, Math.round(width / d.by(0.5, 1.1, 3, 9)));
+  const rows = d.by(4, 3, 1, 1);
+  const wide = (width / strands) * d.by(0.95, 0.95, 1, 1);
   d.use('planter', tone, 0.4, rng.next(), 0.85);
+  const { brush } = d.out;
+  // Long in some places and short in others, as if they had grown for years
+  const phase = rng.range(0, 6);
   for (let k = 0; k < strands; k++) {
-    const along = ((k + 0.5) / strands - 0.5) * width;
+    const share = (k + 0.5) / strands;
+    const along = (share - 0.5) * width;
     // Seen from outside, right is (outZ, -outX).
     const cx = x + outZ * along;
     const cz = z - outX * along;
-    const drop = length * rng.range(0.45, 1.1);
-    const sway = rng.range(-0.3, 0.3) * wide;
+    const grown = 0.5 + 0.35 * Math.sin(phase + share * 5) + rng.range(-0.25, 0.3);
+    const drop = length * Math.max(0.2, grown * Math.sin(Math.PI * (0.15 + share * 0.7)));
     const bright = rng.range(0.75, 1.25);
-    const { brush } = d.out;
+    const curve = rng.range(-0.5, 0.5);
     let last = -1;
     for (let j = 0; j <= rows; j++) {
       const t = j / rows;
-      const half = (wide / 2) * (j === rows ? 0.12 : 1 - t * 0.35 + (j % 2 ? 0.2 : 0));
-      const out = 0.12 + Math.sin(t * 2.6) * 0.32;
-      const px = cx + outX * out + outZ * sway * t;
-      const pz = cz + outZ * out - outX * sway * t;
+      const half = (wide / 2) * (j === rows ? 0.15 : (1 - t * 0.45) * (j % 2 ? 0.72 : 1.05));
+      const out = 0.1 + Math.sin(t * 2.4) * 0.3;
+      const side = curve * wide * Math.sin(t * 3.5) * (rows > 1 ? 1 : 0);
+      const px = cx + outX * out + outZ * side;
+      const pz = cz + outZ * out - outX * side;
       const py = y + 0.12 - drop * t;
-      brush.color = shade(tone, bright * (1.05 - 0.35 * t));
+      brush.color = shade(tone, bright * (1.08 - 0.4 * t));
       const a = d.vertex(
         px - outZ * half,
         py,
         pz + outX * half,
         outX * 0.9 - outZ * 0.3,
-        0.3,
+        0.316,
         outZ * 0.9 + outX * 0.3,
-        0,
+        along,
         -drop * t,
       );
       d.vertex(
@@ -264,9 +269,9 @@ export function vine(
         py,
         pz - outX * half,
         outX * 0.9 + outZ * 0.3,
-        0.3,
+        0.316,
         outZ * 0.9 - outX * 0.3,
-        wide,
+        along + half * 2,
         -drop * t,
       );
       if (last >= 0) {

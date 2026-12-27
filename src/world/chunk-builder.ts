@@ -3,6 +3,7 @@ import { buildBuilding } from './architecture/building.ts';
 import { forEachDeck } from './greybox.ts';
 import type { CityPlan } from './plan/plan.ts';
 import { CELL } from './plan/raster.ts';
+import { buildLamp } from './street/lamps.ts';
 import { SurfaceBuilder, type SurfaceMesh, type Vec3 } from './surface.ts';
 import { buildLandmark } from './towers/landmark.ts';
 import { buildSkybridge } from './towers/skybridge.ts';
@@ -38,6 +39,7 @@ export function buildChunk(plan: CityPlan, key: number, lod: number): ChunkData 
     else buildBuilding(out, lot, level, ground);
   }
   for (const bridge of plan.skybridges) if (here(bridge.from)) buildSkybridge(out, bridge, level);
+  for (const lamp of plan.lamps) if (here(lamp)) buildLamp(out, lamp, level);
   if (here({ x: 0, z: 0 })) buildLandmark(out, level, ground(0, 0));
   forEachDeck(plan, cx, cz, (deck) => {
     out.use('timber', { color: [1, 1, 1], occlusion: 1, seed: 0 });

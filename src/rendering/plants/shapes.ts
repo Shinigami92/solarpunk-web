@@ -69,6 +69,7 @@ export class QuadList {
       random: number;
     },
     ball = 0,
+    sleeping = 0,
   ): void {
     for (let i = 0; i < 4; i++) {
       this.vertices.push(
@@ -79,7 +80,7 @@ export class QuadList {
         uvs[i]![0],
         uvs[i]![1],
         ball,
-        0,
+        sleeping,
       );
     }
     const { pivot, layer, kind, threshold, flutter, random } = meta;
@@ -108,6 +109,8 @@ interface Card {
   bend?: number;
   /** Turns to the camera, for round flower heads. */
   ball?: boolean;
+  /** Layer with leaves that a flowering twig shows until it opens. */
+  sleeping?: number;
   /** Part of the texture from the base to the tip. */
   span?: readonly [base: number, tip: number];
 }
@@ -132,7 +135,7 @@ function emitCard(list: QuadList, card: Card, bend: Bend, grow = 1): void {
     add(add(base, side, -w), up, h),
   ];
   const middle = add(base, up, h * 0.5);
-  const normals = corners.map((c) => unit(add(card.soft, unit(sub(c, middle)), 0.34)));
+  const normals = corners.map((c) => unit(add(card.soft, unit(sub(c, middle)), 0.24)));
   const [v0, v1] = card.span ?? [1, 0];
   list.quad(
     corners,
@@ -147,6 +150,7 @@ function emitCard(list: QuadList, card: Card, bend: Bend, grow = 1): void {
     corners.map((c) => card.bend ?? bend(c)),
     card.ball ? { ...card, pivot: middle } : card,
     card.ball ? h / 2 : 0,
+    card.sleeping === undefined ? 0 : card.sleeping + 1,
   );
 }
 
@@ -279,7 +283,7 @@ function depthIn(lobes: readonly Lobe[], p: Vec3, own: number): number {
 interface CrownOptions {
   cards: number;
   size: [number, number];
-  layers: readonly { layer: LayerName; share: number; kind: number }[];
+  layers: readonly { layer: LayerName; share: number; kind: number; sleeping?: LayerName }[];
   /** 0 lets twigs grow in all directions, 1 only up. */
   rise?: number;
   /** Share of cards inside of the lobes. */
@@ -341,7 +345,7 @@ function crownCards(rng: Random, lobes: readonly Lobe[], options: CrownOptions):
     let choice = rng.next();
     let k = 0;
     while (k < layers.length - 1 && choice > layers[k]!.share) choice -= layers[k++]!.share;
-    const { layer, kind } = layers[k]!;
+    const { layer, kind, sleeping } = layers[k]!;
     const w = s * aspect;
     result.push({
       pivot: add(p, up, -s * 0.5),
@@ -353,7 +357,8 @@ function crownCards(rng: Random, lobes: readonly Lobe[], options: CrownOptions):
       layer: layerId(layer),
       kind,
       occlusion: clamp(1 - depth * 1.35, 0.16, 1) * lerp(0.62, 1, smoothstep(0, 0.55, height)),
-      threshold: kind === FLOWER ? rng.range(0.45, 0.85) : rng.range(-0.75, 0.62),
+      threshold: kind === FLOWER ? rng.range(0.62, 0.9) : rng.range(-0.75, 0.6),
+      ...(sleeping && { sleeping: layerId(sleeping) }),
       flutter: flutter * rng.range(0.6, 1.2),
       random: rng.next(),
       curl,
@@ -601,7 +606,7 @@ function cypress(): PlantShape {
   const profile = (t: number): number =>
     1.18 * Math.min(1, (t + 0.05) * 5.5) ** 0.7 * (1 - t ** 2.3) ** 0.85 + 0.05;
   const cards: Card[] = [];
-  const count = 1750;
+  const count = 2700;
   for (let i = 0; i < count; i++) {
     const t = (i + rng.next()) / count;
     const y = 0.5 + t ** 0.94 * 11.6;
@@ -611,15 +616,15 @@ function cypress(): PlantShape {
     const inner = rng.chance(0.14) ? rng.range(0.45, 0.8) : rng.range(0.86, 1.03);
     const r = profile(t) * fold * inner;
     const out: Vec3 = [Math.cos(angle), 0, Math.sin(angle)];
-    const s = rng.range(0.58, 0.95) * (t > 0.9 ? 0.72 : 1);
-    const up = unit(add([out[0] * 0.2, 1, out[2] * 0.2], randomUnit(rng), 0.16));
+    const s = rng.range(0.36, 0.66) * (t > 0.9 ? 0.75 : 1);
+    const up = unit(add([out[0] * 0.3, 1, out[2] * 0.3], randomUnit(rng), 0.3));
     cards.push({
       pivot: [out[0] * r, y - s * 0.45, out[2] * r],
       up,
-      face: unit(add(out, randomUnit(rng), 0.62)),
+      face: unit(add(out, randomUnit(rng), 0.75)),
       soft: unit([out[0], 0.22, out[2]]),
-      width: s * 0.78,
-      height: s * 1.2,
+      width: s * 0.86,
+      height: s * 1.15,
       layer: layerId('cypress'),
       kind: LEAF,
       occlusion: clamp((fold - 0.68) * 2.6, 0.32, 1) * (inner < 0.85 ? 0.45 : 1),
@@ -629,7 +634,7 @@ function cypress(): PlantShape {
       curl: 0.06,
     });
   }
-  emitLevels(target, cards, bend, 400, 110);
+  emitLevels(target, cards, bend, 640, 130);
   return target;
 }
 
@@ -800,7 +805,10 @@ function wallVine(options: {
       kind: flower ? FLOWER : LEAF,
       occlusion: lerp(0.5, 1, clamp(depth + 0.15, 0, 1)),
       // The vine climbs when its place wakes up.
-      threshold: -0.25 + 0.95 * (p[1] / height) + rng.range(-0.12, 0.12),
+      threshold: flower
+        ? 0.6 + 0.26 * (p[1] / height) + rng.range(-0.03, 0.05)
+        : -0.3 + 0.95 * (p[1] / height) + rng.range(-0.12, 0.12),
+      ...(flower && { sleeping: layerId('laurel') }),
       flutter: 0.75,
       random: rng.next(),
       curl: 0.2,
@@ -912,7 +920,7 @@ function lily(): PlantShape {
         layer: layerId('lilyFlower'),
         kind: FLOWER,
         occlusion: 1,
-        threshold: rng.range(0.55, 0.8),
+        threshold: rng.range(0.62, 0.85),
         flutter: 0.1,
         random: rng.next(),
         curl: 0,
@@ -1055,8 +1063,8 @@ export function buildShapes(): Record<PlantKind, PlantShape> {
       height: 14.5,
       trunk: { radius: 0.36, top: 4.6, lean: 0.35, bark: 'barkMottled' },
       lobes: (rng) => cloud(rng, 19, 4, 14.4, 5.5, [0.33, 0.3], 0.8),
-      crown: { cards: 1950, size: [0.85, 1.35], layers: leaf('plane'), flutter: 1.1 },
-      middle: 440,
+      crown: { cards: 2300, size: [0.72, 1.15], layers: leaf('plane'), flutter: 1.1 },
+      middle: 560,
       shadow: 130,
       twigs: 5,
     }),
@@ -1088,7 +1096,7 @@ export function buildShapes(): Record<PlantKind, PlantShape> {
         cards: 1850,
         size: [0.5, 0.85],
         layers: [
-          { layer: 'blossom', share: 0.82, kind: FLOWER },
+          { layer: 'blossom', share: 0.82, kind: FLOWER, sleeping: 'cherryLeaf' },
           { layer: 'cherryLeaf', share: 0.18, kind: LEAF },
         ],
         rise: 0.2,
@@ -1120,7 +1128,7 @@ export function buildShapes(): Record<PlantKind, PlantShape> {
         cards: 1900,
         size: [0.62, 1.05],
         layers: [
-          { layer: 'jacaranda', share: 0.72, kind: FLOWER },
+          { layer: 'jacaranda', share: 0.72, kind: FLOWER, sleeping: 'jacarandaLeaf' },
           { layer: 'jacarandaLeaf', share: 0.28, kind: LEAF },
         ],
         rise: 0.4,

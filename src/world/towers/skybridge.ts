@@ -4,7 +4,7 @@ import type { SurfaceBuilder, Vec3 } from '../surface.ts';
 import { describeTower, type Palette } from './design.ts';
 import { Draft } from './draft.ts';
 import { bush, vine } from './foliage.ts';
-import { distanceTo } from './shape.ts';
+import { distanceTo, locate, spot } from './shape.ts';
 import { designVolumes, type Volume } from './volumes.ts';
 
 export interface BridgeEnd {
@@ -37,13 +37,15 @@ export const bridgeLength = ({ from, to }: Skybridge): number =>
 export const bridgeHeight = ({ from, to, rise }: Skybridge, t: number): number =>
   from.y + (to.y - from.y) * t + rise * 4 * t * (1 - t);
 
+/** A side of a terrace that has a gap in its planting. */
 interface Place {
   lot: number;
+  terrace: number;
   x: number;
   y: number;
   z: number;
-  distance: (x: number, z: number) => number;
-  core: (x: number, z: number) => number;
+  nx: number;
+  nz: number;
 }
 
 /** Whether a point with some space around it is inside a volume. */
@@ -61,6 +63,8 @@ function hits(v: Volume, x: number, y0: number, y1: number, z: number, space: nu
 
 export function planSkybridges(lots: readonly Lot[]): Skybridge[] {
   const places: Place[] = [];
+  const at = spot();
+  let terraces = 0;
   const volumes = new Map<number, Volume[]>();
   lots.forEach((lot, index) => {
     if (lot.roof !== 'tower' || lot.floors === 0) return;
@@ -68,24 +72,23 @@ export function planSkybridges(lots: readonly Lot[]): Skybridge[] {
     volumes.set(index, designVolumes(design, lot.x, lot.y, lot.z, lot.facing));
     const c = Math.cos(lot.facing);
     const s = Math.sin(lot.facing);
-    const into =
-      (shape: Parameters<typeof distanceTo>[0]) =>
-      (x: number, z: number): number =>
-        distanceTo(
-          shape,
-          (x - lot.x) * c + (z - lot.z) * s,
-          -(x - lot.x) * s + (z - lot.z) * c,
-        );
     for (const { y, outline, core } of design.terraces) {
       if (y < 30 || y > 120) continue;
-      places.push({
-        lot: index,
-        x: lot.x + outline.x * c - outline.z * s,
-        y: lot.y + y,
-        z: lot.z + outline.x * s + outline.z * c,
-        distance: into(outline),
-        core: core ? into(core) : () => 99,
-      });
+      terraces++;
+      for (const q of [0.5, 2.5, 4.5, 6.5]) {
+        const { x, z, nx, nz } = locate(outline, q, -INSIDE, at);
+        // There must be room to walk on.
+        if (core && distanceTo(core, x - nx * 2.6, z - nz * 2.6) < 1.2) continue;
+        places.push({
+          lot: index,
+          terrace: terraces,
+          x: lot.x + x * c - z * s,
+          y: lot.y + y,
+          z: lot.z + x * s + z * c,
+          nx: nx * c - nz * s,
+          nz: nx * s + nz * c,
+        });
+      }
     }
   });
 
@@ -95,55 +98,39 @@ export function planSkybridges(lots: readonly Lot[]): Skybridge[] {
       if (j <= i || a.lot === b.lot) return;
       const dx = b.x - a.x;
       const dz = b.z - a.z;
-      const far = Math.hypot(dx, dz);
-      if (far > 105 || Math.abs(b.y - a.y) > 8) return;
-      const ux = dx / far;
-      const uz = dz / far;
-      const edge = (place: Place, way: number): number => {
-        let t = 0;
-        while (t < 24 && place.distance(place.x + ux * way * t, place.z + uz * way * t) < -INSIDE)
-          t += 0.25;
-        return t;
-      };
-      const ta = edge(a, 1);
-      const tb = edge(b, -1);
-      const length = far - ta - tb;
-      if (length < 20 || length > 68) return;
+      const length = Math.hypot(dx, dz);
+      if (length < 20 || length > 69) return;
       const drop = Math.abs(b.y - a.y);
-      if (drop / length > SLOPE - 0.02) return;
-      const from: BridgeEnd = { x: a.x + ux * ta, y: a.y + STEP, z: a.z + uz * ta, lot: a.lot };
-      const to: BridgeEnd = { x: b.x - ux * tb, y: b.y + STEP, z: b.z - uz * tb, lot: b.lot };
-      // There must be room to walk on at both ends.
-      if (a.core(from.x - ux * 2.2, from.z - uz * 2.2) < 1.2) return;
-      if (b.core(to.x + ux * 2.2, to.z + uz * 2.2) < 1.2) return;
-      if (Math.hypot(a.x, a.z) < 30 || Math.hypot(b.x, b.z) < 30) return;
+      if (drop / length > SLOPE - 0.015) return;
+      const straight = Math.min(a.nx * dx + a.nz * dz, -b.nx * dx - b.nz * dz) / length;
+      if (straight < 0.62) return;
+      const from: BridgeEnd = { x: a.x, y: a.y + STEP, z: a.z, lot: a.lot };
+      const to: BridgeEnd = { x: b.x, y: b.y + STEP, z: b.z, lot: b.lot };
       const bridge: Skybridge = {
         from,
         to,
-        width: 4.6 + (hash(i, j) % 100) / 100,
+        width: 4.4 + (hash(i, j) % 80) / 100,
         rise: Math.min(1.3, (SLOPE * length - drop) / 4),
         seed: hash(i, j, 77),
       };
       for (let t = 0; t <= 1; t += 1.5 / length) {
-        const x = from.x + (to.x - from.x) * t;
-        const z = from.z + (to.z - from.z) * t;
+        const x = from.x + dx * t;
+        const z = from.z + dz * t;
         const y = bridgeHeight(bridge, t);
-        if (Math.hypot(x, z) < 24) return;
+        if (Math.hypot(x, z) < 31) return;
         for (const [index, list] of volumes) {
           const lot = lots[index]!;
           if (Math.hypot(lot.x - x, lot.z - z) > 45) continue;
           const own = index === a.lot || index === b.lot;
           const near = own && (t * length < 4 || (1 - t) * length < 4);
-          if (
-            list.some((v) =>
-              hits(v, x, y - (near ? 0.2 : own ? 0.7 : 3), y + 4.4, z, near ? 1.6 : own ? 2.6 : 4.2),
-            )
-          )
-            return;
+          const low = near ? 0.2 : own ? 0.7 : 3;
+          const space = near ? 1.6 : own ? 2.6 : 4.2;
+          if (list.some((v) => hits(v, x, y - low, y + 4.4, z, space))) return;
         }
       }
-      const score = Math.abs(length - 34) * 0.6 + drop * 2 + Math.abs(a.y + b.y - 130) * 0.04;
-      found.push({ score, bridge, a: i, b: j });
+      const score =
+        Math.abs(length - 34) * 0.5 + drop * 2 + (1 - straight) * 24 + Math.abs(a.y + b.y - 130) * 0.05;
+      found.push({ score, bridge, a: a.terrace, b: b.terrace });
     });
   });
   found.sort((p, q) => p.score - q.score || p.a - q.a || p.b - q.b);

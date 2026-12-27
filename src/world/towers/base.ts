@@ -27,8 +27,25 @@ export function base(
 
   // Lobby
   const glass = columns(d.by(3, 2, 1, 1), d.by(4, 2, 1, 1));
-  d.use('curtain', [1.25, 1.1, 0.88], 0.1, 0.31, 0.8);
-  d.band(lobby, 0, lobby, BASE, glass);
+  const metres = (y0: number, y1: number): void => {
+    const edge = measure(lobby);
+    d.grid(glass.length, 1, true, (i, j, p) => {
+      const q = glass[i % glass.length]!;
+      const at = locate(lobby, q, 0, s);
+      p[0] = at.x;
+      p[1] = j ? y1 : y0;
+      p[2] = at.z;
+      p[3] = edge.at(q + (i === glass.length ? 8 : 0));
+      p[4] = p[1]!;
+    });
+  };
+  // Rooms with warm light at street level, a winter garden above
+  d.use('window', [1.15, 1.05, 0.9], 0.05, 0.2 + rng.next() * 0.6, 0.85);
+  metres(0, d.lod < 3 ? 6.45 : BASE);
+  if (d.lod < 3) {
+    d.use('glass', [1, 1, 1], 0.05, rng.next(), 0.85);
+    metres(6.45, BASE);
+  }
   // The beam above the arcade
   d.use('ceramic', palette.shell, 0.15, 0.5);
   moulding(
@@ -49,7 +66,7 @@ export function base(
           [0.2, 0.95],
         ],
   );
-  arcade(d, design);
+  if (d.lod < 3) arcade(d, design);
   if (d.lod > 1) return;
 
   d.use('lightline', palette.light, 0, 0.9);
@@ -57,10 +74,10 @@ export function base(
     [0.4, 0.12],
     [0.4, 0.24],
   ]);
-  const places = spaced(lobby, d.by(20, 10, 8, 8));
+  const places = spaced(lobby, 20);
   d.use('brass', palette.accent, 0.2, 0.4, 0.8);
   ribs(d, {
-    count: places.length,
+    count: d.lod === 0 ? places.length : 0,
     heights: [0, BASE],
     plan: () => lobby,
     along: (i) => places[i]!,
@@ -97,7 +114,9 @@ function arcade(d: Draft, design: Design): void {
   const count = d.by(10, 10, 10, 6);
   // The middle of the street side stays free for the entrance.
   const edge = measure(hall);
-  const places = spaced(hall, count, ((edge.at(0.5) / edge.length) * count + 0.5) % 1);
+  let door = 0;
+  while (door < 1 && locate(hall, door, 0, s).z > 0) door += 0.02;
+  const places = spaced(hall, count, ((edge.at(door) / edge.length) * count + 0.5) % 1);
   d.use('ceramic', palette.shell, 0.25, 0.5, 0.92);
   const step = 8 / count;
   const foot = family === 'lily' ? 1.6 : -0.75;

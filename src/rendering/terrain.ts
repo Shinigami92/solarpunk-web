@@ -12,11 +12,13 @@ import {
   normalWorldGeometry,
   normalize,
   positionWorld,
+  pow,
   select,
   sin,
   smoothstep,
   step,
   texture,
+  time,
   transformNormalToView,
   vec2,
   vec3,
@@ -183,8 +185,22 @@ export function createTerrainMaterial(options: TerrainOptions): MeshStandardNode
     wet.mul(0.7),
   );
   material.aoNode = mix(mix(lawn.occlusion, second.occlusion, groundMix), road.occlusion, onStreet);
-  // Joints of the hexagons carry a faint light through the night once the quarter is awake.
-  const line = joint.mul(onStreet).mul(step(0.8, hash(floor(place.div(9)))));
-  material.emissiveNode = vec3(0.35, 1, 0.75).mul(line).mul(awake).mul(dusk).mul(0.9);
+  // At night, waves of light run through the joints of the paving where the quarter is awake.
+  const ripple = sin(
+    place.x
+      .mul(0.11)
+      .add(place.y.mul(0.07))
+      .add(mx_noise_float(place.mul(0.03)).mul(5))
+      .sub(time),
+  );
+  const wave = pow(ripple.mul(0.5).add(0.5), 9);
+  material.emissiveNode = vec3(0.3, 1, 0.72)
+    .mul(joint.mul(onStreet))
+    .mul(
+      wave
+        .mul(smoothstep(0.55, 0.95, awake))
+        .mul(dusk)
+        .mul(0.75),
+    );
   return material;
 }

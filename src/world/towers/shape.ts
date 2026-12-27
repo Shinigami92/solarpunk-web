@@ -205,14 +205,16 @@ export function cover(p: Plan, most: number): Box[] {
   const cut = (r: number): number => r * 0.6;
   // The diagonal boxes end in the middle between the arc and its chord.
   const diagonal = (r: number): number => ((hx + hz) / 2 - r) * Math.SQRT2 + r * 0.962;
-  if (other < 3) {
-    const a = cut(corner);
+  if (Math.min(corner, other) < 3) {
+    // A leaf: two halves reach into the sharp corners.
+    const way = corner > other ? 1 : -1;
+    const a = cut(big);
     const mid = (hz * 2 - a) / 2;
     return [
-      box(p, hx / 2, -a / 2, hx / 2, mid),
-      box(p, -hx / 2, a / 2, hx / 2, mid),
+      box(p, hx / 2, (-way * a) / 2, hx / 2, mid),
+      box(p, -hx / 2, (way * a) / 2, hx / 2, mid),
       box(p, 0, 0, hx - a, hz),
-      box(p, 0, 0, diagonal(corner), corner * 0.4, Math.PI / 4),
+      box(p, 0, 0, diagonal(big), big * 0.4, (way * Math.PI) / 4),
     ];
   }
   const a = cut(big);

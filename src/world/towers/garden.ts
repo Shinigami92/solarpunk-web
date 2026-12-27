@@ -6,6 +6,9 @@ import { columns, distanceTo, grow, locate, measure, spaced, spot, type Plan } f
 
 const s = spot();
 
+/** Half the width of the gaps in the planting. */
+export const DOOR = 2.7;
+
 const FRESH: readonly Tint[] = [
   [0.85, 1.1, 0.62],
   [1.1, 1.25, 0.62],
@@ -34,7 +37,7 @@ export function fringe(
   const length = Math.hypot(mx - ax, mz - az) + Math.hypot(e.x - mx, e.z - mz);
   const closed = q1 - q0 > 7.99;
   const around = closed ? measure(shape).length : length;
-  const count = Math.max(1, Math.round(around / d.by(0.8, 1.7, 4.5, 9)));
+  const count = Math.max(1, Math.round(around / d.by(0.9, 2, 4.5, 9)));
   const rows = d.by(3, 2, 1, 1);
   const base = rng.pick(FRESH);
   const hue: number[] = [];
@@ -142,7 +145,7 @@ export function garden(d: Draft, design: Design, terrace: Terrace, rng: Random):
   if (d.lod < 2) {
     d.use('ceramic', palette.shell, 0.15, 0.4);
     d.ledge(outline, y + (slab > 0 ? 0.24 : 0.28), around, true, lip - 0.35, lip);
-    d.use(rng.chance(0.55) ? 'timber' : 'paving', [1, 0.95, 0.88], 0.3, rng.next(), 0.95);
+    d.use(rng.chance(0.55) ? 'timber' : 'paving', [1.1, 0.98, 0.82], 0.3, rng.next(), 0.95);
     d.cap(outline, y, around, true, lip - 0.3);
     d.use('lightline', palette.light, 0, 0.75);
     moulding2(d, outline, y, around, slab > 0 ? 0.02 : 0.44);
@@ -154,20 +157,20 @@ export function garden(d: Draft, design: Design, terrace: Terrace, rng: Random):
   // Beds along the edge. The view side stays open.
   // All gardens of a tower share a budget. Large towers get larger plants.
   const total = design.terraces.reduce((sum, t) => sum + measure(t.outline).length, 0);
-  const gap = Math.max(d.by(1.8, 2.4, 6, 11), total / d.by(74, 52, 26, 14));
+  const gap = Math.max(d.by(1.8, 2.4, 6, 11), total / d.by(66, 40, 26, 14));
   const places = spaced(outline, Math.max(3, Math.round(free / gap)), 0.3);
-  const width = gap / d.by(1.8, 2, 3, 4);
+  const width = Math.min(d.by(1.35, 1.45, 1.8, 2.5), gap / d.by(1.8, 2, 3, 4));
   const keep = ((terrace.open % 8) + 8) % 8;
   const bed = d.lod < 2 ? FRESH[1]! : FRESH[0]!;
   let from = -1;
   const beds: [number, number][] = [];
-  const isOpen = (q: number): boolean => {
-    const gap = Math.abs(((q - keep + 12) % 8) - 4);
-    return gap < 0.62;
-  };
-  for (let i = 0; i <= 32; i++) {
-    const q = keep + (i / 32) * 8;
-    const planted = !isOpen(q) && i < 32;
+  // Every side has a gap for a bridge in its middle.
+  const door = DOOR / Math.max(4, Math.min(outline.hx, outline.hz) * 2 - outline.corner - outline.other);
+  const isOpen = (q: number): boolean =>
+    Math.abs(((q - keep + 12) % 8) - 4) < 0.62 || Math.abs((((q % 2) + 2) % 2) - 0.5) < door;
+  for (let i = 0; i <= 64; i++) {
+    const q = keep + (i / 64) * 8;
+    const planted = !isOpen(q) && i < 64;
     if (planted && from < 0) from = q;
     if (!planted && from >= 0) {
       beds.push([from, q]);
@@ -289,7 +292,7 @@ export function soffit(d: Draft, design: Design, shape: Plan, y: number): void {
   d.cap(shape, y, around, false);
   if (d.lod > 1) return;
   d.use('lightline', palette.light, 0, 0.9);
-  for (const inset of [1.1, 3.1]) {
+  for (const inset of d.lod === 0 ? [1.1, 3.1] : [1.1]) {
     const inner = grow(shape, -inset);
     if (inner.hx < 1.5 || inner.hz < 1.5) continue;
     d.ledge(inner, y - 0.03, columns(2, d.by(4, 2, 1, 1)), false, -0.16, 0);

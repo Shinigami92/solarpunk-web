@@ -232,13 +232,13 @@ function sailRoof(
   const { palette } = design;
   const rows = d.by(12, 7, 4, 3);
   const across = d.by(3, 2, 1, 1);
-  const edge = roof.x + way * (roof.hx + 0.35);
+  const edge = roof.x + way * (roof.hx + 0.85);
   const line = (t: number): [number, number] => {
     const a = (1 - t) * (1 - t);
     const b = 2 * t * (1 - t);
     const c = t * t;
     return [
-      a * edge + b * (edge + way * 1.6) + c * (roof.x + way * roof.hx * -0.35),
+      a * edge + b * (edge + way * 1.3) + c * (roof.x + way * roof.hx * -0.35),
       a * (y - rise * 0.9) + b * (y + rise * 0.85) + c * (y + rise),
     ];
   };
@@ -373,7 +373,7 @@ function fin(d: Draft, design: Design, rise: number): void {
     0.36,
     sheet,
     () => d.use('solar', [1, 1.05, 1.02], 0.1, 0.5),
-    () => d.use('solar', [1.1, 1.05, 0.95], 0.1, 0.5),
+    () => d.use('ceramic', palette.shell, 0.1, 0.5),
   );
   const p = new Float64Array(6);
   const rim: Vec3[] = [];

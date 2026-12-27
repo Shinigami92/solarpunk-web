@@ -342,12 +342,12 @@ function spray(
 const PAINT: Partial<Record<LayerName, (p: Painter) => void>> = {
   plane(p) {
     spray(p, {
-      twigs: 5,
-      spread: 1,
-      perTwig: 6,
-      leaf: { length: 0.2, width: 0.72, shape: 'palm', veins: 3 },
+      twigs: 8,
+      spread: 1.15,
+      perTwig: 9,
+      leaf: { length: 0.125, width: 0.72, shape: 'palm', veins: 3 },
       lean: 1.05,
-      fill: 16,
+      fill: 44,
     });
   },
   olive(p) {

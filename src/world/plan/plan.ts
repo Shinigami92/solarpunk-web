@@ -1,3 +1,4 @@
+import { placeLamps, type Lamp } from '../street/lamps.ts';
 import { planSkybridges, type Skybridge } from '../towers/skybridge.ts';
 import { lerp, smoothstep } from '../random.ts';
 import { buildLots, type Lot } from './buildings.ts';
@@ -31,6 +32,7 @@ export interface CityPlan {
   lots: Lot[];
   /** Green bridges between terraces of skyscrapers. */
   skybridges: Skybridge[];
+  lamps: Lamp[];
 }
 
 function smooth(values: Float32Array, radius: number): Float32Array {
@@ -171,5 +173,6 @@ export function createPlan(): CityPlan {
     streets,
     lots,
     skybridges: planSkybridges(lots),
+    lamps: placeLamps(streets, { height, streetEdge, water, lots }),
   };
 }

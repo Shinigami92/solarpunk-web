@@ -1,4 +1,5 @@
 import {
+  atan,
   atomicAdd,
   atomicLoad,
   atomicStore,
@@ -72,7 +73,7 @@ import { CELL, SIDE } from '../../world/plan/raster.ts';
 import { CLEARINGS } from '../../world/plan/streets.ts';
 import { distanceToLot, grassGrowth } from '../../world/vegetation/scatter.ts';
 import { sway } from '../wind.ts';
-import { LeafMaterial, lightThrough } from './shading.ts';
+import { growthOf, LeafMaterial, lightThrough } from './shading.ts';
 
 type F = Node<'float'>;
 type V2 = Node<'vec2'>;
@@ -81,7 +82,9 @@ type V4 = Node<'vec4'>;
 type U = Node<'uint'>;
 
 /** Average colours of grass seen from a distance, in linear space. */
-export const GRASS_AWAKE = /* @__PURE__ */ new Color(0x5f7a34);
+export const GRASS_AWAKE = /* @__PURE__ */ new Color(0x587a2b);
+/** Green, but still asleep. */
+export const GRASS_SLEEPING = /* @__PURE__ */ new Color(0x647440);
 export const GRASS_DORMANT = /* @__PURE__ */ new Color(0x9c8751);
 
 const linear = ({ r, g, b }: Color): V3 => vec3(r, g, b) as unknown as V3;
@@ -97,9 +100,11 @@ const patch = Fn(([place]: [V2]) => {
 /** Average colour of grass at a place, without the shade between the blades. */
 const grassTone = Fn(([place, awake]: [V2, F]) => {
   const tone = patch(place);
-  const green = linear(GRASS_AWAKE).mul(mix(vec3(0.8, 0.92, 0.86), vec3(1.22, 1.08, 0.9), tone));
+  const green = mix(linear(GRASS_SLEEPING), linear(GRASS_AWAKE), smoothstep(0.5, 1, awake)).mul(
+    mix(vec3(0.8, 0.92, 0.86), vec3(1.22, 1.08, 0.9), tone),
+  );
   const straw = linear(GRASS_DORMANT).mul(mix(vec3(0.84, 0.86, 0.9), vec3(1.12, 1.08, 1), tone));
-  return mix(straw, green, smoothstep(0.1, 0.8, awake));
+  return mix(straw, green, smoothstep(0.03, 0.42, awake));
 });
 
 /**
@@ -108,9 +113,9 @@ const grassTone = Fn(([place, awake]: [V2, F]) => {
  */
 export const grassGroundColor = Fn(([place, awake]: [V2, F]) => {
   // Close to the camera the ground lies in the shade of the blades above it.
-  const shade = smoothstep(9, 34, length(place.sub(cameraPosition.xz)))
-    .mul(0.5)
-    .add(0.5);
+  const shade = smoothstep(7, 32, length(place.sub(cameraPosition.xz)))
+    .mul(0.58)
+    .add(0.42);
   return grassTone(place, awake).mul(shade);
 });
 
@@ -131,11 +136,16 @@ interface Layer {
 }
 
 const LAYERS: readonly Layer[] = [
-  { side: 420, spacing: 0.092, capacity: 100000, fade: [-2, -1, 12, 19], width: 0.0105 },
-  { side: 512, spacing: 0.24, capacity: 120000, fade: [7, 13, 40, 61], width: 0.026 },
+  { side: 352, spacing: 0.042, capacity: 60000, fade: [-2, -1, 4.2, 7.3], width: 0.0029 },
+  { side: 512, spacing: 0.078, capacity: 80000, fade: [3.2, 6.8, 13, 19.8], width: 0.0036 },
+  { side: 512, spacing: 0.24, capacity: 110000, fade: [11, 19, 40, 61], width: 0.0095 },
   { side: 176, spacing: 0.62, capacity: 16000, fade: [-2, -1, 34, 54], width: 0.02 },
 ];
-const FLOWER_LAYER = 2;
+const FLOWER_LAYER = 3;
+/** Blades are never thinner than about a pixel, so that they don't flicker in the distance. */
+const PIXEL = 0.00062;
+/** Blades grow in small tufts of this size. */
+const TUFT = 0.23;
 const FLOATS_PER_BLADE = 12;
 
 /** Distance to everything that keeps grass away, and the height, as one texture for the GPU. */
@@ -260,7 +270,7 @@ export class GrassField {
     const ground = groundTexture(plan);
     const growth = growthTexture();
     this.disposables.push(ground, growth);
-    const geometries = [bladeGeometry(4), bladeGeometry(2), flowerGeometry()];
+    const geometries = [bladeGeometry(5), bladeGeometry(3), bladeGeometry(2), flowerGeometry()];
     const args = new Uint32Array(LAYERS.length * 5);
     for (const [i, geometry] of geometries.entries()) args[i * 5] = geometry.index!.count;
     this.args = new IndirectStorageBufferAttribute(args, 1);
@@ -325,6 +335,21 @@ export class GrassField {
       const r0 = random(1).toVar();
       const r1 = random(2).toVar();
       const place = cell.add(vec2(r0, r1)).mul(spacing).toVar() as unknown as V2;
+      const tuft = floor(place.div(TUFT)).toVar();
+      const tuftId = uint(tuft.x.add(32768))
+        .mul(uint(65536))
+        .add(uint(tuft.y.add(32768)))
+        .toVar();
+      const heart = tuft
+        .add(
+          vec2(hash(tuftId), hash(tuftId.add(uint(77))))
+            .mul(0.7)
+            .add(0.15),
+        )
+        .mul(TUFT);
+      const spread = place.sub(heart).toVar();
+      const fromHeart = clamp(length(spread).div(TUFT * 0.75), 0, 1).toVar();
+      if (index !== FLOWER_LAYER) place.subAssign(spread.mul(0.28));
       const offset = place.sub(this.eye.xz);
       const d = length(offset).toVar();
       If(d.greaterThan(fade[3]).or(d.lessThan(fade[0])), () => {
@@ -368,13 +393,12 @@ export class GrassField {
       });
 
       const wild = texture(growth, place.div(2 * TERRAIN_HALF).add(0.5)).r.toVar();
-      const grown = clamp(
-        (awake as unknown as { overrideNode(node: Node, value: () => Node): F })
-          .overrideNode(positionWorld, () => position)
-          .mul(1.35)
-          .sub(random(4).mul(0.35)),
-        0,
-        1,
+      const grown = growthOf(
+        (awake as unknown as { overrideNode(node: Node, value: () => Node): F }).overrideNode(
+          positionWorld,
+          () => position,
+        ),
+        random(4),
       ).toVar();
       const tone = patch(place).toVar();
       const clump = sin(place.x.mul(1.9).add(sin(place.y.mul(1.3)).mul(1.7)))
@@ -389,13 +413,15 @@ export class GrassField {
         .toVar();
       const keep = random(5).toVar();
       const share = this.density
-        .mul(mix(0.5, 1, grown))
-        .mul(mix(0.6, 1, smoothstep(0.02, 0.3, wild)));
+        .mul(mix(0.45, 1, smoothstep(0, 0.5, grown)))
+        .mul(mix(0.7, 1, smoothstep(0.02, 0.3, wild)));
       const high = mix(0.085, 0.4, wild)
         .mul(mix(0.7, 1.25, clump))
         .mul(mix(0.65, 1.15, random(6)))
         .mul(lush)
-        .mul(mix(0.55, 1, grown))
+        .mul(mix(0.6, 1, grown))
+        .mul(mix(1.12, 0.78, fromHeart))
+        .mul(mix(0.88, 1.12, hash(tuftId.add(uint(5)))))
         .toVar();
       if (index === FLOWER_LAYER) {
         // Flowers grow in drifts of one colour.
@@ -406,17 +432,20 @@ export class GrassField {
           .mul(0.62)
           .add(0.05)
           .mul(smoothstep(0.1, 0.3, wild));
-        If(keep.greaterThan(chance.mul(share)).or(grown.lessThan(0.25)), () => {
+        If(keep.greaterThan(chance.mul(share)).or(grown.lessThan(0.55)), () => {
           Return();
         });
         high.assign(
           high
             .mul(1.12)
             .add(0.05)
-            .mul(smoothstep(0.25, 0.8, grown)),
+            .mul(smoothstep(0.52, 0.9, grown)),
         );
       } else {
-        If(keep.greaterThan(share), () => {
+        // Layers replace each other blade by blade, so that no ring is visible.
+        const last = index === FLOWER_LAYER - 1;
+        const present = last ? smoothstep(fade[0], fade[1], d) : thin;
+        If(keep.greaterThan(share).or(random(11).greaterThan(present)), () => {
           Return();
         });
       }
@@ -425,19 +454,20 @@ export class GrassField {
         Return();
       });
       const at = slot.mul(3).toVar();
-      out.element(at).assign(vec4(position, high.mul(thin)));
-      out
-        .element(at.add(1))
-        .assign(vec4(random(7).mul(Math.PI * 2), random(8), grown, mix(0.25, 0.95, random(9))));
-      out.element(at.add(2)).assign(
+      const shrink = index >= FLOWER_LAYER - 1 ? smoothstep(fade[3], fade[2], d) : float(1);
+      out.element(at).assign(vec4(position, high.mul(shrink)));
+      out.element(at.add(1)).assign(
         vec4(
-          slope,
-          tone,
-          float(width)
-            .mul(mix(0.75, 1.3, random(10)))
-            .mul(thin.mul(0.6).add(0.4)),
+          // Blades lean away from the middle of their tuft.
+          atan(spread.y, spread.x).add(random(7).sub(0.5).mul(2.6)),
+          random(8),
+          grown,
+          mix(0.3, 1.05, random(9)).mul(mix(0.7, 1.2, fromHeart)),
         ),
       );
+      out
+        .element(at.add(2))
+        .assign(vec4(slope, tone, max(float(width).mul(mix(0.75, 1.3, random(10))), d.mul(PIXEL))));
     })().compute(side * side, [64]);
   }
 
@@ -483,18 +513,21 @@ export class GrassField {
       // Blades seen from the edge turn a little, so that the lawn never looks thin.
       const flat = vec3(view.z.negate(), 0, view.x);
       const sideways = normalize(own.add(flat.mul(dot(own, flat).sign()).mul(0.7)));
-      const lean = b.w.mul(mix(0.95, 0.75, b.z));
+      const lean = b.w;
       const half = c.w
-        .mul(t.pow(1.6).oneMinus().mul(0.75).add(0.25))
+        .mul(t.pow(1.8).oneMinus().mul(0.8).add(0.2))
         .mul(select(t.greaterThan(0.99), 0, 1));
+      // The upper part bends over, so that the tips hang instead of standing like thorns.
+      const reach = lean.mul(high).mul(t.pow(2.1)).mul(0.85);
+      const rise = high.mul(t).mul(float(1).sub(lean.mul(t.mul(t)).mul(0.42)));
       const point = root
-        .add(forward.mul(lean.mul(high).mul(t).mul(t)))
-        .add(vec3(0, high.mul(t).mul(float(1).sub(lean.mul(t).mul(0.3))), 0))
+        .add(forward.mul(reach))
+        .add(vec3(0, rise, 0))
         .add(sideways.mul(shape.x.mul(half)));
       const place = this.bend(root, point as unknown as V3, t as unknown as F, high, b.y);
 
       const d = length(root.xz.sub(this.eye.xz));
-      const far = smoothstep(16, 48, d).toVar();
+      const far = smoothstep(14, 46, d).toVar();
       const ground = grassTone(root.xz as unknown as V2, b.z).toVar();
       const vary = mix(vec3(0.78, 0.9, 0.7), vec3(1.3, 1.16, 0.92), b.y);
       const tip = mix(vec3(1.2, 1.12, 0.92), vec3(1.42, 1.4, 1.05), b.z);

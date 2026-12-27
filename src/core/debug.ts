@@ -20,15 +20,17 @@ export const yawTo = (x: number, z: number, tx: number, tz: number): number =>
 /** Fixed places for screenshots, so that pictures stay comparable between versions. */
 export const VIEWPOINTS: Record<string, Viewpoint> = {
   start: { x: START.x, z: START.z, up: 0, yaw: START.yaw, pitch: -0.06 },
-  centre: { x: 40, z: -52, up: 0, yaw: yawTo(40, -52, 0, 0), pitch: 0.05 },
+  centre: { x: 33, z: -55, up: 0, yaw: yawTo(33, -55, 0, 0), pitch: 0.3 },
   avenue: { x: -150, z: 1, up: 0, yaw: yawTo(-150, 1, 0, 0), pitch: 0.04 },
   canal: { x: -520, z: 312, up: 0, yaw: yawTo(-520, 312, -410, 290), pitch: 0 },
   market: { x: 470, z: 290, up: 0, yaw: yawTo(470, 290, 400, 215), pitch: 0.04 },
   terraces: { x: 372, z: -500, up: 0, yaw: yawTo(372, -500, 455, -640), pitch: 0.08 },
   energy: { x: -400, z: -530, up: 0, yaw: yawTo(-400, -530, -500, -690), pitch: 0.1 },
   wetlands: { x: -210, z: 690, up: 0, yaw: yawTo(-210, 690, -330, 790), pitch: 0 },
-  river: { x: -168, z: 60, up: 0, yaw: yawTo(-168, 60, -215, 240), pitch: 0 },
+  river: { x: -171, z: 84, up: 0, yaw: yawTo(-171, 84, -205, 200), pitch: 0 },
   sea: { x: 60, z: 930, up: 25, yaw: yawTo(60, 930, 330, 4300), pitch: 0.12 },
+  /** On a sky terrace between the towers. */
+  sky: { x: 120, z: 120, up: 120, yaw: yawTo(120, 120, 0, 0), pitch: 0 },
   above: { x: 420, z: 620, up: 190, yaw: yawTo(420, 620, 0, 0), pitch: -0.3 },
 };
 

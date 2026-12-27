@@ -246,7 +246,7 @@ export function drawWindow(
   const inner = shrink(placed, style.flare);
   if (lod === 1) {
     use(pen, WINDOW, 0.75, seed);
-    pen.fill(inner, 0.02);
+    pen.pane(inner, 0.02);
     if (style.coarse) return;
     use(pen, style.reveal, 0.8, seed);
     pen.ribbon(hole.outline, s, y, FLAT_RING, 0.035);
@@ -265,7 +265,13 @@ export function drawWindow(
   );
   const line = inner.hole.outline;
   use(pen, style.frame, 0.72, seed);
-  pen.ribbon(line, s, inner.y, style.heavy ? HEAVY_FRAME : style.coarse || style.plain ? FLAT_FRAME : FRAME, -depth);
+  pen.ribbon(
+    line,
+    s,
+    inner.y,
+    style.heavy ? HEAVY_FRAME : style.coarse || style.plain ? FLAT_FRAME : FRAME,
+    -depth,
+  );
   const r = inner.hole.width / 2;
   if (!hole.round) {
     const h = style.heavy ? 0.1 : 0.06;
@@ -285,7 +291,7 @@ export function drawWindow(
     pen.ribbon(line, s, inner.y, LIGHT_EDGE, -depth);
   }
   use(pen, WINDOW, 0.7, seed);
-  pen.fill(inner, -depth + 0.012);
+  pen.pane(inner, -depth + 0.012);
 }
 
 const LIGHT_EDGE = profile([
@@ -563,7 +569,7 @@ export function drawBalcony(
     drawMound(pen, from, to, y + 0.2, -0.5, -0.09, 0.26, seed);
     if ((seed * 7.7) % 1 < 0.55) {
       const middle = path.length * (0.3 + 0.4 * ((seed * 3.1) % 1));
-      drawDrape(pen, middle - 0.6, middle + 0.6, y + 0.34, () => 0.03, 0.5 + 0.4 * seed, seed);
+      drawDrape(pen, middle - 0.6, middle + 0.6, y + 0.34, () => 0.03, 0.35 + 0.22 * seed, seed);
     }
     use(pen, LIGHT, 1, 0.5);
     pen.wall(path.length * 0.16, path.length * 0.84, y - 0.2, y - 0.17, -0.02);
@@ -609,7 +615,9 @@ export function drawDrape(
   const wave = (j: number): number => {
     const t = j / columns;
     const ends = Math.min(1, Math.sin(Math.PI * t) * 1.7);
-    return ends * (0.62 + 0.24 * Math.sin(j * 2.4 + seed * 40) + 0.14 * Math.sin(j * 5.1 + seed * 9));
+    return (
+      ends * (0.62 + 0.24 * Math.sin(j * 2.4 + seed * 40) + 0.14 * Math.sin(j * 5.1 + seed * 9))
+    );
   };
   pen.grid(
     3,
@@ -770,8 +778,8 @@ export function drawLeaf(
   under: Paint,
   lod: number,
 ): void {
-  const rows = lod === 0 ? 6 : lod === 1 ? 3 : 2;
-  const columns = lod === 0 ? 9 : lod === 1 ? 4 : 2;
+  const rows = lod === 0 ? 6 : 3;
+  const columns = lod === 0 ? 9 : lod === 1 ? 4 : 1;
   // Rows run from front to back, each as wide as the outline allows.
   const point = (i: number, j: number, scale: number, lift: number): Spot => {
     const b = Math.cos(Math.PI * (i / rows)) * scale;
@@ -783,9 +791,9 @@ export function drawLeaf(
   };
   use(pen, top, 1);
   pen.grid(rows, columns, (i, j) => point(i, j, lod >= 2 ? 1 : 0.96, 0.075));
-  if (lod >= 2) return;
   use(pen, under, 0.6);
-  pen.grid(rows, columns, (i, j) => point(i, columns - j, 0.96, -0.05));
+  pen.grid(rows, columns, (i, j) => point(i, columns - j, lod >= 2 ? 1 : 0.96, -0.05));
+  if (lod >= 2) return;
   // The rim is a rounded band around both surfaces.
   use(pen, rim, 1);
   const around = lod === 0 ? 26 : 10;

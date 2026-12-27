@@ -70,12 +70,14 @@ import {
   cardFacing,
   coverageBoost,
   ditherPattern,
+  growthOf,
   LeafMaterial,
   lightThrough,
+  openness,
   plantColors,
   surfaceColor,
 } from './shading.ts';
-import { LEAF, QUADS_PER_CLUSTER } from './shapes.ts';
+import { FLOWER, LEAF, QUADS_PER_CLUSTER } from './shapes.ts';
 import { ROW, speciesRow } from './species.ts';
 
 type F = Node<'float'>;
@@ -302,7 +304,7 @@ export class PlantField {
     const awake = (
       this.library.awake as unknown as { overrideNode(node: Node, value: () => Node): F }
     ).overrideNode(positionWorld, () => root);
-    return clamp(awake.mul(1.4).sub(fract(seed.mul(7.13)).mul(0.4)), 0, 1) as unknown as F;
+    return growthOf(awake, fract(seed.mul(7.13))) as unknown as F;
   }
 
   private clusterMaterial(listAttribute: StorageBufferAttribute, shadow = false): LeafMaterial {
@@ -317,7 +319,7 @@ export class PlantField {
     const vLayer = varyingProperty('float', 'plantLayer');
     const vNormal = varyingProperty('vec3', 'plantNormal');
     const vSurface = varyingProperty('vec4', 'plantSurface'); // occlusion, kind, through, roughness
-    const vFade = varyingProperty('vec2', 'plantFade');
+    const vFade = varyingProperty('vec3', 'plantFade'); // fade in, fade out, open flowers
     const vColors = Array.from({ length: 6 }, (_, i) => varyingProperty('vec3', `plantColor${i}`));
 
     const material = new LeafMaterial();
@@ -348,7 +350,14 @@ export class PlantField {
       // Leaves unfold one after the other, with a little swing at the end.
       const t = clamp(grown.sub(q1.y).add(0.12).div(0.3), 0, 1).sub(1).toVar();
       const unfold = t.mul(t).mul(t).mul(2.1).add(t.mul(t).mul(1.1)).add(1);
-      const leafSize = max(unfold, 0).mul(mix(0.72, 1, grown));
+      // Twigs that will flower carry leaves first. They close, and open again as flowers.
+      const sleeping = v2.w.greaterThan(0.5);
+      const turnover = clamp(grown.sub(q1.y).add(0.1).div(0.2), 0, 1).toVar();
+      const budding = turnover.mul(2).sub(1).abs().mul(0.62).add(0.38);
+      const early = smoothstep(q1.w.mul(0.4), q1.w.mul(0.4).add(0.1), grown);
+      const leafSize = select(sleeping, budding.mul(early), max(unfold, 0))
+        .mul(mix(0.8, 1, grown))
+        .toVar();
       const wood = kind.lessThan(LEAF - 0.5);
       const pivot = q0.xyz;
       const out = v0.xyz
@@ -356,7 +365,7 @@ export class PlantField {
         .mul(select(wood, float(1), leafSize))
         .toVar();
       // Dry leaves hang down.
-      const hang = grown.oneMinus().mul(select(wood, float(0), float(0.42)));
+      const hang = smoothstep(0.55, 0, grown).mul(select(wood, float(0), float(0.42)));
       out.y.subAssign(length(out).mul(hang));
       const local = pivot.add(out).toVar();
 
@@ -393,7 +402,7 @@ export class PlantField {
       const windy = place.add(moved.mul(dry.w));
 
       vUv.assign(v2.xy);
-      vLayer.assign(q0.w);
+      vLayer.assign(select(sleeping.and(turnover.lessThan(0.5)), v2.w.sub(1), q0.w));
       vNormal.assign(rotate(v1.xyz as unknown as V3));
       const near = speciesRow(table, species, ROW.reach);
       if (!shadow) {
@@ -416,7 +425,7 @@ export class PlantField {
         const first = clamp(d.sub(near.x).div(near.y), 0, 1);
         const last = clamp(d.sub(near.z).div(near.w), 0, 1);
         const isNear = float(cluster).lessThan(speciesRow(table, species, ROW.clusters).z);
-        vFade.assign(select(isNear, vec2(1, first), vec2(first, last)));
+        vFade.assign(vec3(select(isNear, vec2(1, first), vec2(first, last)), openness(grown)));
       }
       positionPrevious.assign(windy);
       return windy;
@@ -436,12 +445,16 @@ export class PlantField {
 
     const surface = vSurface as unknown as V4;
     const isCard = surface.y.greaterThan(LEAF - 0.5);
-    const fade = vFade as unknown as V2;
+    const fade = vFade as unknown as V3;
     material.maskNode = Fn(() => {
       const noise = ditherPattern();
       const cover = texel.a.mul(coverageBoost(uv, 512)).mul(mix(0.35, 1, cardFacing()));
       const shown = noise.lessThan(fade.x).and(noise.greaterThanEqual(fade.y));
-      return shown.and(isCard.not().or(cover.greaterThan(0.42)));
+      // Closed flowers are not there yet. Their random value lets them open one by one.
+      const petal = texel.b.greaterThan(texel.a.mul(0.5));
+      const closed = petal.and(fade.z.lessThanEqual(texel.g.div(max(texel.a, 0.01)).mul(0.9)));
+      const flowering = surface.y.greaterThan(FLOWER - 0.5);
+      return shown.and(isCard.not().or(cover.greaterThan(0.42).and(closed.not().or(flowering))));
     })();
     const color = Fn(() => {
       const plain = texel.rgb.div(max(texel.a, 0.01)).clamp();
@@ -582,11 +595,7 @@ export class PlantField {
     material.maskNode = Fn(() => {
       const noise = ditherPattern();
       // Dormant trees keep only a part of their leaves.
-      const bare = select(
-        plain.z.greaterThan(0.5),
-        smoothstep(0.45, 0.9, turn.w),
-        mix(0.55, 1.05, smoothstep(0, 0.6, turn.w)),
-      );
+      const bare = mix(0.5, 1.05, smoothstep(0, 0.45, turn.w));
       const leafless = plain.x.greaterThan(0.18).and(plain.y.greaterThan(bare));
       return noise.lessThan(turn.z).and(texel.a.greaterThan(0.4)).and(leafless.not());
     })();
@@ -595,10 +604,12 @@ export class PlantField {
       const [dark, light, flower, flowerLight, barkDark, barkLight] = vColors.map(
         (c) => c as unknown as V3,
       ) as [V3, V3, V3, V3, V3, V3];
+      // Flowering twigs are green until they open.
+      const open = openness(turn.w as unknown as F).greaterThan(plain.y.mul(0.9).add(0.02));
       const mixed = surfaceColor(
         plain.x,
         plain.y,
-        plain.z,
+        select(open, plain.z, float(0)) as unknown as F,
         dark,
         light,
         flower,

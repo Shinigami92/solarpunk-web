@@ -284,6 +284,7 @@ export class Draft {
       dy = m[1] - a[1];
       dz = m[2] - a[2];
     }
+    const loop = Math.hypot(e[0] - a[0], e[1] - a[1], e[2] - a[2]) < 1e-4;
     const upright = Math.abs(dy) > 0.9 * Math.sqrt(dx * dx + dy * dy + dz * dz);
     let v = 0;
     let row = -1;
@@ -292,8 +293,8 @@ export class Draft {
     this.grid(sides, rows, true, (i, j, p) => {
       const c = points[j]!;
       if (row !== j) {
-        const before = points[Math.max(0, j - 1)]!;
-        const after = points[Math.min(rows, j + 1)]!;
+        const before = points[j > 0 ? j - 1 : loop ? rows - 1 : 0]!;
+        const after = points[j < rows ? j + 1 : loop ? 1 : rows]!;
         let tx = after[0] - before[0];
         let ty = after[1] - before[1];
         let tz = after[2] - before[2];

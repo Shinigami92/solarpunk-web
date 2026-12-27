@@ -1,4 +1,4 @@
-import { lerp, Random, smoothstep } from '../random.ts';
+import { lerp, smoothstep } from '../random.ts';
 import type { Lot } from '../plan/buildings.ts';
 import type { SurfaceBuilder } from '../surface.ts';
 import {
@@ -125,7 +125,8 @@ function trace(d: Design, lod: number): { path: Path; marks: Marks } {
     return length;
   };
   const corner = (cu: number, cv: number, r: number, from: number): number => {
-    const fine = lod === 0 ? Math.ceil(r / 0.34) + 1 : lod === 1 ? (r > 0.8 ? 3 : 1) : r > 0.8 ? 2 : 1;
+    const fine =
+      lod === 0 ? Math.ceil(r / 0.34) + 1 : lod === 1 ? (r > 0.8 ? 3 : 1) : r > 0.8 ? 2 : 1;
     const steps = Math.min(7, fine);
     for (let i = 0; i <= steps; i++) {
       const angle = from + (Math.PI / 2) * (i / steps);
@@ -268,7 +269,7 @@ function drawOpenings(site: Site, { holes, styles }: Openings, salt: number): vo
 
 /** Holes need fewer segments the farther away they are. */
 function cut(lod: number, width: number, height: number, kind: ArchKind, rare = false): Hole {
-  if (lod > 0) return makeHole(width, height, kind, kind === 'cell' ? 2 : 4);
+  if (lod > 0) return makeHole(width, height, kind, 4);
   if (kind === 'cell') return makeHole(width, height, kind, 6);
   return makeHole(width, height, kind, rare ? 6 : 8);
 }
@@ -326,7 +327,7 @@ function drawCells(site: Site, [z0, z1]: Pair): void {
         (d.balconies === 'column'
           ? b === (d.door + 1) % d.bays
           : d.balconies === 'stagger'
-            ? (b + f) % 2 === 0
+            ? (b + f) % (lot.floors > 4 ? 3 : 2) === 0
             : d.balconies === 'row' && f === 1);
       const r1 = wobble(d.seed, b * 7 + f * 31);
       const r2 = wobble(d.seed, b * 13 + f * 5 + 3);
@@ -355,7 +356,7 @@ function drawCells(site: Site, [z0, z1]: Pair): void {
       openings.holes.push({ hole: cut(lod, width, height, kind, f > 2), s: s + shift, y });
       openings.styles.push(f > 2 ? { ...style, lip: false, plain: true } : style);
       if (door) {
-        const half = Math.min(bay * 0.5 - 0.08, width / 2 + 0.55);
+        const half = Math.min(bay * 0.5 - 0.08 - Math.abs(shift), width / 2 + 0.55);
         extra.push(() => {
           drawBalcony(
             pen,
@@ -450,8 +451,20 @@ function drawWalls(
     return;
   }
   const [a, b] = zone;
-  pen.pierced(from, a, y0, y1, holes.filter(({ s }) => s < a));
-  pen.pierced(b, path.length, y0, y1, holes.filter(({ s }) => s > b));
+  pen.pierced(
+    from,
+    a,
+    y0,
+    y1,
+    holes.filter(({ s }) => s < a),
+  );
+  pen.pierced(
+    b,
+    path.length,
+    y0,
+    y1,
+    holes.filter(({ s }) => s > b),
+  );
   if (f === d.lot.floors - 1) pen.wall(a, b, y1 - 0.29, y1);
   drawGlassFloor(site, zone, f, Math.max(2, Math.round((b - a) / 2.3)));
   if (f === 0) {
@@ -464,7 +477,7 @@ function drawWalls(
     pen.moulding(LEDGE_FLAT, a, b, y0, { caps: false });
     return;
   }
-  pen.moulding(LEDGE, a - 0.4, b + 0.4, y0, { scale: 1 });
+  pen.moulding(LEDGE, a - 0.05, b + 0.05, y0);
   use(pen, paint('planter'), 0.9);
   pen.moulding(LEDGE_PLANTS, a, b, y0, { caps: false });
 }
@@ -496,12 +509,30 @@ function drawEntry(
     extra.push(() => {
       drawDoor(pen, s, y + 0.05, width / 2 - style.flare - 0.1, d.accent, lod);
       use(pen, paint('limestone', [1, 0.97, 0.9], 0.6), 0.85, d.seed);
-      pen.block(s - width / 2 - 0.25, s + width / 2 + 0.25, y - 0.5, y + 0.05, 0, 0.33, FRONT | TOP | LEFT | RIGHT, 0.03);
+      pen.block(
+        s - width / 2 - 0.25,
+        s + width / 2 + 0.25,
+        y - 0.5,
+        y + 0.05,
+        0,
+        0.33,
+        FRONT | TOP | LEFT | RIGHT,
+        0.03,
+      );
       if (lod < 2) {
-        drawCanopy(pen, s, y + 3.02, width / 2 + 0.45, 1.05, d.metal, paint('solar'), lod);
+        drawCanopy(
+          pen,
+          s,
+          y + 3.02,
+          Math.min(width / 2 + 0.45, bay / 2 - 0.03),
+          1.05,
+          d.metal,
+          paint('solar'),
+          lod,
+        );
       }
       if (lod === 0) {
-        drawLamp(pen, s + width / 2 + 0.24, y + 1.95);
+        drawLamp(pen, s + (width / 2 + 0.24) * (d.trellis > 0 ? -1 : 1), y + 1.95);
       }
     });
     return;
@@ -523,11 +554,24 @@ function drawEntry(
   } else if (lod === 0 && wobble(d.seed, s) < 0.6) {
     extra.push(() => {
       use(pen, d.accent, 0.8, d.seed);
-      pen.block(s - wide * 0.42, s + wide * 0.42, y, y + 0.36, 0, 0.32, FRONT | TOP | LEFT | RIGHT, 0.03);
+      pen.block(
+        s - wide * 0.42,
+        s + wide * 0.42,
+        y,
+        y + 0.36,
+        0,
+        0.32,
+        FRONT | TOP | LEFT | RIGHT,
+        0.03,
+      );
       use(pen, paint('planter'), 0.9);
       pen.grid(2, 5, (i, j): Spot => {
         const b = Math.sin((Math.PI * i) / 2);
-        return [s + wide * (0.8 * (j / 5) - 0.4), y + 0.35 + b * (0.14 + 0.07 * Math.sin(j * 2.1 + s)), 0.29 - 0.14 * i];
+        return [
+          s + wide * (0.8 * (j / 5) - 0.4),
+          y + 0.35 + b * (0.14 + 0.07 * Math.sin(j * 2.1 + s)),
+          0.29 - 0.14 * i,
+        ];
       });
     });
   }
@@ -538,24 +582,51 @@ function drawDoor(pen: Pen, s: number, y: number, half: number, wood: Paint, lod
   if (lod > 1) return;
   const o = lod === 0 ? -0.24 : 0.04;
   use(pen, paint('timber', wood.name === 'timber' ? wood.color : [1.1, 0.9, 0.7], 0.25), 0.75, 0.3);
-  pen.block(s - half, s - 0.012, y, y + 2.1, -0.3, o, FRONT | TOP | RIGHT | LEFT, lod === 0 ? 0.015 : 0);
-  pen.block(s + 0.012, s + half, y, y + 2.1, -0.3, o, FRONT | TOP | RIGHT | LEFT, lod === 0 ? 0.015 : 0);
+  pen.block(
+    s - half,
+    s - 0.012,
+    y,
+    y + 2.1,
+    -0.3,
+    o,
+    FRONT | TOP | RIGHT | LEFT,
+    lod === 0 ? 0.015 : 0,
+  );
+  pen.block(
+    s + 0.012,
+    s + half,
+    y,
+    y + 2.1,
+    -0.3,
+    o,
+    FRONT | TOP | RIGHT | LEFT,
+    lod === 0 ? 0.015 : 0,
+  );
   if (lod > 0) return;
   use(pen, paint('window'), 0.8, 0.77);
   for (const hand of [-1, 1]) {
     const hole = makeHole(half * 0.42, 1.25, 'disc', 6);
-    pen.fill({ hole, s: s + hand * half * 0.52, y: y + 0.6 }, o + 0.004);
+    pen.pane({ hole, s: s + hand * half * 0.52, y: y + 0.6 }, o + 0.004);
   }
   use(pen, paint('brass', [1, 1, 1], 0.2), 0.9, 0.3);
   for (const hand of [-1, 1]) {
-    const line = [0, 0.33, 0.66, 1].map(
-      (t): Spot => [s + hand * 0.07, y + 0.85 + 0.6 * t, o + 0.02 + 0.06 * Math.sin(Math.PI * t)],
-    );
+    const line = [0, 0.33, 0.66, 1].map((t): Spot => [
+      s + hand * 0.07,
+      y + 0.85 + 0.6 * t,
+      o + 0.02 + 0.06 * Math.sin(Math.PI * t),
+    ]);
     pen.tube(line, 0.012, 4);
   }
 }
 
-function plant(site: Site, s: number, y: number, o: number, length: number, kind: PlantAnchor['kind']): void {
+function plant(
+  site: Site,
+  s: number,
+  y: number,
+  o: number,
+  length: number,
+  kind: PlantAnchor['kind'],
+): void {
   if (!site.anchors) return;
   const { path } = site.pen;
   path.locate(s);
@@ -565,7 +636,7 @@ function plant(site: Site, s: number, y: number, o: number, length: number, kind
 
 /** Tall arches over several floors between slender ribs. */
 function drawRibs(site: Site, [z0, z1]: Pair): void {
-  const { pen, d, lod, path } = site;
+  const { pen, d, lod } = site;
   const { lot } = d;
   const bay = (z1 - z0) / d.bays;
   const holes: PlacedHole[] = [];
@@ -574,7 +645,11 @@ function drawRibs(site: Site, [z0, z1]: Pair): void {
     const s = z0 + bay * (b + 0.5);
     const swing = 0.5 + 0.5 * Math.sin(b * d.waves[3] + d.waves[2]);
     const height = full - 0.75 - (lot.floors > 2 ? swing * 1.5 : swing * 0.5);
-    holes.push({ hole: makeHole(bay - 0.34, height, 'parabola', lod === 0 ? 12 : 6), s, y: lot.y + 0.05 });
+    holes.push({
+      hole: makeHole(bay - 0.34, height, 'parabola', lod === 0 ? 12 : 6),
+      s,
+      y: lot.y + 0.05,
+    });
   }
   if (lod === 0) {
     use(pen, d.wall, 1, d.seed);
@@ -621,7 +696,15 @@ function drawRibs(site: Site, [z0, z1]: Pair): void {
       }
       if (lod === 1) {
         use(pen, d.shell, 0.9, d.seed);
-        pen.ribbon(hole.outline, s, y, profile([[-0.1, 0.05], [0.12, 0.05]]));
+        pen.ribbon(
+          hole.outline,
+          s,
+          y,
+          profile([
+            [-0.1, 0.05],
+            [0.12, 0.05],
+          ]),
+        );
       }
       return;
     }
@@ -629,7 +712,15 @@ function drawRibs(site: Site, [z0, z1]: Pair): void {
     pen.ribbon(hole.outline, s, y, recess, 0, undefined, undefined, 0.5);
     if (d.glow && b % 2 === d.door % 2) {
       use(pen, LIGHT, 1, 0.5);
-      pen.ribbon(hole.outline, s, y, profile([[-0.17, -0.3], [-0.14, -0.27]]));
+      pen.ribbon(
+        hole.outline,
+        s,
+        y,
+        profile([
+          [-0.17, -0.3],
+          [-0.14, -0.27],
+        ]),
+      );
     }
     for (let f = 0; f < lot.floors; f++) {
       const low = f * FLOOR;
@@ -643,7 +734,16 @@ function drawRibs(site: Site, [z0, z1]: Pair): void {
       if (f > 0) {
         // Floor edge with a slim planter between the ribs.
         use(pen, d.accent, 0.8, d.seed);
-        pen.block(s - arch, s + arch, y + low - 0.12, y + low + 0.42, -depth, -depth + 0.16, FRONT | TOP | BOTTOM, 0.03);
+        pen.block(
+          s - r,
+          s + r,
+          y + low - 0.12,
+          y + low + 0.42,
+          -depth,
+          -depth + 0.16,
+          FRONT | TOP | BOTTOM,
+          0.03,
+        );
       }
       use(pen, d.frame, 0.75, d.seed);
       const mullions = hole.width > 2.2 ? [-0.34, 0.34] : [0];
@@ -651,26 +751,56 @@ function drawRibs(site: Site, [z0, z1]: Pair): void {
         const x = t * r;
         const high = Math.min(low + FLOOR - 0.1, topAt(hole, x * 1.1));
         if (high > from + 0.2) {
-          pen.block(s + x - 0.025, s + x + 0.025, y + from, y + high, -depth, -depth + 0.09, FRONT | LEFT | RIGHT);
+          pen.block(
+            s + x - 0.025,
+            s + x + 0.025,
+            y + from,
+            y + high,
+            -depth,
+            -depth + 0.09,
+            FRONT | LEFT | RIGHT,
+          );
         }
       }
       if (f === 0) {
         if (b === d.door) {
           pen.block(s - r, s + r, y + 2.2, y + 2.27, -depth, -depth + 0.1, FRONT | TOP | BOTTOM);
           drawDoor(pen, s, y, Math.min(0.72, r), d.accent, lod);
-          drawCanopy(pen, s, y + 2.95, hole.width / 2 + 0.1, 1.1, d.metal, paint('solar'), lod);
+          drawCanopy(pen, s, y + 2.95, hole.width / 2 + 0.05, 1.1, d.metal, paint('solar'), lod);
           use(pen, paint('limestone', [1, 0.97, 0.9], 0.6), 0.85, d.seed);
-          pen.block(s - r - 0.3, s + r + 0.3, y - 0.5, y, 0, 0.33, FRONT | TOP | LEFT | RIGHT, 0.03);
+          pen.block(
+            s - r - 0.3,
+            s + r + 0.3,
+            y - 0.5,
+            y,
+            0,
+            0.33,
+            FRONT | TOP | LEFT | RIGHT,
+            0.03,
+          );
         } else {
           use(pen, d.accent, 0.75, d.seed);
           pen.block(s - r, s + r, y, y + 0.5, -depth, -depth + 0.18, FRONT | TOP, 0.03);
         }
         use(pen, d.ground, 0.6, d.seed);
-        pen.quad([s - r - 0.2, y, 0], [s + r + 0.2, y, 0], [s + r + 0.2, y, -depth], [s - r - 0.2, y, -depth]);
+        pen.quad(
+          [s - r - 0.2, y, 0],
+          [s + r + 0.2, y, 0],
+          [s + r + 0.2, y, -depth],
+          [s - r - 0.2, y, -depth],
+        );
       }
     }
     if (d.awnings && b !== d.door) {
-      drawAwning(pen, s - hole.width / 2 + 0.1, s + hole.width / 2 - 0.1, y + 2.95, 1, d.awnings, lod);
+      drawAwning(
+        pen,
+        s - hole.width / 2 + 0.1,
+        s + hole.width / 2 - 0.1,
+        y + 2.95,
+        1,
+        d.awnings,
+        lod,
+      );
     } else if (b !== d.door && lot.floors > 1 && wobble(d.seed, b + 50) < 0.42) {
       const f = 1 + Math.floor(wobble(d.seed, b + 9) * Math.max(1, lot.floors - 2));
       const half = Math.max(0.7, widthAt(hole, f * FLOOR) - 0.05);
@@ -682,7 +812,7 @@ function drawRibs(site: Site, [z0, z1]: Pair): void {
         0.95,
         { shell: d.shell, soffit: d.soffit, floor: d.deck, metal: d.metal, railing: d.railing },
         lod,
-        d.seed + b,
+        wobble(d.seed, b),
         f > 2,
       );
       plant(site, s, lot.y + f * FLOOR + 0.3, 0.85, half * 1.3, 'trail');
@@ -725,7 +855,8 @@ function drawGlassFloor(site: Site, [z0, z1]: Pair, f: number, bays: number): vo
     const a = z0 + bay * b;
     const e = a + bay;
     const solid = wobble(d.seed, b * 3 + f * 17) < (f === 0 ? 0.14 : 0.24) && b > 0 && b < bays - 1;
-    const isDoor = f === 0 && b === Math.min(bays - 2, Math.max(1, Math.round((d.door / d.bays) * bays)));
+    const isDoor =
+      f === 0 && b === Math.min(bays - 2, Math.max(1, Math.round((d.door / d.bays) * bays)));
     if (solid && !isDoor) {
       use(pen, d.accent, 0.72, d.seed);
       pen.wall(a, e, y0, y1, o + 0.06);
@@ -752,15 +883,13 @@ function drawGlassFloor(site: Site, [z0, z1]: Pair, f: number, bays: number): vo
     use(pen, d.soffit, 0.45, d.seed);
     pen.moulding(CEILING, z0, z1, y1 + 0.01, { caps: false });
   }
-  if (lod === 0) {
-    for (const [s, hand] of [
-      [z0, 1],
-      [z1, -1],
-    ] as const) {
-      use(pen, d.wall, 0.65, d.seed);
-      if (hand > 0) pen.quad([s, y0, 0], [s, y0, o], [s, y1, o], [s, y1, 0]);
-      else pen.quad([s, y0, o], [s, y0, 0], [s, y1, 0], [s, y1, o]);
-    }
+  for (const [s, hand] of [
+    [z0, 1],
+    [z1, -1],
+  ] as const) {
+    use(pen, d.wall, 0.65, d.seed);
+    if (hand > 0) pen.quad([s, y0, 0], [s, y0, o], [s, y1, o], [s, y1, 0]);
+    else pen.quad([s, y0, o], [s, y0, 0], [s, y1, 0], [s, y1, o]);
   }
 }
 
@@ -784,12 +913,16 @@ function drawDoorAt(site: Site, s: number, y: number, half: number, o: number): 
   use(pen, paint('window'), 0.8, 0.77);
   for (const hand of [-1, 1]) {
     const hole = makeHole(half * 0.45, 1.5, 'disc', 6);
-    pen.fill({ hole, s: s + hand * half * 0.52, y: y + 0.5 }, o + 0.004);
+    pen.pane({ hole, s: s + hand * half * 0.52, y: y + 0.5 }, o + 0.004);
   }
   use(pen, paint('brass', [1, 1, 1], 0.2), 0.9, 0.3);
   for (const hand of [-1, 1]) {
     pen.tube(
-      [0, 0.5, 1].map((t): Spot => [s + hand * 0.07, y + 0.85 + 0.7 * t, o + 0.02 + 0.06 * Math.sin(Math.PI * t)]),
+      [0, 0.5, 1].map((t): Spot => [
+        s + hand * 0.07,
+        y + 0.85 + 0.7 * t,
+        o + 0.02 + 0.06 * Math.sin(Math.PI * t),
+      ]),
       0.012,
       4,
     );
@@ -826,7 +959,14 @@ function drawBand(
   const columns = Math.max(2, Math.ceil(length / (step[lod]! * (high ? 1.3 : 1))));
   const at = (j: number): number => s0 + (length * j) / columns;
   const outer = Array.from({ length: columns + 1 }, (_, j) => reach(at(j)));
-  const section = lod === 0 ? (high ? BAND_HIGH : BAND) : lod === 1 ? [BAND[0]!, BAND[2]!, BAND[4]!] : [BAND[1]!, BAND[4]!];
+  const section =
+    lod === 0
+      ? high
+        ? BAND_HIGH
+        : BAND
+      : lod === 1
+        ? [BAND[0]!, BAND[2]!, BAND[4]!]
+        : [BAND[1]!, BAND[4]!];
   use(pen, shell, 1, d.seed);
   pen.grid(
     section.length - 1,
@@ -836,31 +976,59 @@ function drawBand(
   );
   if (lod >= 2) {
     use(pen, paint('planter'), 0.9);
-    pen.grid(1, columns, (i, j): Spot => [at(j), y + 0.22, i === 0 ? outer[j]! - 0.02 : Math.min(-0.1, outer[j]! - 0.3)]);
+    pen.grid(1, columns, (i, j): Spot => [
+      at(j),
+      y + 0.22,
+      i === 0 ? outer[j]! - 0.02 : Math.min(-0.1, outer[j]! - 0.3),
+    ]);
     return;
   }
   const back = -RECESS - 0.02;
+  // Beside the glass the wall hides everything behind the shell.
+  const [z0, z1] = frontZone(site);
+  let first = 0;
+  let final = columns;
+  while (first < final - 1 && at(first + 1) < z0) first++;
+  while (final > first + 1 && at(final - 1) > z1) final--;
+  const count = final - first;
   use(pen, d.soffit, 0.42, d.seed);
-  pen.grid(1, columns, (i, j): Spot => [at(j), y - 0.295, i === 0 ? back : outer[j]! - 0.34]);
+  pen.grid(1, count, (i, k): Spot => {
+    const j = first + k;
+    return [at(j), y - 0.295, i === 0 ? back : outer[j]! - 0.34];
+  });
   const inner = (j: number): number =>
     Math.max(back, outer[j]! - 0.62 - 0.1 * Math.sin(at(j) * 1.7 + d.seed * 9));
   use(pen, paint('planter'), 0.92);
-  pen.grid(lod === 0 ? 2 : 1, columns, (i, j): Spot => {
+  pen.grid(lod === 0 ? 2 : 1, count, (i, k): Spot => {
+    const j = first + k;
     const front = outer[j]! - 0.15;
     const t = lod === 0 ? i / 2 : i;
-    const mound = lod === 0 && i === 1 ? 0.1 + 0.1 * (isRoof ? 0.4 : 1) * (1 + Math.sin(j * 2.3 + d.seed * 20)) : 0;
+    const mound =
+      lod === 0 && i === 1
+        ? 0.1 + 0.1 * (isRoof ? 0.4 : 1) * (1 + Math.sin(j * 2.3 + d.seed * 20))
+        : 0;
     return [at(j), y + (isRoof ? 0.14 : 0.2) + mound, lerp(front, inner(j), t)];
   });
   if (lod === 1) return;
   if (!isRoof) {
     use(pen, d.deck, 0.62, d.seed);
-    pen.grid(1, columns, (i, j): Spot => [at(j), y + 0.03, i === 0 ? inner(j) : back]);
+    pen.grid(1, count, (i, k): Spot => {
+      const j = first + k;
+      return [at(j), y + 0.03, i === 0 ? inner(j) : back];
+    });
     use(pen, d.soffit, 0.6, d.seed);
-    pen.grid(1, columns, (i, j): Spot => [at(columns - j), y + 0.03 + 0.2 * i, inner(columns - j)]);
+    pen.grid(1, count, (i, k): Spot => {
+      const j = final - k;
+      return [at(j), y + 0.03 + 0.2 * i, inner(j)];
+    });
   }
   if (d.glow) {
     use(pen, LIGHT, 1, 0.5);
-    pen.grid(1, columns, (i, j): Spot => [at(j), y - 0.215 + 0.028 * i, outer[j]! - 0.085 + 0.018 * i]);
+    pen.grid(1, columns, (i, j): Spot => [
+      at(j),
+      y - 0.215 + 0.028 * i,
+      outer[j]! - 0.085 + 0.018 * i,
+    ]);
   }
   drawDrapes(site, s0, s1, y + 0.27, (s) => reach(s) + 0.01, 0.85, y);
   // A rail where the band is deep enough to stand on.
@@ -904,7 +1072,12 @@ function drawDrapes(
   for (let i = 2; s < to - 1; i += 3) {
     const width = 1 + 2.2 * wobble(d.seed + salt, i);
     const end = Math.min(to, s + width);
-    drawDrape(pen, s, end, y, face, drop * (0.35 + 0.65 * wobble(d.seed + salt, i + 1)), d.seed + i * 0.13);
+    // Nothing hangs into the way of people on the street.
+    const length = Math.min(
+      drop * (0.35 + 0.65 * wobble(d.seed + salt, i + 1)),
+      y - 0.15 - (d.lot.y + 3),
+    );
+    drawDrape(pen, s, end, y, face, length, d.seed + i * 0.13);
     s = end + 0.8 + 3.4 * wobble(d.seed + salt, i + 2);
   }
 }
@@ -919,7 +1092,8 @@ function reachOf(site: Site, [z0, z1]: Pair, f: number): (s: number) => number {
   return (s) => {
     const swing = 0.5 + 0.5 * Math.sin(s * frequency + phase + f * shift);
     const wide = steady ? 0.42 : 0.24 + amplitude * smoothstep(0.05, 0.95, swing);
-    const edge = smoothstep(left - 0.1, left + 1.5, s) * (1 - smoothstep(side - 1.5, side + 0.1, s));
+    const edge =
+      smoothstep(left - 0.1, left + 1.5, s) * (1 - smoothstep(side - 1.5, side + 0.1, s));
     return lerp(0.08, Math.min(1.06, wide), edge);
   };
 }
@@ -983,7 +1157,14 @@ function drawFarGallery(site: Site): void {
     if (!zone) continue;
     const y = d.lot.y + f * FLOOR;
     use(pen, paint('window'), 0.8, wobble(d.seed + f, 3));
-    paneWall(pen, zone[0], zone[1], y + 0.35, f === d.lot.floors - 1 ? d.top - 0.3 : y + FLOOR - 0.3, 0.03);
+    paneWall(
+      pen,
+      zone[0],
+      zone[1],
+      y + 0.35,
+      f === d.lot.floors - 1 ? d.top - 0.3 : y + FLOOR - 0.3,
+      0.03,
+    );
   }
 }
 
@@ -1031,13 +1212,22 @@ function drawLattice(site: Site, zone: Pair): void {
     for (let j = 0; j <= steps * 2; j++) {
       const t = j / (steps * 2);
       const s = from + pitch * 2 * t;
-      if (s < z0 - 0.01 || s > z1 + 0.01) continue;
+      if (s < z0 + 0.05 || s > z1 - 0.05) continue;
       points.push([s, height * (1 - Math.abs(2 * t - 1) ** 2.1)]);
     }
     if (points.length > 1) pen.ribbon(outline(points), 0, lot.y, lod === 0 ? beam : slim);
   }
-  for (const s of [z0, z1]) {
-    pen.block(s - 0.1, s + 0.1, lot.y, d.top - 0.25, -0.05, 0.22, FRONT | LEFT | RIGHT, lod === 0 ? 0.03 : 0);
+  for (const s of [z0 + 0.07, z1 - 0.07]) {
+    pen.block(
+      s - 0.1,
+      s + 0.1,
+      lot.y,
+      d.top - 0.25,
+      -0.05,
+      0.22,
+      FRONT | LEFT | RIGHT,
+      lod === 0 ? 0.03 : 0,
+    );
   }
 }
 
@@ -1071,13 +1261,14 @@ function sideOpenings(site: Site, f: number): Openings {
   };
   const wide = d.kind === 'waves' || d.kind === 'lattice';
   const right = marks.right0 + (wide && d.trellis <= 0 && d.corners[1] > 0.6 ? 2.6 : 0.4);
-  const both = d.attached ? f > 0 && lod < 2 : true;
+  const both = !d.attached || f > 0;
   if (both) {
     if (marks.right1 - right > 2) add(right, marks.right1, d.attached ? 4.4 : 3.4, 1.2);
   }
   if (!galleryZone(site, f)) add(marks.back0 + 0.2, marks.back1 - 0.2, 3.1, 1.45);
   if (both) {
-    if (marks.left1 - marks.left0 > 2) add(marks.left0 + 0.2, marks.left1 - 0.2, d.attached ? 4.4 : 3.4, 1.2);
+    if (marks.left1 - marks.left0 > 2)
+      add(marks.left0 + 0.2, marks.left1 - 0.2, d.attached ? 4.4 : 3.4, 1.2);
   }
   return result;
 }
@@ -1103,7 +1294,7 @@ function drawTrellisWall(site: Site, [z0, z1]: Pair): void {
   const hole = makeHole(1.16, height, 'cell', 6);
   const placed = { hole, s: middle, y: d.lot.y + 0.55 };
   use(pen, d.accent, 0.85, d.seed);
-  pen.fill(placed, 0.012);
+  pen.pane(placed, 0.012);
   use(pen, d.shell, 0.98, d.seed);
   pen.ribbon(
     hole.outline,

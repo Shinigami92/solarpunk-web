@@ -256,6 +256,8 @@ function streetTrees(s: Scatter): void {
             continue;
           }
           const room = s.site.lotDistance(px, pz, 6);
+          // Doors and windows need light. Narrow strips in front of a house only get bushes.
+          if (room < 2.3) continue;
           const district = districtAt(px, pz).id;
           const main = wanted ? wanted[n % wanted.length]! : streetSpecies(district, index);
           const choice = fitting([main, n % 3 ? 'citrus' : 'cypress', 'cypress'], room, rng);
@@ -398,7 +400,7 @@ function facade(s: Scatter, lot: Lot): void {
       lot.z + Math.sin(yaw) * (half + out) + Math.cos(yaw) * side,
     ];
     // The street side keeps its doors and windows free, so vines only climb at its corners.
-    const count = rng.chance(lush * (i === 0 ? 0.8 : 1))
+    const count = rng.chance(lush * (i === 0 ? 0.55 : 1))
       ? i === 0
         ? 1
         : Math.max(1, Math.round(span / 3))
@@ -437,7 +439,7 @@ function facade(s: Scatter, lot: Lot): void {
     }
     // Bushes at the wall, where there is ground between house and street.
     for (let side = -span + 0.8; side <= span - 0.8; side += 1.5) {
-      if (!rng.chance(i === 0 ? 0.3 : 0.36)) continue;
+      if (!rng.chance(i === 0 ? 0.3 : 0.36) || (i === 0 && Math.abs(side) < 1.7)) continue;
       const [x, z] = place(0.62, side + rng.range(-0.3, 0.3));
       const kind = rng.pick<PlantKind>([
         'hydrangea',

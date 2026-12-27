@@ -316,7 +316,7 @@ fn curtainWall(uv: vec2f, pixel: vec2f, dir: vec3f, seed: f32, day: f32, dusk: f
 
   // From afar a room is one colour.
   var inside = vec3f(0.105, 0.105, 0.095) * day * (0.75 + 0.5 * mix(0.5, a.y, near)) + warm * lamp * 0.62;
-  let gardenFar = vec3f(0.070, 0.125, 0.036) * (day * 0.9 + 0.04) + vec3f(1.0, 0.66, 0.30) * dusk * 0.085 * (0.3 + 0.7 * awake);
+  let gardenFar = vec3f(0.070, 0.125, 0.036) * (day * 0.9 + 0.04) + vec3f(1.0, 0.66, 0.30) * dusk * 0.055 * (0.3 + 0.7 * awake);
   inside = mix(inside, gardenFar, garden);
   if (near > 0.01 && glass > 0.01 && solar < 0.99) {
     var view = vec3f(0.0);
@@ -332,7 +332,7 @@ fn curtainWall(uv: vec2f, pixel: vec2f, dir: vec3f, seed: f32, day: f32, dusk: f
         let hang = smoothstep(2.35, 3.2, q.y + crown * 0.7) * 0.85;
         let grow = smoothstep(0.9 + crown * 2.3, 0.35 + crown * 1.2, q.y) * 0.95;
         let leaf = fcLeaves(q + f32(i) * 1.7, 0.24 - f32(i) * 0.02, max(hang, grow), s + f32(i));
-        let light = (day * (0.95 - f32(i) * 0.17) + dusk * vec3f(1.0, 0.66, 0.30) * (0.10 + 0.55 * smoothstep(1.2, 3.4, q.y)) * (0.3 + 0.7 * awake)) * leaf.y;
+        let light = (day * (0.95 - f32(i) * 0.17) + dusk * vec3f(1.0, 0.66, 0.30) * (0.05 + 0.32 * smoothstep(1.2, 3.4, q.y)) * (0.3 + 0.7 * awake)) * leaf.y;
         view = mix(view, mix(vec3f(0.055, 0.15, 0.035), vec3f(0.22, 0.33, 0.075), leaf.z) * light, leaf.x);
       }
       view = mix(view, mix(view, vec3f(fcLuma(view)) * vec3f(1.3, 1.05, 0.6), 0.7), dry);

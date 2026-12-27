@@ -418,7 +418,7 @@ export class Pen {
   }
 
   /** Fills an opening, for panes and flat panels. Texture coordinates start at its corner. */
-  fill(placed: PlacedHole, o: number, from = 0, to = Infinity): void {
+  pane(placed: PlacedHole, o: number, from = 0, to = Infinity): void {
     const { hole, s, y } = placed;
     const ao = this.out.brush.occlusion;
     let previous = -1;
@@ -477,17 +477,7 @@ export class Pen {
           swap ? s : c0,
           low,
         );
-        this.v(
-          s,
-          y + b1 * scale,
-          o + a1 * scale,
-          0,
-          nb1,
-          na1,
-          swap ? c1 : s,
-          swap ? s : c1,
-          high,
-        );
+        this.v(s, y + b1 * scale, o + a1 * scale, 0, nb1, na1, swap ? c1 : s, swap ? s : c1, high);
         if (previous >= 0) this.face(previous, i, i + 1, previous + 1);
         previous = i;
       }
@@ -716,7 +706,7 @@ export class Pen {
     const w = columns + 1;
     const get = (i: number, j: number): Spot => p[i * w + j]!;
     const first = this.out.vertices;
-    const vs = new Array<number>(w).fill(0);
+    const vs = Array.from({ length: w }, () => 0);
     for (let i = 0; i <= rows; i++) {
       let u = 0;
       for (let j = 0; j <= columns; j++) {

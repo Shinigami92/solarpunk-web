@@ -82,7 +82,7 @@ export function wall(d: Draft, body: Body, color: Tint, round: boolean): void {
   const step = steady && body.round === 0 ? 1e6 : FLOOR * d.by(2, 4, 9, 18);
   let heights = levels(body.y0, body.y1, step);
   if (body.round > 0) {
-    const e = d.by([0, 0.5, 1.4, 2.6], [0, 1, 2.6], [0, 2], [0, 2]);
+    const e = d.by([0, 0.5, 1.4, 2.6], [0, 1, 2.6], [0, 2], [1, 2]).filter((_, i) => d.lod < 3 || i === 0);
     heights = [...e.map((v) => body.y0 + v), ...e.map((v) => body.y1 - v).toReversed()];
   }
   const plans = heights.map((y) => planOf(body, y));
@@ -107,6 +107,7 @@ export function moulding(
   wave?: (q: number, out: number) => number,
 ): void {
   const n = around.length;
+  const edge = measure(shape);
   d.grid(n, profile.length - 1, true, (i, j, p) => {
     const q = around[i % n]!;
     const [out, up] = profile[j]!;
@@ -114,7 +115,7 @@ export function moulding(
     p[0] = at.x;
     p[1] = y + up;
     p[2] = at.z;
-    p[3] = i * 1.3;
+    p[3] = edge.at(q + (i === n ? 8 : 0));
     p[4] = up + out;
     p[5] = j === 0 ? 0.65 : 1;
   });
@@ -190,33 +191,34 @@ function waves(d: Draft, design: Design, body: Body): void {
 function bands(d: Draft, design: Design, body: Body): void {
   const { palette } = design;
   const phase = (design.seed % 628) / 100 + body.y0;
-  const step = d.by(1, 1, 2, 4);
-  const around = d.by(columns(3, 3), columns(2, 1), columns(1, 1), columns(1, 1));
+  const step = d.by(1, 1, 2, 5);
+  const around = d.by(columns(2, 3), columns(2, 1), columns(1, 1), columns(1, 1));
   const n = around.length;
   for (let y = body.y0; y < body.y1 - FLOOR * 0.6; y += FLOOR * step) {
     const shape = planOf(body, y + 0.9);
     const above = planOf(body, y + 1.9);
     d.use('ceramic', palette.shell, 0.12, (y * 0.37) % 1);
     const rows = d.by(3, 2, 1, 1);
+    const edge = measure(shape);
     d.grid(n, rows, true, (i, j, p) => {
       const q = around[i % n]!;
       const a = (q / 8) * TAU;
       const thick =
         (0.75 + 0.62 * (0.5 + 0.5 * Math.sin(a * 2 + y * 0.09 + phase))) *
-        (step > 1 ? step * 0.8 : 1);
+        (step > 1 ? step * 0.75 : 1);
       const t = j / rows;
       const out = rows === 1 ? 0.45 : j === 0 || j === rows ? -0.05 : j === 1 ? 0.55 : 0.62;
       const at = locate(t > 0.5 ? above : shape, q, out, s);
       p[0] = at.x;
       p[1] = y + (rows === 3 && j === 1 ? 0.12 : rows === 3 && j === 2 ? thick - 0.1 : t * thick);
       p[2] = at.z;
-      p[3] = i * 1.4;
+      p[3] = edge.at(q + (i === n ? 8 : 0));
       p[4] = t * thick;
       p[5] = j === 0 && rows > 1 ? 0.5 : 1;
     });
     if (d.lod < 2 || (d.lod === 2 && Math.round(y / FLOOR) % 4 < 2)) {
       const rng = seeded(design, y);
-      if (rng.chance(0.62)) {
+      if (rng.chance(0.55)) {
         const q = rng.range(0, 8);
         fringe(d, rng, shape, q, q + rng.range(0.6, 1.8), y + 1.1, () => 0.42, 0.8, 1.2);
       }
@@ -328,9 +330,9 @@ export function dress(d: Draft, design: Design, body: Body): void {
   else if (body.skin === 'blade') blade(d, design, body);
   else if (body.skin === 'fins') {
     // Fine floor lines between the fins
-    const step = d.by(1, 2, 4, 6);
+    const step = d.by(1, 2, 4, 9);
     const around = d.by(columns(2, 2), columns(2, 1), columns(1, 1), columns(1, 1));
-    const h = d.by(0.3, 0.45, 0.9, 1.6);
+    const h = d.by(0.3, 0.45, 0.9, 2);
     d.use('ceramic', palette.accent, 0.12, 0.6);
     for (let y = body.y0 + FLOOR * step; y < body.y1 - 1; y += FLOOR * step)
       moulding(
@@ -508,7 +510,7 @@ function weave(d: Draft, design: Design, body: Body): void {
   const { palette } = design;
   const shape = body.at(body.y0);
   const edge = measure(shape);
-  const count = Math.max(4, Math.round(edge.length / d.by(6.4, 6.4, 9, 14)));
+  const count = Math.max(4, Math.round(edge.length / d.by(6.4, 6.4, 9, 19)));
   const table = spaced(shape, 256);
   const place = (share: number): number => {
     const at = (((share % 1) + 1) % 1) * 256;
@@ -519,7 +521,7 @@ function weave(d: Draft, design: Design, body: Body): void {
   };
   // One turn for each 100 m, rounded so that the net closes at the top.
   const lean = 1 / (edge.length * 1.75);
-  const heights = levels(body.y0, body.y1, FLOOR * d.by(1.6, 3, 5, 9));
+  const heights = levels(body.y0, body.y1, FLOOR * d.by(1.6, 3, 5, 5));
   d.use('ceramic', palette.shell, 0.1, 0.5);
   for (const way of [1, -1])
     ribs(d, {
@@ -527,12 +529,12 @@ function weave(d: Draft, design: Design, body: Body): void {
       heights,
       plan: body.at,
       along: (i, y) => place(i / count + way * (y - body.y0) * lean),
-      width: () => d.by(0.46, 0.5, 0.85, 1.5),
-      proud: () => (way > 0 ? 0.55 : 0.5),
+      width: () => d.by(0.46, 0.5, 0.75, 1.3),
+      proud: () => (way > 0 ? 0.55 : 0.5) + d.by(0, 0, 0.15, 0.5),
       points: d.by(4, 3, 2, 2),
     });
   // Slab edges tie the net together.
-  const step = d.by(2, 4, 8, 16);
+  const step = d.by(2, 4, 8, 99);
   const around = d.by(columns(2, 5), columns(1, 3), columns(1, 1), columns(1, 1));
   d.use('ceramic', palette.accent, 0.1, 0.2);
   for (let y = body.y0 + FLOOR * step; y < body.y1 - 2; y += FLOOR * step)

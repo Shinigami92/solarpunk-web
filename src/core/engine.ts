@@ -16,6 +16,7 @@ import { createPrepass, Pipeline } from '../rendering/pipeline.ts';
 import { Effects } from '../rendering/effects.ts';
 import { createSpaceElevator } from '../rendering/elevator.ts';
 import { createMaterialLibrary } from '../rendering/materials/index.ts';
+import { LampLight } from '../rendering/lamp-light.ts';
 import { PlantField } from '../rendering/plants/field.ts';
 import { GrassField } from '../rendering/plants/grass.ts';
 import { createPlantLibrary } from '../rendering/plants/library.ts';
@@ -156,7 +157,8 @@ export async function createGame(
   const plants = new PlantField(library);
   const grass = new GrassField(renderer, city.plan, { awake });
   city.onPlants = (key, placements) => plants.setChunk(key, placements);
-  scene.add(plants.group, grass.group);
+  const lamps = new LampLight(city.plan.lamps, fields, awake, atmosphere.dusk);
+  scene.add(plants.group, grass.group, lamps);
   const view = new GoalView(director);
   const effects = new Effects(fields, (place) => bloom.at(place), atmosphere.dusk, goals.seeds);
   for (const id of director.progress.seeds) effects.hideSeed(id);
@@ -403,6 +405,7 @@ export async function createGame(
       events.clear();
       input.dispose();
       pipeline.dispose();
+      lamps.dispose();
       plants.dispose();
       grass.dispose();
       surfaces.dispose();

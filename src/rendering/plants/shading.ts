@@ -10,7 +10,7 @@ import {
   fract,
   fwidth,
   interleavedGradientNoise,
-    log2,
+  log2,
   luminance,
   max,
   mix,
@@ -40,6 +40,9 @@ interface DirectLight {
   reflectedLight: { directDiffuse: V3; directSpecular: V3 };
 }
 
+/** Sky light turns green on its way through the leaves, so the shade of a crown is never grey. */
+const SHADE_TINT = [1.42, 1.3, 0.66] as const;
+
 /** Adds the glow of leaves with the sun behind them to the standard lighting. */
 class LeafLighting extends PhysicalLightingModel {
   override direct(light: never, builder: never): void {
@@ -56,6 +59,21 @@ class LeafLighting extends PhysicalLightingModel {
     const sum = reflectedLight.directDiffuse as unknown as { addAssign(value: Node): void };
     sum.addAssign(lightColor.mul(lightThrough).mul(behind.mul(halo)));
   }
+
+  override indirect(builder: never): void {
+    super.indirect(builder);
+    const { reflectedLight } = (
+      builder as unknown as {
+        context: { reflectedLight: Record<'indirectDiffuse' | 'indirectSpecular', V3> };
+      }
+    ).context;
+    const { indirectDiffuse, indirectSpecular } = reflectedLight;
+    const assign = (target: V3, value: V3): void =>
+      (target as unknown as { assign(value: Node): void }).assign(value);
+    assign(indirectDiffuse, indirectDiffuse.mul(vec3(...SHADE_TINT)) as unknown as V3);
+    // The reflected sky would lie over the leaves like dust.
+    assign(indirectSpecular, indirectSpecular.mul(0.22) as unknown as V3);
+  }
 }
 
 export class LeafMaterial extends MeshStandardNodeMaterial {
@@ -63,6 +81,19 @@ export class LeafMaterial extends MeshStandardNodeMaterial {
     return new LeafLighting();
   }
 }
+
+/**
+ * Growth of one plant from the value of `awake`. 0 is dry, 0.5 is green but asleep, and from there
+ * to 1 it comes into full flower. Each plant starts a little later or earlier than its neighbours.
+ */
+export const growthOf = Fn(([awake, seed]: [F, F]) => {
+  const life = smoothstep(0.04, 0.42, awake);
+  const bloom = awake.sub(0.5).mul(2.8).sub(seed.mul(0.4)).clamp();
+  return life.mul(0.5).add(bloom.mul(0.5));
+});
+
+/** How far the flowers are open. */
+export const openness = (grown: F): F => smoothstep(0.54, 0.92, grown);
 
 /** Colours of one plant, mixed per vertex. */
 export interface PlantColors {
@@ -103,24 +134,33 @@ export function plantColors(
     region.mul(0.5).add(other.mul(0.5)),
   );
   const bright = third.mul(0.34).add(0.84);
-  const awake = smoothstep(0.08, 0.7, grown);
+  const alive = smoothstep(0.08, 0.42, grown);
+  const lush = smoothstep(0.5, 0.95, grown);
+  // Asleep the greens are muted. They get deeper and warmer with the flowers.
+  const mute = (color: V3): V3 =>
+    mix(
+      mix(vec3(luminance(color)).mul(vec3(1, 1.02, 0.8)), color, 0.72).mul(0.86),
+      color.mul(vec3(1.04, 1.1, 0.9)),
+      lush,
+    );
   const faded = row(ROW.dry).rgb;
-  const dry = mix(faded, vec3(luminance(faded)).mul(vec3(1.1, 1, 0.84)), 0.42).mul(bright).mul(0.82);
-  const dark = row(ROW.leafDark).rgb.mul(tint).mul(bright);
-  const light = row(ROW.leafLight).rgb.mul(tint).mul(bright);
+  const dry = mix(faded, vec3(luminance(faded)).mul(vec3(1.1, 1, 0.84)), 0.42)
+    .mul(bright)
+    .mul(0.82);
+  const dark = mute(row(ROW.leafDark).rgb.mul(tint).mul(bright));
+  const light = mute(row(ROW.leafLight).rgb.mul(tint).mul(bright));
   const a = row(ROW.flowerA);
   const b = row(ROW.flowerB).rgb;
   const own = mix(a.rgb, b, smoothstep(0.35, 0.65, other).mul(0.45));
   const mixed = other.lessThan(a.w).select(accent(third), own);
   const pale = mix(b, a.rgb, 0.12);
   const flowerLight = other.lessThan(a.w).select(accent(third).mul(1.15).add(0.04), pale);
-  const wither = vec3(0.3, 0.22, 0.12);
-  const open = smoothstep(0.3, 0.85, grown);
+
   return {
-    dark: mix(dry.mul(0.45), dark, awake),
-    light: mix(dry, light, awake),
-    flower: mix(wither.mul(0.6), mixed, open),
-    flowerLight: mix(wither, flowerLight, open),
+    dark: mix(dry.mul(0.45), dark, alive),
+    light: mix(dry, light, alive),
+    flower: mixed,
+    flowerLight,
     barkDark: row(ROW.barkDark).rgb.mul(bright),
     barkLight: row(ROW.barkLight).rgb.mul(bright),
   };

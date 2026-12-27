@@ -89,7 +89,16 @@ function drawInlay({ pen, d, plan }: Site): void {
   const r = 1.7 + 0.6 * ((seed * 3.7) % 1);
   const ring = (inner: number, outer: number, surface: Paint, lift: number): void => {
     use(pen, surface, 0.95, seed);
-    pen.lathe(0, top + lift, 0, profile([[outer, 0], [inner, 0]]), 24);
+    pen.lathe(
+      0,
+      top + lift,
+      0,
+      profile([
+        [outer, 0],
+        [inner, 0],
+      ]),
+      24,
+    );
   };
   pen.on(plan, () => {
     const warm = d.deck.name === 'timber' ? paint('paving', [1, 0.96, 0.9], 0.4) : d.soffit;
@@ -120,7 +129,7 @@ function drawTerrace(site: Site): void {
   }
   const pick = (seed * 7.77) % 1;
   if (deep > 1.7 && pick < 0.72) {
-    const half: Pair = [Math.min(hw - 0.5, 3.1 + 1.6 * seed), (deep - 0.15) / 2 + 0.12];
+    const half: Pair = [Math.min(hw - 0.5, 3.1 + 1.6 * seed), (deep - 0.15) / 2];
     const x = (hw - half[0] - 0.4) * (pick < 0.36 ? 1 : -1);
     const o = -hd + half[1] + 0.1;
     const height = (s: number, z: number): number => {
@@ -132,14 +141,42 @@ function drawTerrace(site: Site): void {
       drawLeaf(pen, x, o, half, 2.5, height, paint('solar'), d.shell, d.soffit, lod);
       if (lod >= 2) return;
       for (const t of [-0.55, 0.55]) {
-        drawTree(pen, x + half[0] * t, o - 0.1, top, (s, z) => height(s, z) - 0.06, [half[0] * 0.33, half[1] * 0.6], d.shell, lod, 4, 0.06);
+        drawTree(
+          pen,
+          x + half[0] * t,
+          o - 0.1,
+          top,
+          (s, z) => height(s, z) - 0.06,
+          [half[0] * 0.33, half[1] * 0.6],
+          d.shell,
+          lod,
+          4,
+          0.06,
+        );
       }
       if (lod === 0) {
         use(pen, d.soffit, 0.8, seed);
-        pen.block(x - half[0] * 0.45, x + half[0] * 0.45, top + 0.36, top + 0.43, o - 0.1, o + 0.36, 63, 0.02);
+        pen.block(
+          x - half[0] * 0.45,
+          x + half[0] * 0.45,
+          top + 0.36,
+          top + 0.43,
+          o - 0.1,
+          o + 0.36,
+          63,
+          0.02,
+        );
         use(pen, d.shell, 0.7, seed);
         for (const t of [-0.32, 0.32]) {
-          pen.block(x + half[0] * t - 0.08, x + half[0] * t + 0.08, top, top + 0.36, o - 0.05, o + 0.3, FRONT | LEFT | RIGHT);
+          pen.block(
+            x + half[0] * t - 0.08,
+            x + half[0] * t + 0.08,
+            top,
+            top + 0.36,
+            o - 0.05,
+            o + 0.3,
+            FRONT | LEFT | RIGHT,
+          );
         }
       }
     });
@@ -190,7 +227,10 @@ function drawBed(site: Site, edge: Path, reach: number, salt: number): void {
     const rows = lod === 0 ? 2 : 1;
     pen.grid(rows, columns, (i, j): Spot => {
       const t = i / rows;
-      const mound = lod === 0 ? Math.sin(Math.PI * t) * (0.16 + 0.12 * Math.sin(j * 1.9 + i * 2 + seed * 30)) : 0;
+      const mound =
+        lod === 0
+          ? Math.sin(Math.PI * t) * (0.16 + 0.12 * Math.sin(j * 1.9 + i * 2 + seed * 30))
+          : 0;
       return [at(j) * length, top + 0.22 + mound, lerp(inner(at(j)) + 0.05, -0.16, t)];
     });
     if (site.anchors && lod === 0) {
@@ -214,10 +254,36 @@ function drawGlassHouse({ pen, d, lod }: Site, s: number, o: number, r: number):
   const { top } = d;
   const segments = lod === 0 ? 12 : lod === 1 ? 6 : 4;
   use(pen, d.shell, 0.9);
-  pen.lathe(s, top, o, profile([[r, 0], [r + 0.03, 0.26], [r - 0.06, 0.36]], 1.2), segments);
+  pen.lathe(
+    s,
+    top,
+    o,
+    profile(
+      [
+        [r, 0],
+        [r + 0.03, 0.26],
+        [r - 0.06, 0.36],
+      ],
+      1.2,
+    ),
+    segments,
+  );
   if (lod === 0) {
     use(pen, paint('planter'), 0.8);
-    pen.lathe(s, top, o, profile([[r - 0.1, 0.3], [r * 0.6, 0.62], [0, 0.85]], 1.4), 9);
+    pen.lathe(
+      s,
+      top,
+      o,
+      profile(
+        [
+          [r - 0.1, 0.3],
+          [r * 0.6, 0.62],
+          [0, 0.85],
+        ],
+        1.4,
+      ),
+      9,
+    );
   }
   const rise = r * 1.25;
   const steps = lod === 0 ? 5 : 2;
@@ -233,7 +299,11 @@ function drawGlassHouse({ pen, d, lod }: Site, s: number, o: number, r: number):
   for (let k = 0; k < 6; k++) {
     const angle = (Math.PI * 2 * k) / 6;
     pen.tube(
-      arc.map(([a, y]): Spot => [s + Math.sin(angle) * (a + 0.02), top + y, o + Math.cos(angle) * (a + 0.02)]),
+      arc.map(([a, y]): Spot => [
+        s + Math.sin(angle) * (a + 0.02),
+        top + y,
+        o + Math.cos(angle) * (a + 0.02),
+      ]),
       0.028,
       3,
     );
@@ -291,7 +361,18 @@ function drawPenthouse(site: Site): void {
         [-0.62, -0.7],
         [0.62, -0.7],
       ] as const) {
-        drawTree(pen, a * hw, b * hd, top, (s, o) => height(s, o) - 0.06, [1.3, 0.9], d.shell, lod, 4, 0.1);
+        drawTree(
+          pen,
+          a * hw,
+          b * hd,
+          top,
+          (s, o) => height(s, o) - 0.06,
+          [1.3, 0.9],
+          d.shell,
+          lod,
+          4,
+          0.1,
+        );
       }
     }
   });
@@ -348,7 +429,14 @@ function drawBoat(site: Site, glass: boolean): void {
   const back = straight(lot, [hw, -hd], [-hw, -hd]);
   for (let n = 0; n < spans; n++) {
     const middle = -hw + half * (2 * n + 1);
-    const surface = (from: number, to: number, raise: number, material: Paint, steps: number, ends: Pair = [-1, 1]): void => {
+    const surface = (
+      from: number,
+      to: number,
+      raise: number,
+      material: Paint,
+      steps: number,
+      ends: Pair = [-1, 1],
+    ): void => {
       use(pen, material, 1, seed);
       for (const hand of [-1, 1]) {
         pen.grid(steps, columns, (i, j): Spot => {
@@ -383,10 +471,10 @@ function drawBoat(site: Site, glass: boolean): void {
         // Rows of plants with a path between them.
         for (const side of [-0.62, 0, 0.62]) {
           pen.grid(8, 3, (i, j): Spot => {
-            const lift = Math.sin((Math.PI * j) / 3) * Math.min(1, Math.sin((Math.PI * i) / 8) * 3);
+            const bush = Math.sin((Math.PI * j) / 3) * Math.min(1, Math.sin((Math.PI * i) / 8) * 3);
             return [
               middle + half * (side + 0.2 * ((2 * j) / 3 - 1)),
-              top + 0.02 + lift * (0.75 + 0.3 * Math.sin(i * 2.1 + side * 5)),
+              top + 0.02 + bush * (0.75 + 0.3 * Math.sin(i * 2.1 + side * 5)),
               hd * 0.8 * (1 - i / 4),
             ];
           });
@@ -399,7 +487,12 @@ function drawBoat(site: Site, glass: boolean): void {
           use(pen, d.wall, 0.95, seed);
           const c = wall === front ? hw + middle : hw - middle;
           const k = wall === front ? 1 : 0.86;
-          pen.quad([c - half, top, 0], [c + half, top, 0], [c + half * 0.55, top + rise * curve(0.55) * k, 0], [c - half * 0.55, top + rise * curve(0.55) * k, 0]);
+          pen.quad(
+            [c - half, top, 0],
+            [c + half, top, 0],
+            [c + half * 0.55, top + rise * curve(0.55) * k, 0],
+            [c - half * 0.55, top + rise * curve(0.55) * k, 0],
+          );
         });
       }
       continue;
@@ -411,17 +504,38 @@ function drawBoat(site: Site, glass: boolean): void {
         const height = main ? rise * (glass ? 0.8 : 0.66) : 1.7;
         const kind = glass ? 'basket' : d.opening === 'disc' || power < 1.9 ? 'parabola' : 'round';
         if (main || rise > 3) {
-          holes.push({ hole: makeHole(width, height, kind, lod === 0 ? 10 : 6), s: c, y: top + 0.35 });
+          holes.push({
+            hole: makeHole(width, height, kind, lod === 0 ? 10 : 6),
+            s: c,
+            y: top + 0.35,
+          });
         }
         use(pen, d.wall, 0.98, seed);
         const line = (s: number): number => top + rise * curve((s - c) / half) * k;
         if (lod >= 2) pen.pierced(c - half, c + half, top - 0.05, line, [], half / 1.5);
-        else pen.pierced(c - half, c + half, top - 0.05, line, lod === 0 ? holes : [], half / (lod === 0 ? 7 : 3));
+        else
+          pen.pierced(
+            c - half,
+            c + half,
+            top - 0.05,
+            line,
+            lod === 0 ? holes : [],
+            half / (lod === 0 ? 7 : 3),
+          );
         for (const hole of holes) {
           drawWindow(
             pen,
             hole,
-            { reveal: d.shell, frame: d.frame, glazing: 'grid', depth: 0.32, flare: 0.14, lip: main, lit: main && d.glow, coarse: !main },
+            {
+              reveal: d.shell,
+              frame: d.frame,
+              glazing: 'grid',
+              depth: 0.32,
+              flare: 0.14,
+              lip: main,
+              lit: main && d.glow,
+              coarse: !main,
+            },
             (seed * 3.3) % 1,
             lod,
           );
@@ -485,7 +599,14 @@ function drawSheds(site: Site): void {
     // t runs from the low to the high edge of a shed.
     const x = (t: number): number => (hand > 0 ? -hw + width * (n + t) : hw - width * (n + t));
     pen.on(plan, () => {
-      const sheet = (from: number, to: number, raise: number, material: Paint, steps: number, inset: number): void => {
+      const sheet = (
+        from: number,
+        to: number,
+        raise: number,
+        material: Paint,
+        steps: number,
+        inset: number,
+      ): void => {
         use(pen, material, 1, seed);
         pen.grid(steps, 1, (i, j): Spot => {
           const t = lerp(from, to, i / steps);
@@ -493,7 +614,14 @@ function drawSheds(site: Site): void {
           return [x(t), top + rise * curve(t) + raise, o];
         });
       };
-      sheet(0, 1, 0, d.shell.name === 'ceramic' ? d.shell : paint('copper', [1, 1, 1], 0.5), rows, 0.02);
+      sheet(
+        0,
+        1,
+        0,
+        d.shell.name === 'ceramic' ? d.shell : paint('copper', [1, 1, 1], 0.5),
+        rows,
+        0.02,
+      );
       if (lod < 2) sheet(0.12, 0.9, 0.05, paint('solar'), lod === 0 ? 5 : 2, 0.7);
       const s = x(1) - 0.002 * hand;
       const low = top + (n === count - 1 ? 0 : rise * curve(0));
@@ -507,7 +635,14 @@ function drawSheds(site: Site): void {
         else pen.quad([s, low, a], [s, low, b], [s, high, b], [s, high, a]);
         if (lod > 0 || k === 0) continue;
         use(pen, d.frame, 0.9, seed);
-        pen.tube([[s + 0.02 * hand, low, a], [s + 0.02 * hand, high, a]], 0.035, 4);
+        pen.tube(
+          [
+            [s + 0.02 * hand, low, a],
+            [s + 0.02 * hand, high, a],
+          ],
+          0.035,
+          4,
+        );
       }
     });
     for (const wall of [front, back]) {
@@ -533,7 +668,14 @@ function drawSheds(site: Site): void {
           drawWindow(
             pen,
             hole,
-            { reveal: d.shell, frame: d.frame, glazing: 'plain', depth: 0.25, flare: 0.1, lip: true },
+            {
+              reveal: d.shell,
+              frame: d.frame,
+              glazing: 'plain',
+              depth: 0.25,
+              flare: 0.1,
+              lip: true,
+            },
             (seed + n * 0.3) % 1,
             lod,
           );
@@ -545,7 +687,13 @@ function drawSheds(site: Site): void {
           points.push([s, line(s)]);
         }
         use(pen, d.shell, 1, seed);
-        pen.ribbon(outline(points), 0, 0, main && lod === 0 ? SHED_RIM : RIM_COARSE, main ? 0 : -0.08);
+        pen.ribbon(
+          outline(points),
+          0,
+          0,
+          main && lod === 0 ? SHED_RIM : RIM_COARSE,
+          main ? 0 : -0.08,
+        );
       });
     }
   }
@@ -578,14 +726,22 @@ function drawDome(site: Site): void {
     const e = Math.cos(angle);
     const k = wide ? (Math.abs(c) ** 2.6 + Math.abs(e) ** 2.6) ** (-1 / 2.6) : 1;
     const q = Math.cos((t * Math.PI) / 2) ** 0.92;
-    return [c * k * (ru * q + raise), top + 0.35 + rise * Math.sin((t * Math.PI) / 2) ** 1.05 + raise * t, e * k * (rd * q + raise)];
+    return [
+      c * k * (ru * q + raise),
+      top + 0.35 + rise * Math.sin((t * Math.PI) / 2) ** 1.05 + raise * t,
+      e * k * (rd * q + raise),
+    ];
   };
   const cover = d.roof.name === 'solar' ? paint('solar') : d.roof;
   pen.on(plan, () => {
     use(pen, d.shell, 0.95, seed);
     if (lod < 3) {
       pen.grid(lod === 0 ? 3 : 1, lod === 0 ? 30 : petals, (i, j): Spot => {
-        const [s, , o] = point(-Math.PI + (Math.PI * 2 * j) / (lod === 0 ? 30 : petals), 0, lod === 0 ? 0.12 - 0.05 * i : 0.06);
+        const [s, , o] = point(
+          -Math.PI + (Math.PI * 2 * j) / (lod === 0 ? 30 : petals),
+          0,
+          lod === 0 ? 0.12 - 0.05 * i : 0.06,
+        );
         return [s, top + (lod === 0 ? [0, 0.3, 0.42, 0.36][i]! : i * 0.4), o];
       });
     }
@@ -593,20 +749,69 @@ function drawDome(site: Site): void {
       const a0 = -Math.PI + (Math.PI * 2 * p) / petals;
       const a1 = a0 + (Math.PI * 2) / petals;
       const clear = p % 2 === 1;
-      use(pen, clear ? paint('window') : cover, clear ? 0.9 : 1, clear ? (seed * 11 + p * 0.31) % 1 : seed);
-      pen.grid(rows, around, (i, j) => point(lerp(a0, a1, j / around), (i / rows) * 0.97, clear ? -0.05 : 0));
+      use(
+        pen,
+        clear ? paint('window') : cover,
+        clear ? 0.9 : 1,
+        clear ? (seed * 11 + p * 0.31) % 1 : seed,
+      );
+      pen.grid(rows, around, (i, j) =>
+        point(lerp(a0, a1, j / around), (i / rows) * 0.97, clear ? -0.05 : 0),
+      );
       if (lod > 0) continue;
       use(pen, d.shell, 1, seed);
-      pen.tube(Array.from({ length: rows + 1 }, (_, i) => point(a0, (i / rows) * 0.97, 0.02)), [0.13, 0.06], 5);
+      pen.tube(
+        Array.from({ length: rows + 1 }, (_, i) => point(a0, (i / rows) * 0.97, 0.02)),
+        [0.13, 0.06],
+        5,
+      );
     }
     if (lod >= 2) return;
     // A small lantern lets the warm air out.
     use(pen, d.shell, 1, seed);
     const y = top + 0.3 + rise;
-    pen.lathe(0, y, 0, profile([[0.55, -0.1], [0.5, 0.06], [0.36, 0.1]], 1.2), lod === 0 ? 10 : 5);
+    pen.lathe(
+      0,
+      y,
+      0,
+      profile(
+        [
+          [0.55, -0.1],
+          [0.5, 0.06],
+          [0.36, 0.1],
+        ],
+        1.2,
+      ),
+      lod === 0 ? 10 : 5,
+    );
     use(pen, paint('emissive', [1, 0.76, 0.46], 0), 1, 0.45);
-    pen.lathe(0, y, 0, profile([[0.34, 0.08], [0.34, 0.6]]), lod === 0 ? 10 : 5);
+    pen.lathe(
+      0,
+      y,
+      0,
+      profile([
+        [0.34, 0.08],
+        [0.34, 0.6],
+      ]),
+      lod === 0 ? 10 : 5,
+    );
     use(pen, d.shell, 1, seed);
-    pen.lathe(0, y, 0, profile([[0.3, 0.58], [0.56, 0.62], [0.5, 0.72], [0.12, 0.92], [0.03, 1.5], [0, 1.55]], 1), lod === 0 ? 10 : 5);
+    pen.lathe(
+      0,
+      y,
+      0,
+      profile(
+        [
+          [0.3, 0.58],
+          [0.56, 0.62],
+          [0.5, 0.72],
+          [0.12, 0.92],
+          [0.03, 1.5],
+          [0, 1.55],
+        ],
+        1,
+      ),
+      lod === 0 ? 10 : 5,
+    );
   });
 }
