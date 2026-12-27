@@ -1,3 +1,4 @@
+import { paintedWalls } from '../architecture/building.ts';
 import { CHUNK_SIZE, chunkOrigin } from '../chunks.ts';
 import type { Lot } from '../plan/buildings.ts';
 import { HALF, START, TERRAIN_HALF, WATER_LEVEL, type DistrictId } from '../plan/layout.ts';
@@ -445,18 +446,22 @@ function facade(s: Scatter, lot: Lot): void {
     { angle: Math.PI, half: lot.depth / 2, span: lot.width / 2 },
     { angle: -Math.PI / 2, half: lot.width / 2, span: lot.depth / 2 },
   ];
+  const painted = paintedWalls(lot);
   for (const [i, { angle, half, span }] of walls.entries()) {
     const yaw = lot.facing + angle;
+    // Nothing climbs over a mural, and the bed in front of it stays low.
+    const mural = (i === 1 && painted.left) || (i === 3 && painted.right);
     const place = (out: number, side: number): [number, number] => [
       lot.x + Math.cos(yaw) * (half + out) - Math.sin(yaw) * side,
       lot.z + Math.sin(yaw) * (half + out) + Math.cos(yaw) * side,
     ];
     // The street side keeps its doors and windows free, so vines only climb at its corners.
-    const count = rng.chance(lush * (i === 0 ? 0.55 : 1))
-      ? i === 0
-        ? 1
-        : Math.max(1, Math.round(span / 3))
-      : 0;
+    const count =
+      !mural && rng.chance(lush * (i === 0 ? 0.55 : 1))
+        ? i === 0
+          ? 1
+          : Math.max(1, Math.round(span / 3))
+        : 0;
     for (let k = 0; k < count; k++) {
       const flowering = rng.chance(0.4);
       const kind: PlantKind = flowering ? 'bougainvillea' : 'ivy';
@@ -501,7 +506,8 @@ function facade(s: Scatter, lot: Lot): void {
       const [wx, wz] = place(0.02, side);
       const strip = i === 0 ? clamp(plan.streetEdge.sample(wx, wz), 0.5, 1.5) : 1.3;
       const { radius } = PLANT_SIZE[kind];
-      const scale = clamp((strip * 0.62) / radius, 0.42, 0.82) * rng.range(0.85, 1.12);
+      const full = clamp((strip * 0.62) / radius, 0.42, 0.82) * rng.range(0.85, 1.12);
+      const scale = mural ? Math.max(0.37, full * 0.62) : full;
       const r = radius * scale;
       const spot = side + rng.range(-0.1, 0.1);
       side += Math.max(0.5, r * 1.3);

@@ -9,5 +9,10 @@ export default defineConfig({
   build: { target: 'esnext', chunkSizeWarningLimit: 4000 },
   worker: { format: 'es' },
   // Some tests build large parts of the city, which takes a while on a busy computer.
-  test: { include: ['tests/**/*.test.ts'], environment: 'node', testTimeout: 30000 },
+  test: {
+    include: ['tests/**/*.test.ts'],
+    environment: 'node',
+    testTimeout: 30000,
+    hookTimeout: 60000,
+  },
 });

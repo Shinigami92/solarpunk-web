@@ -1340,6 +1340,14 @@ const MURALS: Record<Lot['district'], number> = {
   wetlands: 0.3,
 };
 
+/** Whether the right and the left wall of a house carry a painting that plants should not cover. */
+export function paintedWalls(lot: Lot): { right: boolean; left: boolean } {
+  if (lot.floors === 0 || lot.roof === 'tower') return { right: false, left: false };
+  const d = designBuilding(lot);
+  const [right, left] = sideWalls({ d, marks: trace(d, 0).marks });
+  return { right: right?.mural !== undefined, left: left?.mural !== undefined };
+}
+
 /** Packs the size and the motif of a painting into one number for the shader. */
 function planMurals(site: Site): Mural[] {
   const { d } = site;
@@ -1355,7 +1363,7 @@ function planMurals(site: Site): Mural[] {
 }
 
 /** The free parts of the right and left wall. */
-function sideWalls({ d, marks }: Site): (SideWall | undefined)[] {
+function sideWalls({ d, marks }: Pick<Site, 'd' | 'marks'>): (SideWall | undefined)[] {
   const wide = d.kind === 'waves' || d.kind === 'lattice';
   const start = marks.right0 + (wide && d.trellis <= 0 && d.corners[1] > 0.6 ? 2.6 : 0.4);
   const gap = d.attached ? 4.4 : 3.4;
