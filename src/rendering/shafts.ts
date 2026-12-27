@@ -1,0 +1,92 @@
+import {
+  Fn,
+  If,
+  Loop,
+  cameraPosition,
+  exp,
+  float,
+  fract,
+  getViewPosition,
+  interleavedGradientNoise,
+  max,
+  min,
+  normalize,
+  screenCoordinate,
+  step,
+  texture,
+  uniform,
+  uv,
+  vec3,
+  vec4,
+} from 'three/tsl';
+import type { DepthTexture, Node, PerspectiveCamera } from 'three/webgpu';
+import type { Atmosphere } from './atmosphere.ts';
+
+const REACH = 170;
+
+/** Sunlight in hazy air, marched through both shadow cascades of the sun. */
+export function lightShafts(
+  depth: { sample(uv: Node<'vec2'>): Node<'vec4'> },
+  camera: PerspectiveCamera,
+  atmosphere: Atmosphere,
+  steps: number,
+): Node<'vec4'> {
+  const projectionInverse = uniform(camera.projectionMatrixInverse);
+  const world = uniform(camera.matrixWorld);
+  const frame = uniform(0).onFrameUpdate(({ frameId }) => frameId % 64);
+  const { sun } = atmosphere;
+  const matrices = [0, 1].map((i) =>
+    uniform(sun.shadow.getMatrix(i)).onRenderUpdate(() => sun.shadow.getMatrix(i)),
+  );
+  const strength = uniform(1);
+
+  return Fn(() => {
+    // The shadow map exists only after the first shadow pass, so it is looked up while building.
+    const map = sun.shadow.map?.depthTexture as DepthTexture | undefined;
+    if (!map) return vec4(0);
+    const view = getViewPosition(uv(), depth.sample(uv()).r, projectionInverse).toVar();
+    const end = world.mul(vec4(view, 1)).xyz.toVar();
+    const ray = end.sub(cameraPosition).toVar();
+    const reach = min(ray.length(), REACH).toVar();
+    const direction = normalize(ray).toVar();
+    const noise = fract(
+      interleavedGradientNoise(screenCoordinate.xy).add(frame.mul(0.618034)),
+    ).toVar();
+    const lit = float(0).toVar();
+    Loop({ start: 0, end: steps, type: 'int', condition: '<' }, ({ i }) => {
+      const t = float(i).add(noise).div(steps).toVar();
+      // More samples close to the camera, where shafts have the most detail.
+      const distance = t.mul(t).mul(reach).toVar();
+      const width = t.mul(2).mul(reach).div(steps);
+      const place = cameraPosition.add(direction.mul(distance)).toVar();
+      const visible = float(1).toVar();
+      const inside = (coord: Node<'vec3'>, from: number): Node<'bool'> =>
+        coord.x
+          .greaterThan(from + 0.002)
+          .and(coord.x.lessThan(from + 0.498))
+          .and(coord.y.greaterThan(0.002))
+          .and(coord.y.lessThan(0.998))
+          .and(coord.z.greaterThan(0))
+          .and(coord.z.lessThan(1));
+      const project = (matrix: (typeof matrices)[number]): Node<'vec3'> => {
+        const p = matrix.mul(vec4(place, 1));
+        return vec3(p.x, p.y.oneMinus(), p.z);
+      };
+      const near = project(matrices[0]!).toVar();
+      const far = project(matrices[1]!).toVar();
+      const compare = (coord: Node<'vec3'>): Node<'float'> =>
+        (texture(map, coord.xy) as unknown as { compare(z: Node<'float'>): Node<'float'> })
+          .compare(coord.z)
+          .toVar();
+      If(inside(near, 0), () => {
+        visible.assign(compare(near));
+      }).ElseIf(inside(far, 0.5), () => {
+        visible.assign(compare(far));
+      });
+      const density = exp(max(place.y, 0).div(-55)).mul(step(-0.5, place.y));
+      lit.addAssign(visible.mul(density).mul(width));
+    });
+    const glow = atmosphere.sunGlow(direction).add(0.02);
+    return vec4(atmosphere.sunColor.mul(lit).mul(glow).mul(strength).mul(0.00085), 1);
+  })();
+}

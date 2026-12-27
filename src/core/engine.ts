@@ -1,16 +1,4 @@
-import {
-  Color,
-  DirectionalLight,
-  FogExp2,
-  GPUTimer,
-  HemisphereLight,
-  Mesh,
-  MeshStandardNodeMaterial,
-  PerspectiveCamera,
-  PlaneGeometry,
-  Scene,
-  WebGPURenderer,
-} from 'three/webgpu';
+import { GPUTimer, PerspectiveCamera, Scene, WebGPURenderer } from 'three/webgpu';
 import { attribute, luminance, mix, vec3 } from 'three/tsl';
 import { CONFIG } from '../config.ts';
 import { CameraRig } from '../player/camera.ts';
@@ -21,8 +9,12 @@ import { City } from '../world/city.ts';
 import { Director } from '../gameplay/director.ts';
 import { createGoals } from '../gameplay/goals.ts';
 import { Progress, type Ability } from '../gameplay/state.ts';
+import { Atmosphere } from '../rendering/atmosphere.ts';
 import { BloomTexture } from '../rendering/bloom-texture.ts';
 import { GoalView } from '../rendering/goal-view.ts';
+import { createPrepass, Pipeline } from '../rendering/pipeline.ts';
+import { createWater } from '../rendering/water.ts';
+import { updateWind } from '../rendering/wind.ts';
 import { DISTRICTS, SITES, START } from '../world/plan/layout.ts';
 import type { CompassMark, FrameStats, GameEvents, GameHandle } from './bridge.ts';
 import { createDebugApi, type DebugApi } from './debug.ts';
@@ -79,23 +71,9 @@ export async function createGame(
   const physics = await Physics.create(city.plan);
 
   const scene = new Scene();
-  const haze = new Color(0xefd2a4);
-  scene.background = haze;
-  scene.fog = new FogExp2(haze, 0.00085);
   const camera = new PerspectiveCamera(CONFIG.camera.fov, 1, CONFIG.camera.near, CONFIG.camera.far);
-  const sun = new DirectionalLight(0xffd29a, 5);
-  const sunOffset = { x: -150, y: 95, z: 90 };
-  sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
-  sun.shadow.camera.left = sun.shadow.camera.bottom = -110;
-  sun.shadow.camera.right = sun.shadow.camera.top = 110;
-  sun.shadow.camera.far = 420;
-  sun.shadow.normalBias = 0.25;
-  const water = new Mesh(
-    new PlaneGeometry(5200, 5200).rotateX(-Math.PI / 2),
-    new MeshStandardNodeMaterial({ color: 0x2f6f7c, roughness: 0.12, metalness: 0.1 }),
-  );
-  scene.add(sun, sun.target, new HemisphereLight(0xbcd8ff, 0x8d7350, 1.5), city.group, water);
+  const atmosphere = new Atmosphere(renderer, scene, 2048, 420);
+  scene.add(city.group);
 
   const input = new Input(canvas);
   const rig = new CameraRig(camera);
@@ -144,7 +122,16 @@ export async function createGame(
   const grey = luminance(albedo);
   city.material.colorNode = mix(mix(vec3(grey), albedo, 0.35).mul(0.8), albedo.mul(1.15), awake);
   const view = new GoalView(director);
-  scene.add(view.group);
+  const prepass = createPrepass(scene, camera);
+  const water = createWater(atmosphere, { steps: 26, depth: prepass.depth as never, awake });
+  scene.add(view.group, water);
+  const off = new URLSearchParams(window.location.search).get('off')?.split(',') ?? [];
+  const pipeline = new Pipeline(renderer, scene, camera, prepass, atmosphere, {
+    occlusion: !off.includes('occlusion'),
+    shafts: !off.includes('shafts'),
+    bloom: !off.includes('bloom'),
+    effectScale: 0.5,
+  });
 
   const resize = (): void => {
     const width = Math.max(1, window.innerWidth);
@@ -256,21 +243,15 @@ export async function createGame(
     bloom.update();
     view.update(running ? Math.min(delta / 1000, 0.1) : 0);
     publishHud(now);
-    // Whole texel steps keep the shadow edges still while the player moves.
-    const snap = 220 / 2048;
-    sun.target.position.set(
-      Math.round(player.position.x / snap) * snap,
-      Math.round(player.position.y),
-      Math.round(player.position.z / snap) * snap,
-    );
-    sun.position.copy(sun.target.position).add(sunOffset);
+    atmosphere.update(camera);
+    updateWind(Math.min(delta / 1000, 0.1));
 
     const measure = !timing;
     if (measure) {
       timing = true;
       timer.begin();
     }
-    renderer.render(scene, camera);
+    pipeline.render();
     if (measure) {
       void timer.end().then((result) => {
         gpuTime = result?.delta ?? null;
@@ -316,6 +297,7 @@ export async function createGame(
   onProgress({ value: 0.92, label: 'Preparing materials' });
   rig.update(player, 1, input.yaw, input.pitch, 0);
   await renderer.compileAsync(scene, camera);
+  pipeline.render();
   last = performance.now();
   await renderer.setAnimationLoop(frame);
   onProgress({ value: 1, label: 'Ready' });
@@ -328,6 +310,7 @@ export async function createGame(
       start: resume,
       ground: (x, z) => city.plan.height.sample(x, z),
       stats: () => stats,
+      dusk: (value) => atmosphere.setDusk(value),
       settled: () => city.settled(player.position.x, player.position.z),
       cut: () => rig.cut(),
     });
@@ -362,6 +345,8 @@ export async function createGame(
       void renderer.setAnimationLoop(null);
       events.clear();
       input.dispose();
+      pipeline.dispose();
+      atmosphere.dispose();
       physics.dispose();
       city.dispose();
       renderer.dispose();

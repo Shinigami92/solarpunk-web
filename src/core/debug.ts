@@ -39,6 +39,8 @@ export interface DebugHost {
   ground(x: number, z: number): number;
   stats(): FrameStats;
   settled(): boolean;
+  /** Time of day, 0 is a golden afternoon and 1 is blue hour. */
+  dusk(value: number): void;
   cut(): void;
 }
 
@@ -93,6 +95,7 @@ export function createDebugApi(host: DebugHost) {
       yaw: input.yaw,
       pitch: input.pitch,
     }),
+    dusk: (value: number) => host.dusk(value),
     stats: () => host.stats(),
     /** Positions of everything that can be collected, planted or used. */
     goals: () => ({ ...director.goals, controls: director.controls }),

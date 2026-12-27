@@ -85,12 +85,13 @@ describe('player', () => {
   });
 
   it('glides far from a high place and lands safely', () => {
-    const player = spawn(START.x, START.z, 45);
+    // Over the fields in the south, where no skyscraper stands in the way.
+    const player = spawn(-120, 560, 45);
     const { x, z } = player.position;
     let time = 0;
     for (; time < 90 && !(player.grounded && time > 1); time += STEP) {
       const jump = Math.abs(time - 0.3) < STEP / 2;
-      player.step(STEP, intent({ jump, moveZ: 1 }), START.yaw, -0.08);
+      player.step(STEP, intent({ jump, moveZ: 1 }), Math.PI / 2, -0.08);
     }
     expect(player.mode).toBe('walk');
     expect(Math.hypot(player.position.x - x, player.position.z - z)).toBeGreaterThan(150);

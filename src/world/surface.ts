@@ -27,6 +27,9 @@ export const SURFACES = [
   'rock', // natural rock for cliffs and river banks
   'mosaic', // small colourful ceramic pieces
   'emissive', // glowing glass of lamps, strength from the seed
+  'ceramic', // smooth white composite panels with fine seams, for futuristic shells
+  'curtain', // glass facade of towers: floors of 3.4 m, panes and generated rooms from uv in metres
+  'lightline', // thin lines of light in facades and railings, coloured by the vertex colour
 ] as const;
 
 export type SurfaceName = (typeof SURFACES)[number];

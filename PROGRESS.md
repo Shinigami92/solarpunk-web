@@ -10,6 +10,9 @@ Read this first when starting or resuming. The task is in `prompt.md`.
   - materials: `src/rendering/materials/`, `lab/materials/`, port 47932
   - plants: `src/world/vegetation/`, `src/rendering/plants/`, `lab/plants/`, port 47933
   - sound: `src/audio/`, `lab/audio/`, port 47934
+  - skyscrapers (started 01:51): `src/world/towers/`, `lab/towers/`, port 47935
+- **Wish of the user from 01:49: skyscrapers and a futuristic look.** Done so far: 71 tower lots in the plan (`roof: 'tower'`, see `SKYLINES` in `src/world/plan/buildings.ts`), surfaces `ceramic`, `curtain`, `lightline`, art direction passed on to the agents
+- **Done in the main session:** atmosphere, light shafts, image pipeline, water. Next: terrain material with crisp streets, then integration of the agents' work
 - **After that:** integrate their results, then an agent for street furniture, stalls, tram and boats, and one for residents
 - **Known flaws:** houses block the view from the start terrace, river banks show 2 m steps, the river gap at the western border shows the sky, toasts cover the map
 
@@ -48,6 +51,9 @@ Read this first when starting or resuming. The task is in `prompt.md`.
 - The debug object is `window.debugGame`. `window.game` is the canvas, because browsers expose elements by id.
 - All static city geometry shares one vertex format and material, see `src/world/surface.ts`. The wind is in `src/rendering/wind.ts`.
 - Roofs of kind `terrace` lie exactly at `lot.y + lotHeight(floors)` and stay walkable, because goals and trellises depend on it.
+
+- `src/rendering/atmosphere.ts` keeps a small map of the sky for haze, reflections and ambient light. Set the render target before drawing a `QuadMesh`, or it draws to the canvas.
+- URL switches for measurements: `?debug&off=occlusion,shafts,bloom`.
 
 ## Open problems
 

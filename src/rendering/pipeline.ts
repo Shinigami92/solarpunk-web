@@ -1,0 +1,165 @@
+import {
+  Fn,
+  builtinAOContext,
+  clamp,
+  convertToTexture,
+  dot,
+  float,
+  fract,
+  luminance,
+  max,
+  mix,
+  mrt,
+  normalView,
+  pass,
+  pow,
+  renderOutput,
+  rtt,
+  screenUV,
+  sin,
+  smoothstep,
+  time,
+  uniform,
+  vec2,
+  vec3,
+  vec4,
+  velocity,
+} from 'three/tsl';
+import {
+  AgXToneMapping,
+  HalfFloatType,
+  RenderPipeline,
+  SRGBColorSpace,
+  UnsignedByteType,
+  type Node,
+  type PerspectiveCamera,
+  type Scene,
+  type WebGPURenderer,
+} from 'three/webgpu';
+import { bloom } from 'three/addons/tsl/display/BloomNode.js';
+import { ao } from 'three/addons/tsl/display/GTAONode.js';
+import { sharpen } from 'three/addons/tsl/display/SharpenNode.js';
+import { traa } from 'three/addons/tsl/display/TRAANode.js';
+import type { Atmosphere } from './atmosphere.ts';
+import { lightShafts } from './shafts.ts';
+
+export interface PipelineOptions {
+  occlusion: boolean;
+  shafts: boolean;
+  bloom: boolean;
+  /** Share of the full resolution for ambient occlusion and light shafts. */
+  effectScale: number;
+}
+
+/** Depth, normals and motion of everything solid, drawn before the main pass. */
+export function createPrepass(scene: Scene, camera: PerspectiveCamera) {
+  const before = pass(scene, camera);
+  before.transparent = false;
+  before.setMRT(mrt({ output: normalView, velocity }));
+  return {
+    pass: before,
+    depth: before.getTextureNode('depth'),
+    normal: before.getTextureNode(),
+    velocity: before.getTextureNode('velocity'),
+  };
+}
+
+export type Prepass = ReturnType<typeof createPrepass>;
+
+/** Everything between the scene and the screen. */
+export class Pipeline {
+  readonly exposure = uniform(1);
+  private readonly pipeline: RenderPipeline;
+  private readonly disposables: { dispose(): void }[] = [];
+
+  constructor(
+    renderer: WebGPURenderer,
+    scene: Scene,
+    camera: PerspectiveCamera,
+    prepass: Prepass,
+    atmosphere: Atmosphere,
+    options: PipelineOptions,
+  ) {
+    const { depth, normal } = prepass;
+    const main = pass(scene, camera);
+    this.disposables.push(prepass.pass, main);
+
+    if (options.occlusion) {
+      const occlusion = ao(depth, normal, camera);
+      occlusion.resolutionScale = options.effectScale;
+      occlusion.radius.value = 0.9;
+      occlusion.thickness.value = 1.2;
+      occlusion.distanceExponent.value = 1.4;
+      occlusion.scale.value = 1.15;
+      occlusion.samples.value = 12;
+      occlusion.useTemporalFiltering = true;
+      main.contextNode = builtinAOContext(occlusion.getTextureNode().sample(screenUV).r);
+      this.disposables.push(occlusion);
+    }
+
+    let color = main.getTextureNode() as unknown as Node<'vec4'>;
+    if (options.shafts) {
+      const shafts = rtt(lightShafts(depth as never, camera, atmosphere, 14), null, null, {
+        type: HalfFloatType,
+        depthBuffer: false,
+        resolutionScale: options.effectScale,
+      } as never);
+      color = vec4(color.rgb.add((shafts as unknown as Node<'vec4'>).rgb), 1);
+      this.disposables.push(shafts as unknown as { dispose(): void });
+    }
+
+    const resolved = traa(convertToTexture(color), depth, prepass.velocity, camera);
+    this.disposables.push(resolved);
+    let image = resolved as unknown as Node<'vec4'>;
+    if (options.bloom) {
+      const glow = bloom(image, 0.12, 0.6, 1.6);
+      image = vec4(image.rgb.add((glow as unknown as Node<'vec4'>).rgb), 1);
+      this.disposables.push(glow);
+    }
+
+    const mapped = rtt(
+      renderOutput(vec4(image.rgb.mul(this.exposure), 1), AgXToneMapping, SRGBColorSpace),
+      null,
+      null,
+      { type: UnsignedByteType, depthBuffer: false } as never,
+    );
+    const crisp = sharpen(mapped, 0.35);
+    this.disposables.push(crisp as unknown as { dispose(): void });
+    this.pipeline = new RenderPipeline(renderer);
+    this.pipeline.outputColorTransform = false;
+    this.pipeline.outputNode = grade(crisp as unknown as Node<'vec4'>, atmosphere.dusk);
+  }
+
+  render(): void {
+    this.pipeline.render();
+  }
+
+  dispose(): void {
+    for (const item of this.disposables) item.dispose();
+    this.pipeline.dispose();
+  }
+}
+
+/** Colour grading in display space: warm lights, teal shadows, a little more contrast. */
+const grade = (image: Node<'vec4'>, dusk: Node<'float'>): Node<'vec4'> =>
+  Fn(() => {
+    const color = clamp(image.rgb, 0, 1).toVar();
+    const light = luminance(color).toVar();
+    // AgX is soft and pale. This brings back contrast and colour without clipping.
+    const curve = color.mul(color).mul(vec3(3).sub(color.mul(2)));
+    color.assign(mix(color, curve, 0.42));
+    const saturation = mix(float(1.34), float(1.22), dusk);
+    color.assign(max(mix(vec3(luminance(color)), color, saturation), 0));
+    const shade = float(1).sub(smoothstep(0, 0.5, light));
+    const glow = smoothstep(0.45, 1, light);
+    const cool = mix(vec3(0.965, 1.005, 1.03), vec3(0.93, 0.98, 1.09), dusk);
+    color.mulAssign(mix(vec3(1), cool, shade));
+    color.mulAssign(mix(vec3(1), vec3(1.025, 1.0, 0.955), glow));
+    const edge = screenUV.sub(0.5).mul(vec2(1, 0.86));
+    color.mulAssign(float(1).sub(pow(dot(edge, edge).mul(1.55), 1.5).mul(0.55)));
+    const grain = fract(
+      sin(dot(screenUV.add(fract(time)), vec2(12.9898, 78.233))).mul(43758.5453),
+    ).sub(0.5);
+    color.addAssign(grain.mul(0.014));
+    return vec4(color, 1);
+  })();

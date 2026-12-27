@@ -5,8 +5,8 @@ import { CLEARINGS, districtAt, type Street, type WaterField } from './streets.t
 
 const SEED = 9091;
 
-/** Terraces are flat and can be walked on. Only they carry goals. */
-export type RoofKind = 'terrace' | 'gable' | 'dome' | 'vault';
+/** Terraces are flat and can be walked on. Only they carry goals. Towers are skyscrapers. */
+export type RoofKind = 'terrace' | 'gable' | 'dome' | 'vault' | 'tower';
 
 export interface Lot {
   /** Centre of the footprint. */
@@ -81,6 +81,64 @@ function pickRoof(chance: number, width: number, depth: number, x: number, z: nu
   return square > 0.75 ? 'dome' : 'vault';
 }
 
+/** Two groups of skyscrapers. They are highest in the middle, so that the skyline has a shape. */
+const SKYLINES = [
+  { x: 0, z: 0, radius: 330, floors: [30, 74], apart: 62 },
+  { x: 430, z: 270, radius: 260, floors: [16, 46], apart: 92 },
+] as const;
+
+function placeTowers(
+  streets: readonly Street[],
+  ground: GroundFields,
+  fits: (lot: Lot) => boolean,
+  place: (lot: Lot) => void,
+): void {
+  const rng = new Random(SEED + 7);
+  const towers: Lot[] = [];
+  for (const { line, width, kind } of streets) {
+    for (const side of [-1, 1]) {
+      for (let i = 1; i < line.at.length - 1; i++) {
+        const at = line.at[i]!;
+        if (at < 14 || at > line.length - 14) continue;
+        const x = line.x[i]!;
+        const z = line.z[i]!;
+        const skyline = SKYLINES.find((s) => Math.hypot(s.x - x, s.z - z) < s.radius);
+        if (!skyline || Math.hypot(x - GARDEN.x, z - GARDEN.z) < 150) continue;
+        const dx = line.x[i + 1]! - line.x[i - 1]!;
+        const dz = line.z[i + 1]! - line.z[i - 1]!;
+        const length = Math.hypot(dx, dz) || 1;
+        const nx = (-dz / length) * side;
+        const nz = (dx / length) * side;
+        const setback = width / 2 + (kind === 'avenue' ? 2.4 : 1.2);
+        const share = 1 - Math.hypot(skyline.x - x, skyline.z - z) / skyline.radius;
+        const [low, high] = skyline.floors;
+        const floors = Math.round((low + (high - low) * share ** 1.3) * rng.range(0.72, 1.12));
+        for (const size of [rng.range(27, 35), 23]) {
+          const depth = size * rng.range(0.85, 1);
+          const lot: Lot = {
+            x: x + nx * (setback + depth / 2),
+            z: z + nz * (setback + depth / 2),
+            y: ground.height.sample(x + nx * setback, z + nz * setback),
+            facing: Math.atan2(-nz, -nx),
+            width: size,
+            depth,
+            floors,
+            district: districtAt(x, z).id,
+            roof: 'tower',
+            seed: hash(SEED + 7, towers.length),
+          };
+          // Distance between towers lets light and views reach the streets.
+          if (towers.some((t) => Math.hypot(t.x - lot.x, t.z - lot.z) < skyline.apart)) break;
+          if (!fits(lot)) continue;
+          place(lot);
+          towers.push(lot);
+          break;
+        }
+      }
+    }
+  }
+}
+
 export function buildLots(streets: readonly Street[], ground: GroundFields): Lot[] {
   const rng = new Random(SEED);
   const lots: Lot[] = [];
@@ -107,10 +165,14 @@ export function buildLots(streets: readonly Street[], ground: GroundFields): Lot
       }
     }
     if (high - low > 6) return false;
-    return !taken.some(lot.x, lot.z, 32, (other) => lotsOverlap(lot, other, 0.1));
+    return !taken.some(lot.x, lot.z, 48, (other) => lotsOverlap(lot, other, 0.1));
   };
 
   const order = streets.toSorted((a, b) => b.width - a.width);
+  placeTowers(order, ground, fits, (lot) => {
+    lots.push(lot);
+    taken.add(lot.x, lot.z, lot);
+  });
   for (const { line, width, kind } of order) {
     for (const side of [-1, 1]) {
       let s = 3;

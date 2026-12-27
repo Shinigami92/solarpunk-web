@@ -31,7 +31,7 @@ export interface District {
 export const DISTRICTS: readonly District[] = [
   {
     id: 'centre',
-    name: 'Old Centre',
+    name: 'Spire Quarter',
     x: 0,
     z: 0,
     reach: 300,

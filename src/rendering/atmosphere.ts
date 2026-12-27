@@ -1,0 +1,237 @@
+import {
+  acos,
+  asin,
+  atan,
+  cameraPosition,
+  clamp,
+  cos,
+  dot,
+  exp,
+  float,
+  fog,
+  max,
+  mix,
+  normalize,
+  positionWorld,
+  pow,
+  sin,
+  smoothstep,
+  texture,
+  uniform,
+  uv,
+  vec2,
+  vec3,
+  vec4,
+} from 'three/tsl';
+import {
+  BackSide,
+  Color,
+  HalfFloatType,
+  LinearFilter,
+  LinearMipmapLinearFilter,
+  Mesh,
+  MeshBasicNodeMaterial,
+  NodeMaterial,
+  PMREMGenerator,
+  QuadMesh,
+  RenderTarget,
+  RepeatWrapping,
+  Scene,
+  SphereGeometry,
+  Vector3,
+  type Camera,
+  type Node,
+  type WebGPURenderer,
+} from 'three/webgpu';
+import { SunLight } from 'three/addons/lights/SunLight.js';
+import { SunLightNode } from 'three/addons/lights/SunLightNode.js';
+import { SkyMesh, SkyNode } from 'three/addons/objects/SkyMesh.js';
+import { clamp as clampNumber, lerp } from '../world/random.ts';
+
+SunLight.registerNode(SunLightNode);
+
+const TAU = Math.PI * 2;
+/** Direction the sun comes from, measured from +x towards +z. */
+const SUN_AZIMUTH = 2.6;
+const DAY_ELEVATION = 0.47;
+const DUSK_ELEVATION = 0.045;
+
+type SkySettings = Pick<
+  SkyNode,
+  | 'rayleigh'
+  | 'mieCoefficient'
+  | 'mieDirectionalG'
+  | 'cloudCoverage'
+  | 'cloudDensity'
+  | 'cloudElevation'
+  | 'cloudScale'
+  | 'cloudSpeed'
+  | 'sunPosition'
+  | 'showSunDisc'
+>;
+
+/** Sky, sun, ambient light and haze. Everything follows one value for the time of day. */
+export class Atmosphere {
+  readonly sun = new SunLight(0xffffff, 1);
+  readonly sky = new SkyMesh();
+  /** 0 is a golden afternoon, 1 is blue hour with all lamps lit. */
+  readonly dusk = uniform(0);
+  readonly sunDirection = uniform(new Vector3(0, 1, 0));
+  readonly sunColor = uniform(new Color());
+  /** Light scattered back by the city itself, seen from below. */
+  private readonly groundColor = uniform(new Color());
+  private readonly haze = uniform(0.00034);
+  private readonly renderer: WebGPURenderer;
+  private readonly scene: Scene;
+  private readonly map: RenderTarget;
+  private readonly mapSky: SkyNode;
+  private readonly mapQuad: QuadMesh;
+  private readonly pmrem: PMREMGenerator;
+  private readonly surroundings = new Scene();
+  private environment: RenderTarget | undefined;
+  private shown = -1;
+
+  constructor(renderer: WebGPURenderer, scene: Scene, shadowSize: number, shadowDistance: number) {
+    this.renderer = renderer;
+    this.scene = scene;
+    this.sky.scale.setScalar(9000);
+    this.sky.frustumCulled = false;
+    this.sky.renderOrder = -1;
+    this.sun.castShadow = true;
+    this.sun.shadow.mapSize.set(shadowSize, shadowSize);
+    this.sun.shadow.camera.far = shadowDistance;
+    this.sun.shadow.normalBias = 0.06;
+    this.sun.shadow.radius = 1.6;
+    scene.add(this.sky, this.sun);
+
+    this.map = new RenderTarget(512, 256, {
+      type: HalfFloatType,
+      depthBuffer: false,
+      generateMipmaps: true,
+      minFilter: LinearMipmapLinearFilter,
+      magFilter: LinearFilter,
+    });
+    this.map.texture.wrapS = RepeatWrapping;
+    const longitude = uv().x.sub(0.5).mul(TAU);
+    const latitude = uv().y.sub(0.5).mul(Math.PI);
+    this.mapSky = new SkyNode(
+      vec3(cos(latitude).mul(cos(longitude)), sin(latitude), cos(latitude).mul(sin(longitude))),
+    );
+    const material = new NodeMaterial();
+    // Below the horizon lies the city, a warm surface in half shade.
+    const above = smoothstep(-0.03, 0.01, sin(latitude));
+    material.fragmentNode = vec4(
+      mix(this.groundColor, (this.mapSky as unknown as Node<'vec4'>).rgb.min(6), above),
+      1,
+    );
+    this.mapQuad = new QuadMesh(material);
+
+    this.pmrem = new PMREMGenerator(renderer);
+    const dome = new MeshBasicNodeMaterial({ side: BackSide, fog: false });
+    dome.colorNode = this.radiance(normalize(positionWorld), float(0));
+    this.surroundings.add(new Mesh(new SphereGeometry(10, 48, 24), dome));
+
+    scene.fogNode = this.createFog();
+    this.setDusk(0);
+  }
+
+  /** Colour of the sky in a direction. Higher levels are blurrier. */
+  radiance(direction: Node<'vec3'>, level: Node<'float'>): Node<'vec3'> {
+    const place = vec2(
+      atan(direction.z, direction.x).div(TAU).add(0.5),
+      asin(clamp(direction.y, -1, 1))
+        .div(Math.PI)
+        .add(0.5),
+    );
+    return texture(this.map.texture, place).level(level).rgb;
+  }
+
+  /** Forward scattering of sunlight in hazy air. */
+  sunGlow(direction: Node<'vec3'>): Node<'float'> {
+    const angle = max(dot(direction, this.sunDirection), 0);
+    return pow(angle, 6).mul(0.35).add(pow(angle, 48).mul(0.5));
+  }
+
+  private createFog(): Node {
+    const ray = positionWorld.sub(cameraPosition);
+    const distance = ray.length();
+    const direction = ray.div(max(distance, 0.001));
+    // Exponential height fog, integrated along the view ray. It is thickest over the water.
+    const scale = float(1 / 90);
+    const rise = ray.y.mul(scale);
+    const slope = float(1)
+      .sub(exp(rise.negate()))
+      .div(rise.abs().lessThan(0.001).select(float(0.001), rise));
+    const depth = distance
+      .mul(this.haze)
+      .mul(exp(max(cameraPosition.y, -4).mul(scale).negate()))
+      .mul(clamp(slope, 0, 12));
+    const amount = float(1).sub(exp(depth.negate()));
+    const flat = normalize(vec3(direction.x, max(direction.y, 0.05), direction.z));
+    const air = this.radiance(flat, float(4)).add(
+      this.sunColor.mul(this.sunGlow(direction)).mul(0.05),
+    );
+    return fog(air, amount);
+  }
+
+  setDusk(value: number): void {
+    const dusk = clampNumber(value, 0, 1);
+    if (Math.abs(dusk - this.shown) < 0.004 && dusk !== 0 && dusk !== 1) return;
+    if (dusk === this.shown) return;
+    this.shown = dusk;
+    this.dusk.value = dusk;
+    const elevation = lerp(DAY_ELEVATION, DUSK_ELEVATION, dusk ** 0.8);
+    const direction = this.sunDirection.value.set(
+      Math.cos(elevation) * Math.cos(SUN_AZIMUTH),
+      Math.sin(elevation),
+      Math.cos(elevation) * Math.sin(SUN_AZIMUTH),
+    );
+    this.sun.position.copy(direction);
+    const low = dusk ** 1.4;
+    this.sun.color.setRGB(1, lerp(0.8, 0.42, low), lerp(0.55, 0.2, low));
+    this.sun.intensity = lerp(6.6, 0.85, dusk);
+    this.sunColor.value.copy(this.sun.color).multiplyScalar(this.sun.intensity);
+    this.groundColor.value.setRGB(
+      lerp(0.36, 0.035, dusk),
+      lerp(0.29, 0.032, dusk),
+      lerp(0.19, 0.045, dusk),
+    );
+    this.haze.value = lerp(0.00034, 0.0006, dusk);
+    this.scene.environmentIntensity = lerp(0.56, 0.8, dusk);
+    for (const sky of [this.sky as SkySettings, this.mapSky as SkySettings]) {
+      sky.rayleigh.value = lerp(1.25, 2.1, dusk);
+      sky.mieCoefficient.value = lerp(0.0048, 0.0065, dusk);
+      sky.mieDirectionalG.value = 0.8;
+      sky.cloudCoverage.value = 0.42;
+      sky.cloudDensity.value = 0.42;
+      sky.cloudElevation.value = 0.5;
+      sky.cloudScale.value = 0.00018;
+      sky.cloudSpeed.value = 0.00003;
+      sky.sunPosition.value.copy(direction);
+    }
+    this.mapSky.showSunDisc.value = 0;
+    const target = this.renderer.getRenderTarget();
+    this.renderer.setRenderTarget(this.map);
+    this.mapQuad.render(this.renderer);
+    this.renderer.setRenderTarget(target);
+    const next = this.pmrem.fromScene(this.surroundings, 0, 0.1, 100);
+    this.scene.environment = next.texture;
+    this.environment?.dispose();
+    this.environment = next;
+  }
+
+  update(camera: Camera): void {
+    this.sky.position.copy(camera.position);
+  }
+
+  dispose(): void {
+    this.map.dispose();
+    this.environment?.dispose();
+    this.pmrem.dispose();
+    this.sun.dispose();
+  }
+}
+
+/** Angle between two unit vectors, for effects around the sun. */
+export const angleBetween = (a: Node<'vec3'>, b: Node<'vec3'>): Node<'float'> =>
+  acos(clamp(dot(a, b), -1, 1));
