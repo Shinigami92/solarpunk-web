@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ResolutionGuard } from '../src/rendering/quality.ts';
+import { needsReload, qualityOf, ResolutionGuard } from '../src/rendering/quality.ts';
 
 const run = (guard: ResolutionGuard, gpu: number | null, seconds: number, fps = 60): number => {
   let changes = 0;
@@ -54,5 +54,34 @@ describe('ResolutionGuard', () => {
 
   it('does nothing without measurements', () => {
     expect(run(new ResolutionGuard(), null, 20)).toBe(0);
+  });
+});
+
+describe('custom quality', () => {
+  const custom = {
+    lines: 1440,
+    shadows: 2048,
+    textures: 1024,
+    grass: 1,
+    plants: 1,
+    life: 1,
+    occlusion: true,
+    shafts: true,
+    bloom: true,
+  };
+
+  it('starts with the values of the highest preset', () => {
+    expect(qualityOf({ quality: 'custom', custom })).toEqual(
+      qualityOf({ quality: 'high', custom }),
+    );
+  });
+
+  it('knows which changes need a reload', () => {
+    const now = qualityOf({ quality: 'custom', custom });
+    const change = (part: Partial<typeof custom>): boolean =>
+      needsReload(now, qualityOf({ quality: 'custom', custom: { ...custom, ...part } }));
+    expect(change({ lines: 900, grass: 0.2, plants: 0.5 })).toBe(false);
+    expect(change({ shadows: 1024 })).toBe(true);
+    expect(change({ bloom: false })).toBe(true);
   });
 });

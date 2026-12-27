@@ -12,7 +12,7 @@ import LoadingScreen from './LoadingScreen.vue';
 import MapScreen from './MapScreen.vue';
 import MessageScreen from './MessageScreen.vue';
 import PauseMenu from './PauseMenu.vue';
-import { useSettings } from './settings.ts';
+import { useLoadedQuality, useSettings } from './settings.ts';
 import StartScreen from './StartScreen.vue';
 import ToastList from './ToastList.vue';
 import UnsupportedScreen from './UnsupportedScreen.vue';
@@ -35,6 +35,7 @@ watch(
   (scale) => document.documentElement.style.setProperty('--ui-scale', String(scale)),
   { immediate: true },
 );
+useLoadedQuality();
 useFullscreenKey();
 // A pinch on the trackpad would enlarge the whole page. Cmd and + still work.
 useEventListener(window, 'wheel', (event) => event.ctrlKey && event.preventDefault(), {
@@ -54,7 +55,7 @@ onMounted(async () => {
     const { createGame } = await import('../core/engine.ts');
     const created = await createGame(
       canvas,
-      { debug, quality: settings.value.quality },
+      { debug, settings: { ...settings.value } },
       (next) => (progress.value = next),
     );
     created.on('paused', () => (phase.value = 'paused'));
@@ -65,7 +66,9 @@ onMounted(async () => {
       failure.value = message || 'The graphics device stopped responding.';
       phase.value = 'failed';
     });
-    if (debug) created.on('stats', (next) => (stats.value = next));
+    created.on('stats', (next) => {
+      if (debug || settings.value.showFps) stats.value = next;
+    });
     game.value = created;
     phase.value = 'start';
   } catch (error) {
@@ -144,4 +147,8 @@ function reload(): void {
   </Transition>
   <ToastList v-if="game" :game="game" />
   <DebugOverlay v-if="debug && stats" :stats="stats" />
+  <p v-else-if="settings.showFps && stats && phase === 'playing'" class="fps">
+    {{ stats.fps.toFixed(0) }} FPS
+    <span v-if="stats.gpuTime !== null">{{ stats.gpuTime.toFixed(1) }} ms</span>
+  </p>
 </template>

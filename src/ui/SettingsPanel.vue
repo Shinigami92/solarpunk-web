@@ -1,9 +1,13 @@
 <script setup lang="ts">
 import { storeToRefs } from 'pinia';
-import { useSettings } from './settings.ts';
+import { computed } from 'vue';
+import { needsReload, qualityOf } from '../rendering/quality.ts';
+import { useLoadedQuality, useSettings } from './settings.ts';
 
 const { values } = storeToRefs(useSettings());
-const loaded = values.value.quality;
+/** Quality that the running game was built with. */
+const loaded = useLoadedQuality();
+const reload = computed(() => needsReload(loaded, qualityOf(values.value)));
 </script>
 
 <template>
@@ -14,10 +18,11 @@ const loaded = values.value.quality;
         <option value="low">Low</option>
         <option value="medium">Medium</option>
         <option value="high">High</option>
+        <option value="custom">Custom</option>
       </select>
     </label>
-    <p v-if="values.quality !== loaded" class="quiet">
-      Shadows and textures follow when you reload the page.
+    <p v-if="reload" class="quiet">
+      Shadows, textures, residents and light effects follow when you reload the page.
     </p>
     <label>
       Mouse sensitivity
@@ -41,5 +46,6 @@ const loaded = values.value.quality;
     </label>
     <label><input v-model="values.invertY" type="checkbox" /> Invert vertical look</label>
     <label><input v-model="values.reducedMotion" type="checkbox" /> Reduce camera motion</label>
+    <label><input v-model="values.showFps" type="checkbox" /> Show frames per second</label>
   </form>
 </template>

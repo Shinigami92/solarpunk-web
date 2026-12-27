@@ -1,12 +1,16 @@
 <script setup lang="ts">
+import { storeToRefs } from 'pinia';
 import { ref } from 'vue';
 import ControlsList from './ControlsList.vue';
 import FullscreenButton from './FullscreenButton.vue';
+import GraphicsPanel from './GraphicsPanel.vue';
 import RepoLink from './RepoLink.vue';
+import { useSettings } from './settings.ts';
 import SettingsPanel from './SettingsPanel.vue';
 
 defineEmits<{ resume: []; reset: [] }>();
 const confirming = ref(false);
+const { values } = storeToRefs(useSettings());
 </script>
 
 <template>
@@ -18,6 +22,7 @@ const confirming = ref(false);
     </div>
     <div class="columns">
       <SettingsPanel />
+      <GraphicsPanel v-if="values.quality === 'custom'" />
       <ControlsList />
     </div>
     <button v-if="!confirming" type="button" class="button--quiet" @click="confirming = true">

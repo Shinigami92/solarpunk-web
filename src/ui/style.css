@@ -39,7 +39,7 @@ body {
   inset: 0;
   z-index: 2;
   display: grid;
-  place-content: center;
+  place-content: safe center;
   justify-items: center;
   gap: 1.1rem;
   padding: 2rem;
@@ -257,6 +257,26 @@ kbd {
   border-radius: 1.2rem;
   text-align: left;
   background: rgb(var(--night) / 40%);
+}
+.settings output {
+  margin-left: auto;
+  opacity: 0.8;
+}
+.settings output + input[type='range'] {
+  max-width: 9rem;
+  margin-left: 0;
+}
+.fps {
+  position: fixed;
+  top: 0.8rem;
+  left: 1rem;
+  z-index: 1;
+  margin: 0;
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+  color: #fffdf6;
+  text-shadow: 0 0 0.3rem rgb(var(--night) / 90%);
+  pointer-events: none;
 }
 .settings label {
   display: flex;

@@ -15,7 +15,7 @@ import { BloomTexture } from '../rendering/bloom-texture.ts';
 import { Gear } from '../rendering/gear.ts';
 import { GoalView } from '../rendering/goal-view.ts';
 import { NEAR_LAYER } from '../rendering/layers.ts';
-import { QUALITY, ResolutionGuard } from '../rendering/quality.ts';
+import { qualityOf, ResolutionGuard } from '../rendering/quality.ts';
 import { Motion } from '../rendering/motion.ts';
 import { refreshStill, useStillObjects } from '../rendering/still.ts';
 import { CityLife } from '../rendering/life/index.ts';
@@ -81,7 +81,7 @@ const FLOWER = 'flower-';
 
 export interface GameOptions {
   debug: boolean;
-  quality: Settings['quality'];
+  settings: Settings;
 }
 
 /** Share of the city that has to be there before the game starts. The rest streams in. */
@@ -94,7 +94,8 @@ export async function createGame(
 ): Promise<GameHandle> {
   const events = new Emitter<GameEvents>();
 
-  let preset = QUALITY[options.quality];
+  let preset = qualityOf(options.settings);
+  let { autoResolution } = options.settings;
 
   onProgress({ value: 0.05, label: 'Waking the renderer' });
   const renderer = new WebGPURenderer({
@@ -354,9 +355,9 @@ export async function createGame(
   scene.add(view.group, water);
   const off = new URLSearchParams(window.location.search).get('off')?.split(',') ?? [];
   const pipeline = new Pipeline(renderer, scene, camera, prepass, atmosphere, {
-    occlusion: !off.includes('occlusion'),
-    shafts: !off.includes('shafts'),
-    bloom: !off.includes('bloom'),
+    occlusion: preset.occlusion && !off.includes('occlusion'),
+    shafts: preset.shafts && !off.includes('shafts'),
+    bloom: preset.bloom && !off.includes('bloom'),
     sharedDepth: !off.includes('depth'),
     effectScale: preset.effects,
   });
@@ -555,7 +556,7 @@ export async function createGame(
       });
     }
     // Pictures and measurements need a fixed size.
-    if (!options.debug && running && guard.update(gpuTime, delta / 1000)) {
+    if (!options.debug && autoResolution && running && guard.update(gpuTime, delta / 1000)) {
       setDetail();
       resize();
     }
@@ -648,12 +649,18 @@ export async function createGame(
     start: resume,
     pause,
     resume,
-    apply({ sensitivity, invertY, fov, reducedMotion, volume, music, quality }) {
+    apply(settings) {
+      const { sensitivity, invertY, fov, reducedMotion, volume, music } = settings;
       sound.audio.setVolume(volume);
       sound.audio.setMusic(music);
-      if (preset !== QUALITY[quality]) {
-        // Textures and shadows follow after a reload, the rest at once.
-        preset = QUALITY[quality];
+      const next = qualityOf(settings);
+      if (
+        JSON.stringify(next) !== JSON.stringify(preset) ||
+        settings.autoResolution !== autoResolution
+      ) {
+        // Resolution, grass and plants change at once, the rest after a reload.
+        preset = next;
+        ({ autoResolution } = settings);
         guard.reset();
         setDetail();
         resize();

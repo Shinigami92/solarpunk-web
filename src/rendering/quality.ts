@@ -12,9 +12,15 @@ export interface Quality {
   plants: number;
   /** Share of the people, animals and vehicles. */
   life: number;
+  /** Soft shadows in corners, light between towers and trees, and glow around bright things. */
+  occlusion: boolean;
+  shafts: boolean;
+  bloom: boolean;
 }
 
-export const QUALITY: Record<Settings['quality'], Quality> = {
+const ALL_EFFECTS = { occlusion: true, shafts: true, bloom: true };
+
+const QUALITY: Record<Exclude<Settings['quality'], 'custom'>, Quality> = {
   high: {
     pixels: 2560 * 1440,
     effects: 0.5,
@@ -23,6 +29,7 @@ export const QUALITY: Record<Settings['quality'], Quality> = {
     grass: 1,
     plants: 1,
     life: 1,
+    ...ALL_EFFECTS,
   },
   medium: {
     pixels: 1920 * 1080,
@@ -32,6 +39,7 @@ export const QUALITY: Record<Settings['quality'], Quality> = {
     grass: 0.65,
     plants: 0.75,
     life: 0.7,
+    ...ALL_EFFECTS,
   },
   low: {
     pixels: 1280 * 720,
@@ -41,8 +49,40 @@ export const QUALITY: Record<Settings['quality'], Quality> = {
     grass: 0.35,
     plants: 0.5,
     life: 0.4,
+    ...ALL_EFFECTS,
   },
 };
+
+export function qualityOf({ quality, custom }: Pick<Settings, 'quality' | 'custom'>): Quality {
+  if (quality !== 'custom') return QUALITY[quality];
+  const { lines, shadows, textures, grass, plants, life, occlusion, shafts, bloom } = custom;
+  return {
+    pixels: (lines * lines * 16) / 9,
+    effects: 0.5,
+    shadowSize: shadows,
+    textureSize: textures > 512 ? 1024 : 512,
+    grass,
+    plants,
+    life,
+    occlusion,
+    shafts,
+    bloom,
+  };
+}
+
+/** Whether a change of the quality needs a new start, because it is built in while loading. */
+export function needsReload(from: Quality, to: Quality): boolean {
+  const late = [
+    'effects',
+    'shadowSize',
+    'textureSize',
+    'life',
+    'occlusion',
+    'shafts',
+    'bloom',
+  ] as const;
+  return late.some((key) => from[key] !== to[key]);
+}
 
 /** Each step draws fewer pixels. The last ones also thin out plants and grass. */
 const STEPS = [

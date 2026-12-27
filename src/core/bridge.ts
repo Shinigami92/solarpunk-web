@@ -55,6 +55,21 @@ export interface MapMark {
   yaw?: number;
 }
 
+/** Every value of the graphics on its own. */
+export interface CustomQuality {
+  /** Lines of the picture on a screen in 16:9. */
+  lines: number;
+  shadows: number;
+  textures: number;
+  /** Shares from 0 to 1. */
+  grass: number;
+  plants: number;
+  life: number;
+  occlusion: boolean;
+  shafts: boolean;
+  bloom: boolean;
+}
+
 export interface Settings {
   sensitivity: number;
   fov: number;
@@ -64,7 +79,12 @@ export interface Settings {
   music: number;
   /** Size of texts and symbols, 1 is normal. */
   uiScale: number;
-  quality: 'low' | 'medium' | 'high';
+  quality: 'low' | 'medium' | 'high' | 'custom';
+  /** Used when the quality is `custom`. */
+  custom: CustomQuality;
+  /** Draws fewer pixels for a while when the graphics chip can't keep up. */
+  autoResolution: boolean;
+  showFps: boolean;
   reducedMotion: boolean;
 }
 
