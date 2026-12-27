@@ -60,6 +60,8 @@ const SENSE_RADIUS = 190;
 /** Radius that wakes below a sky ring. */
 const RING_BLOOM = 48;
 const SAVE_INTERVAL = 10;
+const SITE_BLOOM = 150;
+const GARDEN_BLOOM = 340;
 
 const siteOf = (id: SiteId): (typeof SITES)[number] => SITES.find((site) => site.id === id)!;
 
@@ -148,7 +150,7 @@ export class Director {
     }
     for (const id of this.progress.sites) {
       const { x, z } = siteOf(id);
-      this.bloom.add(x, z, 150, 0);
+      this.bloom.add(x, z, id === 'garden' ? GARDEN_BLOOM : SITE_BLOOM, 0);
       this.solve(id);
     }
     for (const id of this.progress.rings) {
@@ -492,7 +494,8 @@ export class Director {
   finish(site: SiteId): void {
     if (!this.progress.restore(site)) return;
     const { x, z } = siteOf(site);
-    this.bloom.add(x, z, 150, 7);
+    // The vine of the garden greens the whole centre.
+    this.bloom.add(x, z, site === 'garden' ? GARDEN_BLOOM : SITE_BLOOM, 7);
     this.events.solved?.(site, ABILITY_OF[site]);
     if (this.progress.finaleReady) {
       this.progress.finale = true;

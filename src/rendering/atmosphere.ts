@@ -52,6 +52,7 @@ import { clamp as clampNumber, lerp } from '../world/random.ts';
 
 import { CloudShade } from './cloud-shade.ts';
 import { FarShadow } from './far-shadow.ts';
+import { CityPulse } from './pulse.ts';
 import { windDirection, windTime } from './wind.ts';
 import { PLANT_SHADOW_LAYER } from './plants/field.ts';
 SunLight.registerNode(SunLightNode);
@@ -98,6 +99,8 @@ export class Atmosphere {
   private environment: RenderTarget | undefined;
   private readonly farShadow: FarShadow;
   private readonly clouds = new CloudShade();
+  /** Waves of light that run through the whole city. */
+  readonly pulse = new CityPulse();
   private readonly shadowDirection = new Vector3();
   private readonly directSun = uniform(new Color());
   private shown = -1;
@@ -219,7 +222,7 @@ export class Atmosphere {
     const air = min(this.radiance(flat, mix(float(4), float(1), last)), most).add(
       this.sunColor.mul(this.sunGlow(direction)).mul(last.oneMinus().mul(0.05)),
     );
-    return fog(air, amount);
+    return this.pulse.over(fog(air, amount) as unknown as Node<'vec4'>);
   }
 
   setDusk(value: number): void {

@@ -1,3 +1,4 @@
+import { renderGroup, uniform } from 'three/tsl';
 import { GPUTimer, PerspectiveCamera, Scene, WebGPURenderer } from 'three/webgpu';
 import { CONFIG } from '../config.ts';
 import { CameraRig } from '../player/camera.ts';
@@ -30,8 +31,9 @@ import { GRASS_LAYER, GrassField } from '../rendering/plants/grass.ts';
 import { createPlantLibrary } from '../rendering/plants/library.ts';
 import { createFieldTexture, createTerrainMaterial } from '../rendering/terrain.ts';
 import { createWater } from '../rendering/water.ts';
+import { HillTurbines } from '../rendering/turbines.ts';
 import { updateWind } from '../rendering/wind.ts';
-import { DISTRICTS, SITES, START } from '../world/plan/layout.ts';
+import { DISTRICTS, SITES, START, type SiteId } from '../world/plan/layout.ts';
 import type { CompassMark, FrameStats, GameEvents, GameHandle, Settings } from './bridge.ts';
 import { DayCycle } from './day.ts';
 import { createDebugApi, type DebugApi } from './debug.ts';
@@ -46,6 +48,15 @@ declare global {
     debugGame?: DebugApi;
   }
 }
+
+/** Colour of the wave that runs over the city when a site is restored. */
+const SITE_LIGHT: Record<SiteId, number> = {
+  solar: 0xffb648,
+  wind: 0x8fd4ff,
+  garden: 0x7dff8a,
+  water: 0x4fe8e0,
+  tram: 0xff9d80,
+};
 
 const ABILITY_TEXT: Record<Ability, string> = {
   sense: 'Press Q to see seeds nearby, even through walls.',
@@ -153,6 +164,7 @@ export async function createGame(
       sky.refresh();
       effects.burst(x, y, z, BLOOM_RADIUS);
       sound.audio.plant({ x, y, z });
+      atmosphere.pulse.send(x, z, 0x7dffb8, BLOOM_RADIUS * 1.25, 2.8, 0.5);
       toast('The block wakes up');
     },
     control: (control) => {
@@ -160,10 +172,12 @@ export async function createGame(
       sound.control(control);
     },
     solved: (site, ability) => {
+      const place = SITES.find(({ id }) => id === site)!;
+      atmosphere.pulse.send(place.x, place.z, SITE_LIGHT[site], 2000, 11, 1.25);
       sound.audio.solved(site);
       view.refresh();
       sky.refresh();
-      toast(`${SITES.find(({ id }) => id === site)!.name} restored`, ABILITY_TEXT[ability], true);
+      toast(`${place.name} restored`, ABILITY_TEXT[ability], true);
     },
     district: (_, name) => toast(name),
     districtBloomed: (id) => {
@@ -199,6 +213,10 @@ export async function createGame(
     },
     finale: () => {
       day.finish();
+      // Three waves leave the central tower, one after the other.
+      [0xffc062, 0x6dffb8, 0xff8fa8].forEach((color, i) => {
+        window.setTimeout(() => atmosphere.pulse.send(0, 0, color, 1500, 12, 1.2), 2500 + i * 2600);
+      });
       sky.release();
       sound.audio.finale();
       toast('The city is awake', 'Stay as long as you like.', true);
@@ -225,6 +243,8 @@ export async function createGame(
   // Even the sleeping city is green. Its bloom adds flowers, growth and light.
   const awake = bloom.node().mul(0.52).add(0.48);
   onProgress({ value: 0.48, label: 'Weaving stone, glass and moss' });
+  /** The light lines of all towers glow by day once the solar array runs. */
+  const gridPower = uniform(director.progress.sites.has('solar') ? 1 : 0).setGroup(renderGroup);
   const surfaces = await createMaterialLibrary(renderer, {
     size: preset.textureSize,
     anisotropy: 8,
@@ -237,7 +257,7 @@ export async function createGame(
       awake,
       dusk: atmosphere.dusk,
     }),
-    structures: surfaces.createSurfaceMaterial({ awake, dusk: atmosphere.dusk }),
+    structures: surfaces.createSurfaceMaterial({ awake, dusk: atmosphere.dusk, power: gridPower }),
   });
   onProgress({ value: 0.52, label: 'Growing trees and meadows' });
   const library = await createPlantLibrary(renderer, { awake });
@@ -255,12 +275,14 @@ export async function createGame(
   for (const id of director.progress.drops) if (director.drops[id]) drops.take(id, true);
   const gear = new Gear();
   const motion = new Motion();
+  const turbines = new HillTurbines(city.plan);
   scene.add(
     sky.group,
     effects.group,
     gear.group,
     motion.group,
     drops.mesh,
+    turbines.group,
     createSpaceElevator(atmosphere),
   );
   const life = new CityLife(renderer, city.plan, {
@@ -411,6 +433,11 @@ export async function createGame(
     worstFrame = Math.max(worstFrame, delta);
 
     const step = running ? Math.min(delta / 1000, 0.1) : 0;
+    atmosphere.pulse.update(step);
+    turbines.update(step, director.progress.sites.has('wind'));
+    if (director.progress.sites.has('solar')) {
+      gridPower.value = Math.min(1, gridPower.value + step / 5);
+    }
     if (director.progress.sites.has('tram')) power = Math.min(1, power + step / 6);
     life.update(camera, player.position, step, power, (x, z) => director.bloom.at(x, z));
     if (running) input.yaw += movers.update(player);

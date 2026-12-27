@@ -37,6 +37,8 @@ export interface SurfaceMaterialOptions {
   awake: Node<'float'>;
   /** 0 by day, 1 when lamps and windows are lit. */
   dusk: Node<'float'>;
+  /** 1 when the city has its own power again and shows it by day too. */
+  power?: Node<'float'>;
 }
 
 interface Settings extends SurfaceMaterialOptions {
@@ -454,8 +456,9 @@ export function createMaterial(sampler: Sampler, settings: Settings): MeshStanda
           light.assign(warm.mul(tint).mul(c.x.mul(1.2)).mul(power).mul(core).mul(4.2));
         })
         .ElseIf(is('lightline'), () => {
-          const power = mix(0.22, 1, dusk)
-            .mul(mix(0.12, 1, awake))
+          const own = settings.power ?? float(0);
+          const power = mix(0.22, 1, dusk.max(own.mul(0.62)))
+            .mul(mix(0.12, 1, awake.max(own.mul(0.8))))
             .mul(lamplight);
           const peak = tint.x.max(tint.y).max(tint.z).max(0.05);
           const hue = tint.div(peak);
