@@ -137,11 +137,13 @@ export function plantColors(
     .mul(sin(place.y.mul(0.026).add(1.3)))
     .mul(0.5)
     .add(0.5);
-  const tint = mix(
-    vec3(0.84, 0.95, 0.9),
-    vec3(1.1, 1.06, 0.8),
-    region.mul(0.5).add(other.mul(0.5)),
+  const green = mix(
+    vec3(0.6, 0.9, 1.02),
+    vec3(1.5, 1.14, 0.58),
+    region.mul(0.42).add(other.mul(0.58)),
   );
+  // A few stand out with copper leaves.
+  const tint = mix(green, vec3(3.1, 0.72, 0.9), smoothstep(0.955, 0.965, third));
   const bright = third.mul(0.34).add(0.84);
   const alive = smoothstep(0.08, 0.42, grown);
   const lush = smoothstep(0.5, 0.95, grown);

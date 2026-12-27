@@ -117,12 +117,21 @@ export function createTerrainMaterial(options: TerrainOptions): MeshStandardNode
     .mul(0.6)
     .add(mx_noise_float(place.mul(0.17)).mul(0.4));
   const lawn = surfaces.sample(float(surfaceId('grass')), place);
-  const rough = smoothstep(0.14, 0.3, steep.add(wobble.mul(0.05)));
+  const rough = smoothstep(0.17, 0.31, steep.add(wobble.mul(0.06)));
   const bank = smoothstep(1.6, -0.6, shore.add(wobble));
+  // Seen from above, rock on a slope would be stretched, so it gets its texture from the side.
+  const across = normalWorldGeometry.x.abs().greaterThan(normalWorldGeometry.z.abs());
+  const cliff = vec2(select(across, place.y, place.x), positionWorld.y.mul(1.15)).mul(0.62);
   const second = surfaces.sample(
     select(rough.greaterThan(0.3), float(surfaceId('rock')), float(surfaceId('earth'))),
-    place.mul(0.8),
+    mix(place.mul(0.8), cliff, step(0.12, steep)),
   );
+  // Layers of stone and moss break up large walls.
+  const strata = mx_noise_float(vec3(place.mul(0.05), positionWorld.y.mul(0.9)));
+  const stone = mix(vec3(0.8, 0.82, 0.74), vec3(1.16, 1.06, 0.92), strata.mul(0.5).add(0.5));
+  const mossy = smoothstep(0.1, 0.5, mx_noise_float(place.mul(0.33)).add(strata.mul(0.5)))
+    .mul(rough)
+    .mul(0.75);
   const bare = clamp(
     rough.max(bank).max(smoothstep(0.25, 0.7, patches.mul(0.8).sub(awake.mul(0.7)))),
     0,
@@ -169,7 +178,11 @@ export function createTerrainMaterial(options: TerrainOptions): MeshStandardNode
   const onStreet = smoothstep(0.06, -0.04, street.add(wobble.mul(0.12)).sub(road.height.mul(0.05)));
   const wet = smoothstep(0.75, 0.05, positionWorld.y).mul(smoothstep(6, 1, shore));
   const dusty = mix(vec3(1.06, 0.98, 0.86), vec3(1), awake);
-  const ground = mix(turf, second.albedo, groundMix);
+  const ground = mix(
+    turf,
+    mix(second.albedo.mul(mix(vec3(1), stone, rough)), turf.mul(0.8), mossy),
+    groundMix,
+  );
   const color = mix(ground, roadColor, onStreet)
     .mul(dusty)
     .mul(float(1).sub(wet.mul(0.45)));
