@@ -44,39 +44,75 @@ export const QUALITY: Record<Settings['quality'], Quality> = {
   },
 };
 
-const STEPS = [1, 0.88, 0.77, 0.67];
-/** The picture gets smaller above the first value and larger again below the second one. */
-const TOO_SLOW = 15.2;
-const FAST = 8.5;
+/** Each step draws fewer pixels. The last ones also thin out plants and grass. */
+const STEPS = [
+  { scale: 1, detail: 1 },
+  { scale: 0.88, detail: 1 },
+  { scale: 0.77, detail: 0.85 },
+  { scale: 0.67, detail: 0.65 },
+] as const;
+/** Seconds that are judged together. */
+const WINDOW = 3;
+/** Fewer pictures a second than this are too few. */
+const TARGET = 54;
+/** Milliseconds. Below this, the graphics chip isn't the one that is late. */
+const BUSY = 11;
+/** Seconds without trouble before a step back up is tried, and the longest wait after failures. */
+const CALM = 20;
+const LONGEST = 320;
 
-/** Lowers the resolution a little when the graphics chip can't keep up with 60 pictures a second. */
+/**
+ * Makes the picture a little coarser when the graphics chip can't keep up with 60 pictures a second.
+ * It looks at pictures that really come late: a chip that has time to spare lowers its clock, so its
+ * working time alone says little.
+ */
 export class ResolutionGuard {
   private step = 0;
   private time = 0;
-  private slow = 0;
-  private fast = 0;
+  private frames = 0;
+  private work = 0;
+  private calm = 0;
+  private wait = CALM;
+  /** Seconds since the last step up. */
+  private tried = Infinity;
 
   get scale(): number {
-    return STEPS[this.step]!;
+    return STEPS[this.step]!.scale;
+  }
+
+  /** Factor for the density and the distances of plants. */
+  get detail(): number {
+    return STEPS[this.step]!.detail;
   }
 
   reset(): void {
-    this.step = this.time = this.slow = this.fast = 0;
+    this.step = this.time = this.frames = this.work = this.calm = 0;
+    this.wait = CALM;
+    this.tried = Infinity;
   }
 
   /** Returns true when the resolution has to change. */
   update(gpuTime: number | null, delta: number): boolean {
-    if (gpuTime === null) return false;
+    // Long gaps come from loading or from another tab.
+    if (gpuTime === null || delta > 0.25) return false;
     this.time += delta;
-    if (gpuTime > TOO_SLOW) this.slow += delta;
-    else if (gpuTime < FAST) this.fast += delta;
-    if (this.time < 3) return false;
-    const { step } = this;
-    if (this.slow > this.time * 0.7) this.step = Math.min(STEPS.length - 1, step + 1);
-    // Going back needs a longer calm phase, so that the picture doesn't jump to and fro.
-    else if (this.fast > this.time * 0.9 && this.time > 12) this.step = Math.max(0, step - 1);
-    else if (this.time < 12) return false;
-    this.time = this.slow = this.fast = 0;
+    this.tried += delta;
+    this.frames++;
+    this.work += gpuTime;
+    if (this.time < WINDOW) return false;
+    const { step, time, frames, work } = this;
+    this.time = this.frames = this.work = 0;
+    if (frames / time < TARGET && work / frames > BUSY) {
+      this.calm = 0;
+      // The last step up was too much. The next try comes later.
+      if (this.tried < CALM) this.wait = Math.min(LONGEST, this.wait * 2);
+      this.step = Math.min(STEPS.length - 1, step + 1);
+    } else {
+      this.calm += time;
+      if (this.calm < this.wait || step === 0) return false;
+      this.calm = this.tried = 0;
+      this.step = step - 1;
+    }
     return this.step !== step;
   }
 }

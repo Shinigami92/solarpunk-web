@@ -1,6 +1,6 @@
 import { clamp, smoothstep } from '../world/random.ts';
 
-const SUNSET = 48;
+const SUNSET = 28;
 const NIGHT = 240;
 const SUNRISE = 60;
 const DAY = 300;

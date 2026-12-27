@@ -280,6 +280,10 @@ export async function createGame(
   });
 
   const guard = new ResolutionGuard();
+  const setDetail = (): void => {
+    plants.setDetail(preset.plants * guard.detail);
+    grass.setDensity(preset.grass * guard.detail);
+  };
   const resize = (): void => {
     const width = Math.max(1, window.innerWidth);
     const height = Math.max(1, window.innerHeight);
@@ -459,7 +463,10 @@ export async function createGame(
       });
     }
     // Pictures and measurements need a fixed size.
-    if (!options.debug && running && guard.update(gpuTime, delta / 1000)) resize();
+    if (!options.debug && running && guard.update(gpuTime, delta / 1000)) {
+      setDetail();
+      resize();
+    }
     sound.update(
       player,
       input.yaw,
@@ -546,9 +553,8 @@ export async function createGame(
       if (preset !== QUALITY[quality]) {
         // Textures and shadows follow after a reload, the rest at once.
         preset = QUALITY[quality];
-        plants.setDetail(preset.plants);
-        grass.setDensity(preset.grass);
         guard.reset();
+        setDetail();
         resize();
       }
       input.sensitivity = sensitivity;

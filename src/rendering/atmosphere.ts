@@ -50,7 +50,9 @@ import { SunLightNode } from 'three/addons/lights/SunLightNode.js';
 import { SkyMesh, SkyNode } from 'three/addons/objects/SkyMesh.js';
 import { clamp as clampNumber, lerp } from '../world/random.ts';
 
+import { CloudShade } from './cloud-shade.ts';
 import { FarShadow } from './far-shadow.ts';
+import { windDirection, windTime } from './wind.ts';
 import { PLANT_SHADOW_LAYER } from './plants/field.ts';
 SunLight.registerNode(SunLightNode);
 
@@ -95,6 +97,7 @@ export class Atmosphere {
   private readonly surroundings = new Scene();
   private environment: RenderTarget | undefined;
   private readonly farShadow: FarShadow;
+  private readonly clouds = new CloudShade();
   private readonly shadowDirection = new Vector3();
   private readonly directSun = uniform(new Color());
   private shown = -1;
@@ -121,14 +124,17 @@ export class Atmosphere {
     }
     this.sun.shadow.radius = 1.6;
     // The real sun disc is so bright that bloom would flood the picture with it.
-    this.sky.material.colorNode = vec4(
-      (this.sky.skyNode as unknown as Node<'vec4'>).rgb.min(vec3(6, 5.4, 4.6)),
-      1,
-    );
+    const bright = (this.sky.skyNode as unknown as Node<'vec4'>).rgb.min(vec3(6, 5.4, 4.6));
+    // A camera that shows sunlit walls well would burn out the sky, so it gets darker by day.
+    const grey = dot(bright, vec3(0.2126, 0.7152, 0.0722));
+    const deep = mix(vec3(grey), bright, 1.25).max(0).mul(0.5);
+    this.sky.material.colorNode = vec4(mix(deep, bright, smoothstep(0.1, 0.7, this.dusk)), 1);
     scene.add(this.sky, this.sun);
     this.farShadow = new FarShadow(renderer, scene);
     (this.sun as unknown as { colorNode: Node }).colorNode = this.directSun.mul(
-      this.farShadow.node(shadowDistance * 0.8, shadowDistance * 0.97),
+      this.farShadow
+        .node(shadowDistance * 0.8, shadowDistance * 0.97)
+        .mul(this.clouds.node(this.dusk)),
     );
 
     this.map = new RenderTarget(512, 256, {
@@ -205,7 +211,9 @@ export class Atmosphere {
     const amount = float(1).sub(exp(depth.negate()));
     const flat = normalize(vec3(direction.x, max(direction.y, 0.05), direction.z));
     // Haze never gets as bright as the sky around the sun, or it would swallow the skyline.
-    const air = min(this.radiance(flat, float(4)), vec3(1.05, 1.08, 1.1)).add(
+    // By day the air between the towers is blue. At dusk it takes the colours of the sky.
+    const most = mix(vec3(0.56, 0.7, 0.88), vec3(1.05, 1.08, 1.1), this.dusk);
+    const air = min(this.radiance(flat, float(4)), most).add(
       this.sunColor.mul(this.sunGlow(direction)).mul(0.05),
     );
     return fog(air, amount);
@@ -238,8 +246,8 @@ export class Atmosphere {
     this.haze.value = lerp(0.00015, 0.00045, dusk);
     this.scene.environmentIntensity = lerp(0.56, 1.35, dusk);
     for (const sky of [this.sky as SkySettings, this.mapSky as SkySettings]) {
-      sky.rayleigh.value = lerp(1.25, 2.1, dusk);
-      sky.mieCoefficient.value = lerp(0.0017, 0.006, dusk);
+      sky.rayleigh.value = lerp(1.35, 2.1, dusk);
+      sky.mieCoefficient.value = lerp(0.0009, 0.006, dusk);
       sky.mieDirectionalG.value = lerp(0.87, 0.8, dusk);
       sky.cloudCoverage.value = 0.42;
       sky.cloudDensity.value = 0.42;
@@ -280,10 +288,12 @@ export class Atmosphere {
 
   update(camera: Camera): void {
     this.sky.position.copy(camera.position);
+    this.clouds.update(windTime.value, this.sunDirection.value, windDirection.value);
   }
 
   dispose(): void {
     this.farShadow.dispose();
+    this.clouds.dispose();
     this.map.dispose();
     this.environment?.dispose();
     this.pmrem.dispose();

@@ -100,9 +100,16 @@ const patch = Fn(([place]: [V2]) => {
 /** Average colour of grass at a place, without the shade between the blades. */
 const grassTone = Fn(([place, awake]: [V2, F]) => {
   const tone = patch(place);
-  const green = mix(linear(GRASS_SLEEPING), linear(GRASS_AWAKE), smoothstep(0.5, 1, awake)).mul(
-    mix(vec3(0.8, 0.92, 0.86), vec3(1.22, 1.08, 0.9), tone),
-  );
+  const green = mix(linear(GRASS_SLEEPING), linear(GRASS_AWAKE), smoothstep(0.5, 1, awake))
+    .mul(mix(vec3(0.8, 0.92, 0.86), vec3(1.22, 1.08, 0.9), tone))
+    .toVar();
+  // From above, meadows show wide fields of clover, dry and fresh grass.
+  const wide = place.add(vec2(sin(place.y.mul(0.019)), sin(place.x.mul(0.023))).mul(23)).toVar();
+  const field = sin(wide.x.mul(0.031))
+    .mul(sin(wide.y.mul(0.027).add(1.3)))
+    .toVar();
+  green.mulAssign(mix(vec3(1), vec3(0.62, 0.8, 0.78), smoothstep(0.12, 0.62, field)));
+  green.mulAssign(mix(vec3(1), vec3(1.3, 1.12, 0.74), smoothstep(-0.1, -0.7, field)));
   const straw = linear(GRASS_DORMANT).mul(mix(vec3(0.84, 0.86, 0.9), vec3(1.12, 1.08, 1), tone));
   return mix(straw, green, smoothstep(0.03, 0.42, awake));
 });
