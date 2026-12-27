@@ -1,11 +1,13 @@
 import {
   attribute,
   cameraPosition,
+  clamp,
   cos,
   float,
   fract,
   mix,
   mx_noise_float,
+  normalGeometry,
   normalWorld,
   positionGeometry,
   positionWorld,
@@ -133,12 +135,17 @@ export class SkyLife {
     const column = (i: number): Node<'vec4'> => attribute<'vec4'>(`column${i}`, 'vec4');
     const state = attribute<'vec2'>('state', 'vec2');
     const turn = windTime.mul(0.22).add(column(3).x);
-    const p = positionGeometry;
+    const away = cameraPosition.sub(column(3).xyz).length();
+    // Thin lines flicker far away, so distant rings get thicker and then vanish.
+    const thick = normalGeometry.mul(clamp(away.sub(60).mul(0.0011), 0, 0.3));
+    const p = positionGeometry.add(thick);
     const spun = vec3(
       p.x.mul(cos(turn)).sub(p.y.mul(sin(turn))),
       p.x.mul(sin(turn)).add(p.y.mul(cos(turn))),
       p.z,
-    ).mul(state.y.mul(0.35).add(1));
+    )
+      .mul(state.y.mul(0.35).add(1))
+      .mul(smoothstep(430, 330, away));
     const placed = column(0)
       .xyz.mul(spun.x)
       .add(column(1).xyz.mul(spun.y))

@@ -49,13 +49,14 @@ import { SunLightNode } from 'three/addons/lights/SunLightNode.js';
 import { SkyMesh, SkyNode } from 'three/addons/objects/SkyMesh.js';
 import { clamp as clampNumber, lerp } from '../world/random.ts';
 
+import { FarShadow } from './far-shadow.ts';
 import { PLANT_SHADOW_LAYER } from './plants/field.ts';
 SunLight.registerNode(SunLightNode);
 
 const TAU = Math.PI * 2;
 /** Direction the sun comes from, measured from +x towards +z. */
-const SUN_AZIMUTH = 2.6;
-const DAY_ELEVATION = 0.38;
+const SUN_AZIMUTH = 3.45;
+const DAY_ELEVATION = 0.34;
 const DUSK_ELEVATION = 0.045;
 
 type SkySettings = Pick<
@@ -91,6 +92,9 @@ export class Atmosphere {
   private readonly pmrem: PMREMGenerator;
   private readonly surroundings = new Scene();
   private environment: RenderTarget | undefined;
+  private readonly farShadow: FarShadow;
+  private readonly shadowDirection = new Vector3();
+  private readonly directSun = uniform(new Color());
   private shown = -1;
   /** Time of day of the light that comes from the sky. */
   private lit = -1;
@@ -120,6 +124,10 @@ export class Atmosphere {
       1,
     );
     scene.add(this.sky, this.sun);
+    this.farShadow = new FarShadow(renderer, scene);
+    (this.sun as unknown as { colorNode: Node }).colorNode = this.directSun.mul(
+      this.farShadow.node(shadowDistance * 0.8, shadowDistance * 0.97),
+    );
 
     this.map = new RenderTarget(512, 256, {
       type: HalfFloatType,
@@ -192,7 +200,7 @@ export class Atmosphere {
     const amount = float(1).sub(exp(depth.negate()));
     const flat = normalize(vec3(direction.x, max(direction.y, 0.05), direction.z));
     // Haze never gets as bright as the sky around the sun, or it would swallow the skyline.
-    const air = min(this.radiance(flat, float(4)), vec3(1.5, 1.42, 1.3)).add(
+    const air = min(this.radiance(flat, float(4)), vec3(1.05, 1.08, 1.1)).add(
       this.sunColor.mul(this.sunGlow(direction)).mul(0.05),
     );
     return fog(air, amount);
@@ -214,12 +222,13 @@ export class Atmosphere {
     this.sun.color.setRGB(1, lerp(0.76, 0.42, low), lerp(0.48, 0.2, low));
     this.sun.intensity = lerp(6.6, 0.85, dusk);
     this.sunColor.value.copy(this.sun.color).multiplyScalar(this.sun.intensity);
+    this.directSun.value.copy(this.sunColor.value);
     this.groundColor.value.setRGB(
       lerp(0.36, 0.035, dusk),
       lerp(0.29, 0.032, dusk),
       lerp(0.19, 0.045, dusk),
     );
-    this.haze.value = lerp(0.00019, 0.0005, dusk);
+    this.haze.value = lerp(0.00015, 0.00045, dusk);
     this.scene.environmentIntensity = lerp(0.56, 0.8, dusk);
     for (const sky of [this.sky as SkySettings, this.mapSky as SkySettings]) {
       sky.rayleigh.value = lerp(1.25, 2.1, dusk);
@@ -254,11 +263,19 @@ export class Atmosphere {
     this.scene.environment = this.environment.texture;
   }
 
+  /** Draws the shadows of the skyline when the sun has moved. Needs the city to be loaded. */
+  updateFarShadow(force = false): void {
+    if (!force && this.shadowDirection.angleTo(this.sunDirection.value) < 0.008) return;
+    this.shadowDirection.copy(this.sunDirection.value);
+    this.farShadow.render(this.shadowDirection);
+  }
+
   update(camera: Camera): void {
     this.sky.position.copy(camera.position);
   }
 
   dispose(): void {
+    this.farShadow.dispose();
     this.map.dispose();
     this.environment?.dispose();
     this.pmrem.dispose();

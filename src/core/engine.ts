@@ -245,6 +245,8 @@ export async function createGame(
   let forcedDusk: number | undefined;
   /** 1 while the title is shown, then falling to 0 while the camera sinks to eye level. */
   let intro = 1;
+  /** True once every part of the city has been shown. */
+  let complete = false;
   let hudAt = 0;
   let hudKey = '';
 
@@ -321,6 +323,11 @@ export async function createGame(
     );
     atmosphere.setDusk(forcedDusk ?? dusk);
     atmosphere.update(camera);
+    if (complete) atmosphere.updateFarShadow();
+    else if (city.loaded === city.total) {
+      complete = true;
+      atmosphere.updateFarShadow(true);
+    }
     updateWind(Math.min(delta / 1000, 0.1));
 
     const measure = !timing;

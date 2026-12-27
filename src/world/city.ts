@@ -7,6 +7,7 @@ import {
   Sphere,
   Vector3,
 } from 'three/webgpu';
+import { FAR_SHADOW_LAYER } from '../rendering/far-shadow.ts';
 import { CHUNK_COUNT, chunkDistance, chunkKey, chunkLod } from './chunks.ts';
 import type { CityPlan } from './plan/plan.ts';
 import type { ChunkData } from './chunk-builder.ts';
@@ -165,6 +166,7 @@ export class City {
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     mesh.matrixAutoUpdate = false;
+    mesh.layers.enable(FAR_SHADOW_LAYER);
     return mesh;
   }
 

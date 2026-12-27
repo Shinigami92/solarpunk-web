@@ -30,15 +30,21 @@ const load = async (): Promise<void> => {
 };
 const shot = (name: string) => page.screenshot({ path: `.screenshots/play-${name}.png` });
 
+/** Waits for rendered frames, so that a busy computer doesn't make the checks fail. */
+const frames = (count: number): Promise<void> =>
+  page.evaluate(async (wanted) => {
+    for (let i = 0; i < wanted; i++) await new Promise((done) => requestAnimationFrame(done));
+  }, count);
+
 /** Goes next to a control and presses the key, then waits until the game has seen it. */
 const use = async (id: string): Promise<void> => {
   await page.evaluate((wanted) => {
     const control = window.debugGame!.goals().controls.find((c) => c.id === wanted)!;
     window.debugGame!.teleport(control.x + 0.9, control.z + 0.4);
   }, id);
-  await page.waitForTimeout(90);
+  await frames(4);
   await page.keyboard.press('KeyE', { delay: 30 });
-  await page.waitForTimeout(70);
+  await frames(4);
 };
 
 await load();
@@ -47,7 +53,7 @@ await page.getByRole('button', { name: 'Start exploring' }).click();
 await page.waitForTimeout(400);
 const before = await page.evaluate(() => window.debugGame!.state().position);
 await page.keyboard.down('KeyW');
-await page.waitForTimeout(700);
+await frames(45);
 await page.keyboard.up('KeyW');
 const after = await page.evaluate(() => window.debugGame!.state().position);
 check('walking with the keyboard', Math.hypot(after.x - before.x, after.z - before.z) > 1.5);
@@ -94,7 +100,7 @@ check('tram stop', (await progress()).sites.includes('tram'));
 const ground = await page.evaluate(() => window.debugGame!.state().position.y);
 for (const { x, y, z } of vine) {
   await page.evaluate(([px, py, pz]) => window.debugGame!.place(px!, py!, pz!), [x, y, z]);
-  await page.waitForTimeout(120);
+  await frames(6);
 }
 const end = await progress();
 check('rooftop garden', end.sites.includes('garden'));
