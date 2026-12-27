@@ -199,28 +199,29 @@ export interface WindowStyle {
   lit?: boolean;
 }
 
-/** The part of a hole that is left between the flared edges. */
-function shrink(placed: PlacedHole, by: number): PlacedHole {
-  const { hole } = placed;
-  const k = (hole.width - 2 * by) / hole.width;
-  const cut = hole.round ? by : 0;
-  const ky = (hole.height - by - cut) / hole.height;
+/** The opening between the inner edges of a recess. It is moved like the recess itself, so both fit. */
+function shrink({ hole, s, y }: PlacedHole, by: number): PlacedHole {
+  const { outline: line, round } = hole;
+  const lift = round ? by : 0;
+  const is = line.s.map((x, i) => x - line.ns[i]! * by * line.miter[i]!);
+  const iy = line.y.map((h, i) => h - line.ny[i]! * by * line.miter[i]! - lift);
+  const height = hole.height - by - lift;
+  // Open arches begin with the foot of their left side.
+  const first = round ? 0 : 1;
+  const xs = hole.xs.map((_, i) => is[i + first]!);
+  const top = hole.xs.map((_, i) => iy[i + first]!);
   return {
-    s: placed.s,
-    y: placed.y + cut,
+    s,
+    y: y + lift,
     hole: {
       ...hole,
-      width: hole.width * k,
-      height: hole.height * ky,
-      spring: hole.spring * ky,
-      xs: hole.xs.map((x) => x * k),
-      top: hole.top.map((y) => y * ky),
-      bottom: hole.bottom.map((y) => y * ky),
-      outline: {
-        ...hole.outline,
-        s: hole.outline.s.map((x) => x * k),
-        y: hole.outline.y.map((y) => y * ky),
-      },
+      width: hole.width - 2 * by,
+      height,
+      spring: hole.spring - lift,
+      xs,
+      top,
+      bottom: top.map((h) => (round ? height - h : 0)),
+      outline: { ...line, s: is, y: iy },
     },
   };
 }
@@ -235,17 +236,19 @@ export function drawWindow(
 ): void {
   const { hole, s, y } = placed;
   const { depth } = style;
+  // Seeds from 6 on show a shop above a low sill, see `windowRoom`.
+  const mark = style.heavy && !style.lit ? 6 + seed * 0.99 : seed;
   if (lod >= 2) {
     const r = hole.width / 2 - style.flare * 0.5;
     const low = y + (hole.round ? 0.1 : 0);
     const high = y + hole.height * 0.95;
-    use(pen, WINDOW, 0.85, seed);
+    use(pen, WINDOW, 0.85, mark);
     paneWall(pen, s - r, s + r, low, high, 0.05);
     return;
   }
   const inner = shrink(placed, style.flare);
   if (lod === 1) {
-    use(pen, WINDOW, 0.75, seed);
+    use(pen, WINDOW, 0.75, mark);
     pen.pane(inner, 0.02);
     if (style.coarse) return;
     use(pen, style.reveal, 0.8, seed);
@@ -290,7 +293,7 @@ export function drawWindow(
     use(pen, LIGHT, 1, 0.6);
     pen.ribbon(line, s, inner.y, LIGHT_EDGE, -depth);
   }
-  use(pen, WINDOW, 0.7, seed);
+  use(pen, WINDOW, 0.7, mark);
   pen.pane(inner, -depth + 0.012);
 }
 
@@ -567,10 +570,6 @@ export function drawBalcony(
     const from = path.length * 0.24;
     const to = path.length * 0.76;
     drawMound(pen, from, to, y + 0.2, -0.5, -0.09, 0.26, seed);
-    if ((seed * 7.7) % 1 < 0.55) {
-      const middle = path.length * (0.3 + 0.4 * ((seed * 3.1) % 1));
-      drawDrape(pen, middle - 0.6, middle + 0.6, y + 0.34, () => 0.03, 0.35 + 0.22 * seed, seed);
-    }
     use(pen, LIGHT, 1, 0.5);
     pen.wall(path.length * 0.16, path.length * 0.84, y - 0.2, y - 0.17, -0.02);
   });
@@ -597,43 +596,6 @@ export function drawMound(
     const bump = 0.7 + 0.3 * Math.sin(seed * 7 + a * columns * 1.9 + b * 3);
     return [s0 + (s1 - s0) * a, y + height * edge * bump, o1 + (o0 - o1) * b];
   });
-}
-
-/** Ground cover that creeps over an edge and hangs down in front of it. */
-export function drawDrape(
-  pen: Pen,
-  s0: number,
-  s1: number,
-  y: number,
-  /** Outer face of the edge at each place. */
-  face: (s: number) => number,
-  drop: number,
-  seed: number,
-): void {
-  const columns = Math.max(3, Math.round((s1 - s0) / 0.34));
-  use(pen, PLANTS, 0.95, 0.5);
-  const wave = (j: number): number => {
-    const t = j / columns;
-    const ends = Math.min(1, Math.sin(Math.PI * t) * 1.7);
-    return (
-      ends * (0.62 + 0.24 * Math.sin(j * 2.4 + seed * 40) + 0.14 * Math.sin(j * 5.1 + seed * 9))
-    );
-  };
-  pen.grid(
-    3,
-    columns,
-    (i, j): Spot => {
-      const s = s0 + ((s1 - s0) * j) / columns;
-      const k = wave(j);
-      const o = face(s);
-      const puff = 0.08 + 0.04 * Math.sin(j * 1.7 + i * 2.2 + seed * 17);
-      if (i === 3) return [s, y + 0.07 * k, o - 0.24];
-      if (i === 2) return [s, y + 0.02 + 0.08 * k, o - 0.02 + puff * k];
-      if (i === 1) return [s, y - 0.12 - drop * k * 0.45, o + 0.045 + puff * k];
-      return [s, y - 0.14 - drop * k, o + 0.03];
-    },
-    (i) => (i === 0 ? 0.7 : 0.95),
-  );
 }
 
 export interface PodStyle {
@@ -916,4 +878,276 @@ export function drawTrough(
   use(pen, box, 0.85);
   pen.block(s0, s1, y, y + height, o0, o1, ALL & ~TOP & ~BOTTOM, 0.03);
   drawMound(pen, s0 + 0.03, s1 - 0.03, y + height - 0.03, o0 + 0.03, o1 - 0.03, 0.2, seed);
+}
+
+/** Rain pipe with a funnel below the roof, clamps at the floors and a bent foot. */
+export function drawPipe(
+  pen: Pen,
+  s: number,
+  y0: number,
+  y1: number,
+  gap: number,
+  metal: Paint,
+): void {
+  use(pen, metal, 0.85, 0.4);
+  pen.tube(
+    [
+      [s, y1 - 0.3, 0.1],
+      [s, y0 + 0.34, 0.1],
+      [s, y0 + 0.1, 0.2],
+    ],
+    0.046,
+    6,
+  );
+  pen.lathe(s, y1 - 0.36, 0.1, FUNNEL, 6);
+  for (let y = y0 + 0.9; y < y1 - 0.8; y += gap) {
+    pen.block(s - 0.07, s + 0.07, y, y + 0.05, 0, 0.158, FRONT | LEFT | RIGHT | TOP);
+  }
+}
+
+const FUNNEL = profile([
+  [0.05, 0],
+  [0.1, 0.12],
+  [0.1, 0.26],
+]);
+
+/** Half round wall lamp that shines up and down. */
+export function drawSconce(pen: Pen, s: number, y: number, metal: Paint, o = 0): void {
+  const quarter = Math.PI / 2;
+  use(pen, metal, 0.9, 0.4);
+  pen.lathe(s, y, o, SCONCE, 5, -quarter, quarter);
+  use(pen, paint('emissive', [1, 0.74, 0.42], 0), 1, 0.9);
+  pen.lathe(s, y - 0.055, o, SCONCE_GLASS, 5, -quarter, quarter);
+  pen.lathe(s, y + 0.3, o, SCONCE_GLASS, 5, -quarter, quarter);
+}
+
+const SCONCE = profile([
+  [0.075, 0],
+  [0.095, 0.15],
+  [0.075, 0.3],
+]);
+const SCONCE_GLASS = profile([
+  [0.055, 0],
+  [0.055, 0.055],
+]);
+
+/** Louvred vent behind a slim rim. */
+export function drawVent(
+  pen: Pen,
+  s: number,
+  y: number,
+  half: number,
+  height: number,
+  rim: Paint,
+  slats: Paint,
+): void {
+  use(pen, paint('iron', [0.5, 0.5, 0.5], 0.2), 0.35);
+  pen.quad(
+    [s - half, y, 0.006],
+    [s + half, y, 0.006],
+    [s + half, y + height, 0.006],
+    [s - half, y + height, 0.006],
+  );
+  use(pen, slats, 0.85, 0.4);
+  const count = Math.max(3, Math.round(height / 0.11));
+  for (let i = 0; i < count; i++) {
+    const h = y + (height * (i + 0.15)) / count;
+    pen.quad(
+      [s - half, h, 0.055],
+      [s + half, h, 0.055],
+      [s + half, h + height / count, 0.012],
+      [s - half, h + height / count, 0.012],
+      0.8,
+      0.45,
+    );
+  }
+  use(pen, rim, 0.95, 0.4);
+  const line = outline(
+    [
+      [-half, 0],
+      [-half, height],
+      [half, height],
+      [half, 0],
+    ],
+    true,
+  );
+  pen.ribbon(line, s, y, VENT_RIM);
+}
+
+const VENT_RIM = profile([
+  [-0.01, 0.01],
+  [-0.01, 0.075],
+  [0.055, 0.06],
+  [0.065, 0],
+]);
+
+/** Shutter with a field of solar glass. */
+export function drawShutter(
+  pen: Pen,
+  s0: number,
+  s1: number,
+  y0: number,
+  y1: number,
+  leaf: Paint,
+  field: Paint,
+): void {
+  use(pen, leaf, 0.95, 0.4);
+  pen.block(s0, s1, y0, y1, 0, 0.05, FRONT | LEFT | RIGHT | TOP | BOTTOM);
+  use(pen, field, 0.95, 0.4);
+  const e = 0.055;
+  const middle = y0 + (y1 - y0) * 0.36;
+  for (const [a, b] of [
+    [y0 + e, middle - e / 2],
+    [middle + e / 2, y1 - e],
+  ] as const) {
+    pen.quad([s0 + e, a, 0.056], [s1 - e, a, 0.056], [s1 - e, b, 0.056], [s0 + e, b, 0.056]);
+  }
+}
+
+/** Steep fins of solar glass that shade a window. */
+export function drawLouvres(
+  pen: Pen,
+  s0: number,
+  s1: number,
+  y: number,
+  metal: Paint,
+  fins = 3,
+): void {
+  const low = y - 0.09;
+  const high = y + 0.09;
+  for (let i = 0; i < fins; i++) {
+    const o = 0.08 + 0.16 * i;
+    const e = o + 0.1;
+    use(pen, SOLAR, 1, 0.4);
+    pen.quad([s0, low, e], [s1, low, e], [s1, high, o], [s0, high, o]);
+    use(pen, metal, 0.5, 0.4);
+    pen.quad([s1, low, e], [s0, low, e], [s0, high, o], [s1, high, o]);
+  }
+  use(pen, metal, 0.9, 0.4);
+  const reach = 0.1 + 0.16 * fins;
+  for (const s of [s0, s1]) {
+    pen.block(s - 0.02, s + 0.02, y - 0.03, y + 0.02, 0, reach, FRONT | LEFT | RIGHT | BOTTOM);
+  }
+}
+
+const SOLAR = paint('solar', [1, 1, 1], 0.1);
+
+/** Glazed leaves that open like a fan, as a relief on the wall. */
+export function drawRelief(
+  pen: Pen,
+  s: number,
+  y: number,
+  size: number,
+  leaves: Paint,
+  heart: Paint,
+  seed: number,
+): void {
+  const count = 7;
+  for (let k = 0; k < count; k++) {
+    const angle = ((k - (count - 1) / 2) / count) * 3.1;
+    const length =
+      size *
+      (1 - 0.1 * Math.abs(k - (count - 1) / 2)) *
+      (0.94 + 0.12 * ((seed * (k + 3) * 7.1) % 1));
+    const sin = Math.sin(angle);
+    const cos = Math.cos(angle);
+    use(pen, k % 2 === 0 ? leaves : heart, 0.95, (seed + k * 0.17) % 1);
+    pen.grid(5, 2, (i, j): Spot => {
+      const t = i / 5;
+      const across = (j - 1) * size * 0.17 * Math.sin(Math.PI * t ** 0.75) ** 0.8;
+      const along = size * 0.12 + length * t * 0.88;
+      const ridge = j === 1 ? 0.03 + 0.05 * Math.sin(Math.PI * t) : 0.006;
+      return [s + sin * along + cos * across, y + cos * along - sin * across, ridge];
+    });
+  }
+  use(pen, heart, 1, seed);
+  pen.grid(2, 8, (i, j): Spot => {
+    const angle = Math.PI * 2 * (j / 8);
+    const r = size * [0.2, 0.13, 0][i]!;
+    return [s + Math.cos(angle) * r, y + Math.sin(angle) * r, [0.004, 0.09, 0.11][i]!];
+  });
+}
+
+/** Timber lattice for climbing plants. */
+export function drawEspalier(
+  pen: Pen,
+  s: number,
+  y: number,
+  half: number,
+  height: number,
+  wood: Paint,
+): void {
+  use(pen, wood, 0.9, 0.4);
+  const bar = 0.022;
+  const columns = 3;
+  for (let i = 0; i <= columns; i++) {
+    const x = s - half + (2 * half * i) / columns;
+    pen.block(x - bar, x + bar, y, y + height, 0.05, 0.085, FRONT | LEFT | RIGHT);
+  }
+  const rows = Math.round(height / 0.42);
+  for (let i = 0; i <= rows; i++) {
+    const h = y + (height * i) / rows;
+    pen.block(s - half - 0.06, s + half + 0.06, h - bar, h + bar, 0.03, 0.06, FRONT | TOP | BOTTOM);
+  }
+}
+
+/** Round shop sign with a glowing leaf instead of a text. It hangs above the heads of the people. */
+export function drawSign(pen: Pen, s: number, y: number, metal: Paint, board: Paint): void {
+  const o = 0.52;
+  const r = 0.29;
+  use(pen, metal, 0.9, 0.4);
+  pen.tube(
+    [
+      [s, y + 0.42, 0],
+      [s, y + 0.44, 0.3],
+      [s, y + 0.4, o + 0.26],
+    ],
+    0.016,
+    4,
+  );
+  const sides = 12;
+  const ring = (k: number, radius: number): Pair => {
+    const angle = (Math.PI * 2 * k) / sides;
+    return [y + Math.sin(angle) * radius, o + Math.cos(angle) * radius];
+  };
+  for (const hand of [-1, 1]) {
+    use(pen, board, 0.95, 0.4);
+    const x = s + hand * 0.03;
+    const centre = pen.v(x + hand * 0.012, y, o, hand, 0, 0, 0, 0);
+    let previous = -1;
+    for (let k = 0; k <= sides; k++) {
+      const [h, d] = ring(k, r);
+      const i = pen.v(x, h, d, hand, 0, 0, d, h);
+      if (previous >= 0) {
+        if (hand > 0) pen.out.triangle(centre, i, previous);
+        else pen.out.triangle(centre, previous, i);
+      }
+      previous = i;
+    }
+    // Two halves of a leaf.
+    use(pen, LIGHT, 1, 0.5);
+    const e = s + hand * 0.046;
+    const tip: Spot = [e, y + 0.17, o + 0.12];
+    const stem: Spot = [e, y - 0.18, o - 0.11];
+    for (const [bow, gap] of [
+      [-1, 0.014],
+      [1, 0.014],
+    ] as const) {
+      const outer: Spot = [e, y + bow * 0.075, o - bow * 0.125];
+      const inner: Spot = [e, y + bow * gap, o - bow * gap];
+      const front = bow * hand > 0;
+      if (front) pen.quad(stem, inner, tip, outer);
+      else pen.quad(stem, outer, tip, inner);
+    }
+  }
+  use(pen, metal, 0.9, 0.4);
+  let previous = -1;
+  for (let k = 0; k <= sides; k++) {
+    const angle = (Math.PI * 2 * k) / sides;
+    const [h, d] = ring(k, r + 0.012);
+    const i = pen.v(s - 0.036, h, d, 0, Math.sin(angle), Math.cos(angle), k * 0.15, 0);
+    pen.v(s + 0.036, h, d, 0, Math.sin(angle), Math.cos(angle), k * 0.15, 0.07);
+    if (previous >= 0) pen.face(previous, previous + 1, i + 1, i);
+    previous = i;
+  }
 }

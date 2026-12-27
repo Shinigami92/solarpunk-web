@@ -112,7 +112,8 @@ describe('buildings', () => {
 
   it('keep the triangle budgets', () => {
     const limits: Record<Lod, [average: number, most: number]> = {
-      0: [7200, 14000],
+      // A quarter more than before the walls got their details, seen from up to 80 m.
+      0: [8250, 16250],
       1: [1100, 2300],
       2: [220, 420],
       3: [40, 80],

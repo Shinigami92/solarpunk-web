@@ -68,9 +68,9 @@ fn fcLeaves(p: vec2f, size: f32, dense: f32, s: f32) -> vec3f {
 
 fn fcWallColor(h: f32) -> vec3f {
   if (h < 0.42) { return vec3f(0.66, 0.57, 0.44); }
-  if (h < 0.60) { return vec3f(0.35, 0.42, 0.31); }
+  if (h < 0.60) { return vec3f(0.36, 0.47, 0.29); }
   if (h < 0.78) { return vec3f(0.60, 0.35, 0.23); }
-  return vec3f(0.46, 0.50, 0.50);
+  return vec3f(0.30, 0.46, 0.47);
 }
 
 fn fcRoom(p: vec2f, dims: vec3f, dir: vec3f, a: vec4f, b: vec4f, day: f32, lamp: f32) -> vec3f {
@@ -92,13 +92,23 @@ fn fcRoom(p: vec2f, dims: vec3f, dir: vec3f, a: vec4f, b: vec4f, day: f32, lamp:
     color = mix(color, wall * 1.25 + 0.05, smoothstep(0.06, 0.04, abs(door - 0.05)));
     let q = vec2f(hit.x - (dims.x - doorAt), hit.y - 1.45);
     if (a.z > 0.45) {
-      if (abs(q.x) < 0.75 && abs(q.y) < 0.82) {
+      let wide = mix(0.75, dims.x * 0.5 - 0.62, step(0.7, a.w));
+      if (abs(q.x) < wide && abs(q.y) < 0.82) {
         let shelf = floor(q.y / 0.41);
         let y = q.y - shelf * 0.41;
         let k = fcHash(floor(q.x / 0.052), shelf, floor(a.w * 97.0));
         let book = step(y, 0.20 + k.x * 0.13) * step(0.12, k.w);
         let ink = mix(mix(vec3f(0.42, 0.14, 0.08), vec3f(0.10, 0.24, 0.24), step(0.4, k.y)), vec3f(0.62, 0.50, 0.30), step(0.7, k.y));
-        color = mix(wall * 0.32, ink, book);
+        color = mix(wall * 0.32, ink * (0.72 + 0.4 * k.w), book);
+        // Here and there a pot with leaves stands between the books.
+        let pot = fcHash(floor(q.x / 0.34), shelf, floor(a.w * 53.0));
+        let g = vec2f(q.x - (floor(q.x / 0.34) + 0.5) * 0.34, y);
+        let crown = length((g - vec2f(0.0, 0.21)) / vec2f(0.13 + pot.y * 0.03, 0.12));
+        if (pot.x > 0.62) {
+          color = mix(color, wall * 0.36, step(abs(g.x), 0.15));
+          color = mix(color, vec3f(0.62, 0.38, 0.25), step(abs(g.x), 0.055) * step(y, 0.12));
+          color = mix(color, mix(vec3f(0.06, 0.17, 0.05), vec3f(0.20, 0.34, 0.10), pot.z), smoothstep(1.0, 0.8, crown + 0.25 * sin(atan2(g.y - 0.21, g.x) * 7.0 + pot.w * 6.0)));
+        }
         color = mix(color, vec3f(0.36, 0.23, 0.13), step(0.375, y));
       }
     } else {
@@ -113,6 +123,18 @@ fn fcRoom(p: vec2f, dims: vec3f, dir: vec3f, a: vec4f, b: vec4f, day: f32, lamp:
     color = mix(wall * 0.96, vec3f(0.68, 0.61, 0.50), step(hit.y, 0.1));
     let q = abs(vec2f(hit.z - dims.z * 0.5, hit.y - 1.55)) - vec2f(0.45, 0.32);
     color = mix(color, fcWallColor(b.w), step(max(q.x, q.y), 0.0) * step(0.4, b.x));
+    // Wooden panels up to the hip, or a tall bookcase further back.
+    let board = 0.78 + 0.22 * smoothstep(0.0, 0.08, abs(fract(hit.z / 0.32) - 0.5));
+    color = mix(color, vec3f(0.44, 0.28, 0.16) * board, step(0.1, hit.y) * step(hit.y, 0.98) * step(b.z, 0.6));
+    color = mix(color, vec3f(0.62, 0.50, 0.36), step(abs(hit.y - 1.0), 0.025) * step(b.z, 0.6));
+    let u = hit.z - dims.z * 0.62;
+    if (b.z > 0.6 && u > 0.0 && hit.y < 2.2) {
+      let level = floor(hit.y / 0.44);
+      let book = fcHash(floor(u / 0.07), level, floor(a.w * 97.0));
+      let ink = mix(mix(vec3f(0.46, 0.16, 0.09), vec3f(0.10, 0.27, 0.27), step(0.4, book.y)), vec3f(0.64, 0.51, 0.30), step(0.7, book.y));
+      color = mix(wall * 0.34, ink * (0.72 + 0.4 * book.w), step(hit.y - level * 0.44, 0.22 + book.x * 0.12) * step(0.14, book.w));
+      color = mix(color, vec3f(0.36, 0.23, 0.13), max(step(0.40, hit.y - level * 0.44), step(u, 0.04)));
+    }
   } else if (v.y < 0.0) {
     n = vec3f(0.0, 1.0, 0.0);
     let plank = fcHash(floor(hit.x / 0.16), floor(hit.z / 1.4 + fract(floor(hit.x / 0.16) * 0.37)), 3.0).x;
@@ -121,8 +143,9 @@ fn fcRoom(p: vec2f, dims: vec3f, dir: vec3f, a: vec4f, b: vec4f, day: f32, lamp:
     let rugEdge = max(rug.x, rug.y);
     color = mix(color, mix(fcWallColor(b.x), vec3f(0.62, 0.52, 0.38), step(-0.12, rugEdge) * step(rugEdge, -0.07)), step(rugEdge, 0.0));
   } else {
+    // The ceiling is plaster or has beams of wood.
     n = vec3f(0.0, -1.0, 0.0);
-    color = vec3f(0.72, 0.67, 0.59);
+    color = mix(vec3f(0.72, 0.67, 0.59), vec3f(0.46, 0.34, 0.23), step(0.84, fract(hit.x / 0.9)) * step(0.55, a.w));
   }
 
   // Sofa, sideboard and table.
@@ -133,10 +156,23 @@ fn fcRoom(p: vec2f, dims: vec3f, dir: vec3f, a: vec4f, b: vec4f, day: f32, lamp:
   let k2 = fcBox(o, inv, vec3f(sx, 0.0, sz + 0.55), vec3f(sx + 1.6, 0.86, sz + 0.8));
   if (k2.x < k.x) { k = k2; }
   if (k.x < t) { t = k.x; hit = o + v * t; n = vec3f(0.0); if (k.y == 1.0) { n.y = 1.0; } else if (k.y == 2.0) { n.z = -1.0; } else { n.x = -sign(v.x); }
-    color = cloth * (0.9 + 0.1 * step(0.02, abs(fract((hit.x - sx) / 0.8 + 0.5) - 0.5))); }
+    let cushion = abs(fract((hit.x - sx) / 0.8 + 0.5) - 0.5);
+    color = cloth * (0.45 + 0.55 * smoothstep(0.0, 0.06, cushion)) * (0.55 + 0.45 * smoothstep(0.05, 0.5, hit.y));
+    color = mix(color, mix(vec3f(0.70, 0.60, 0.42), vec3f(0.66, 0.34, 0.16), b.w), step(length((vec2f(hit.x - sx - 0.35 - 0.8 * b.w, hit.y - 0.60)) / vec2f(0.21, 0.17)), 1.0)); }
   let tx = mix(0.35, dims.x - 1.25, fract(b.z * 7.3));
-  k = fcBox(o, inv, vec3f(tx, 0.68, 0.7), vec3f(tx + 0.9, 0.73, 1.35));
-  if (k.x < t) { t = k.x; hit = o + v * t; n = vec3f(0.0, 0.6, -0.4); color = vec3f(0.42, 0.26, 0.14); }
+  // A round table with one leg and a bowl on it.
+  let topAt = (0.72 - p.y) * inv.y;
+  let table = (o + v * topAt).xz - vec2f(tx + 0.45, 1.15);
+  let leg = (1.15 * inv.z);
+  let foot = o + v * leg;
+  if (leg > 0.0 && leg < t && foot.y < 0.70 && abs(foot.x - tx - 0.45) < 0.035 + 0.16 * smoothstep(0.12, 0.0, foot.y)) {
+    t = leg; hit = foot; n = vec3f(0.0, 0.0, -1.0); color = vec3f(0.24, 0.15, 0.09);
+  }
+  if (topAt > 0.0 && topAt < t && length(table) < 0.46) {
+    t = topAt; hit = o + v * t; n = vec3f(0.0, 1.0, 0.0);
+    color = mix(vec3f(0.30, 0.18, 0.10), vec3f(0.40, 0.26, 0.15), 0.5 + 0.5 * sin(table.x * 46.0 + sin(table.y * 7.0) * 1.5)) * (0.7 + 0.3 * smoothstep(0.46, 0.43, length(table)));
+    color = mix(color, vec3f(0.66, 0.60, 0.48), step(length(table - vec2f(0.08, 0.05)), 0.12));
+  }
   // Something green in most rooms: leaves on three planes, one behind the other.
   if (b.w > 0.3) {
     let c = vec3f(mix(0.5, dims.x - 0.5, step(0.5, fract(b.w * 5.0))), 1.15, dims.z * 0.34);
@@ -160,8 +196,8 @@ fn fcRoom(p: vec2f, dims: vec3f, dir: vec3f, a: vec4f, b: vec4f, day: f32, lamp:
   let d2 = dot(away, away);
   let warm = mix(vec3f(1.0, 0.47, 0.17), vec3f(1.0, 0.68, 0.36), b.x);
   let glow = lamp * 2.1 * (0.35 + 0.65 * max(dot(n, away) / sqrt(d2), 0.0)) / (0.55 + d2);
-  let open = day * (0.055 + 0.55 / (1.0 + hit.z * hit.z * 0.42) * (0.55 + 0.45 * max(-n.z, max(n.y, 0.0))));
-  var light = color * (warm * (glow + lamp * 0.07) + vec3f(0.95, 0.98, 1.0) * open);
+  let open = day * (0.085 + 0.60 / (1.0 + hit.z * hit.z * 0.36) * (0.55 + 0.45 * max(-n.z, max(n.y, 0.0))));
+  var light = color * (warm * (glow + lamp * 0.07) + vec3f(1.0, 0.96, 0.89) * open);
   // A patch of sun on the floor near the window.
   let patch1 = abs(vec2f(fract((hit.x + hit.z * 0.55) / 1.25) - 0.5, hit.z - 0.95)) - vec2f(0.36, 0.62);
   light += color * vec3f(1.0, 0.84, 0.62) * day * 0.62 * step(max(patch1.x, patch1.y), 0.0) * step(0.5, n.y) * step(a.w, 0.6);
@@ -181,6 +217,143 @@ fn fcRoom(p: vec2f, dims: vec3f, dir: vec3f, a: vec4f, b: vec4f, day: f32, lamp:
 }
 `);
 
+/** A shop or workshop behind a tall pane: shelves on three sides, a counter, lamps and plants. */
+const SHOP = wgsl(/* wgsl */ `
+fn fcShelf(q: vec2f, pixel: f32, s: f32, wall: vec3f, day: f32, lamp: f32) -> vec3f {
+  let board = floor((q.y - 0.42) / 0.50);
+  let y = q.y - 0.42 - board * 0.50;
+  if (board < 0.0 || board > 3.0) { return wall * step(0.08, q.y) * (day * 0.14 + vec3f(1.0, 0.62, 0.30) * lamp * 0.30) ; }
+  let slot = floor(q.x / 0.24);
+  let h = fcHash(slot, board, s);
+  let x = (q.x - (slot + 0.5) * 0.24) / 0.24;
+  var item = mix(vec3f(0.72, 0.62, 0.46), vec3f(0.62, 0.28, 0.14), step(0.35, h.y));
+  item = mix(item, vec3f(0.07, 0.25, 0.26), step(0.6, h.y));
+  item = mix(item, vec3f(0.70, 0.45, 0.13), step(0.85, h.y));
+  // Vases, stacks of bowls and pots with leaves.
+  let tall = 0.16 + 0.22 * h.x;
+  let body = 0.34 - 0.16 * smoothstep(tall * 0.45, tall, y) + 0.05 * sin(y * 34.0) * step(0.6, h.z);
+  let inside = step(abs(x), body) * step(y, tall) * step(0.14, h.w);
+  var color = mix(wall * 0.55, item * (0.75 + 0.35 * (0.5 - x)), inside);
+  let goods = fract(s * 0.381);
+  if (goods < 0.34) {
+    // Books, which melt into their average before they get smaller than a pixel.
+    let k = fcHash(floor(q.x / 0.06), board, s + 3.0);
+    var spine = mix(vec3f(0.50, 0.17, 0.10), vec3f(0.09, 0.26, 0.27), step(0.36, k.y));
+    spine = mix(spine, vec3f(0.66, 0.52, 0.30), step(0.62, k.y));
+    spine = mix(spine, vec3f(0.20, 0.32, 0.15), step(0.84, k.y));
+    spine *= (0.70 + 0.45 * k.w) * (0.82 + 0.18 * smoothstep(0.5, 0.2, abs(fract(q.x / 0.06) - 0.5)));
+    let row = mix(wall * 0.40, spine, step(y, 0.25 + k.x * 0.13));
+    color = mix(row, mix(vec3f(0.34, 0.29, 0.20), wall * 0.45, smoothstep(0.24, 0.40, y)), smoothstep(0.018, 0.05, pixel));
+    color = mix(color, wall * 0.42, step(h.w, 0.16));
+  } else if (goods < 0.67) {
+    // Baskets with bread and fruit.
+    let basket = step(abs(x), 0.40 + 0.25 * y) * step(y, 0.15);
+    let g = vec2f(fract(x * 3.0 + 0.5) - 0.5, (y - 0.15) / 0.075);
+    let heap = step(dot(g, g) , 0.27) * step(abs(x), 0.5) + step(length(vec2f(x * 1.35, (y - 0.13) / 0.15)), 0.62);
+    let ripe = mix(mix(vec3f(0.70, 0.40, 0.15), vec3f(0.66, 0.16, 0.07), step(0.4, h.x)), vec3f(0.34, 0.44, 0.10), step(0.75, h.x));
+    color = mix(wall * 0.52, ripe * (0.7 + 0.5 * smoothstep(0.1, 0.26, y)), min(heap, 1.0));
+    color = mix(color, vec3f(0.46, 0.30, 0.15) * (0.75 + 0.25 * step(0.5, fract(y / 0.05))), basket);
+  }
+  let leaf = length(vec2f(x * 0.24, y - 0.24) / vec2f(0.105, 0.13)) + 0.22 * sin(atan2(y - 0.24, x) * 8.0 + h.x * 9.0);
+  color = mix(color, mix(vec3f(0.05, 0.16, 0.05), vec3f(0.20, 0.36, 0.09), h.z), smoothstep(1.0, 0.85, leaf) * step(0.72 + 0.14 * step(goods, 0.67), h.w));
+  color = mix(color, vec3f(0.34, 0.21, 0.12), step(0.455, y));
+  // A strip of light under every board.
+  return color * (day * 0.27 + vec3f(1.0, 0.62, 0.30) * lamp * (0.22 + 1.1 * smoothstep(0.0, 0.46, y)));
+}
+
+fn fcShop(p: vec2f, pixel: f32, dims: vec3f, dir: vec3f, a: vec4f, b: vec4f, day: f32, lamp: f32) -> vec3f {
+  let o = vec3f(p, 0.0);
+  let v = select(dir, vec3f(1e-4), abs(dir) < vec3f(1e-4));
+  let inv = 1.0 / v;
+  let to = (select(vec3f(0.0), dims, v > vec3f(0.0)) - o) * inv;
+  var t = min(to.x, min(to.y, to.z));
+  var hit = o + v * t;
+  let warm = mix(vec3f(1.0, 0.48, 0.18), vec3f(1.0, 0.74, 0.44), b.x);
+  let wall = fcWallColor(a.x);
+  let open = day * (0.10 + 0.55 / (1.0 + hit.z * hit.z * 0.30));
+  var light = vec3f(0.0);
+  if (t == to.z) {
+    light = fcShelf(hit.xy, pixel, floor(a.w * 97.0), wall, day, lamp);
+  } else if (t == to.x) {
+    light = fcShelf(hit.zy + vec2f(a.y * 7.0, 0.0), pixel, floor(a.w * 97.0), wall, day * 1.5, lamp);
+  } else if (v.y < 0.0) {
+    let tile = floor(hit.xz / 0.4);
+    let shade = 0.82 + 0.18 * fcHash(tile.x, tile.y, 5.0).x;
+    let seam = max(abs(fract(hit.x / 0.4) - 0.5), abs(fract(hit.z / 0.4) - 0.5));
+    light = mix(vec3f(0.50, 0.38, 0.26), vec3f(0.44, 0.42, 0.36), step(0.5, a.z)) * shade * (0.75 + 0.25 * step(seam, 0.485)) * (open + warm * lamp * 0.55);
+    let sun = abs(vec2f(fract((hit.x + hit.z * 0.55) / 1.6) - 0.5, hit.z - 0.9)) - vec2f(0.38, 0.6);
+    light += vec3f(0.42, 0.30, 0.18) * day * step(max(sun.x, sun.y), 0.0);
+  } else {
+    let beam = step(0.80, fract(hit.z / 0.9));
+    light = mix(vec3f(0.62, 0.56, 0.46), vec3f(0.30, 0.19, 0.11), beam) * (day * 0.16 + warm * lamp * 0.36);
+  }
+  light *= 0.6 + 0.4 * smoothstep(0.0, 0.5, min(min(hit.x, dims.x - hit.x), min(hit.y, dims.y - hit.y)) + 0.06);
+
+  // The counter with a slatted front.
+  let cx = mix(0.5, dims.x - 2.4, b.z);
+  let k = fcBox(o, inv, vec3f(cx, 0.0, dims.z * 0.42), vec3f(cx + 1.9, 0.98, dims.z * 0.42 + 0.6));
+  if (k.x < t) {
+    t = k.x;
+    hit = o + v * t;
+    let up = step(0.93, hit.y);
+    let wood = mix(vec3f(0.36, 0.21, 0.11), vec3f(0.12, 0.26, 0.24), step(0.6, b.y));
+    let slat = 0.55 + 0.45 * smoothstep(0.08, 0.2, abs(fract(hit.x / 0.11) - 0.5) * 2.0);
+    light = mix(wood * slat, vec3f(0.60, 0.50, 0.36), up) * (day * 0.30 + warm * lamp * (0.25 + 0.5 * hit.y));
+  }
+
+  // Leaves in the window: a row of plants at the bottom, some shoots from the ceiling.
+  let z = 0.38;
+  let q = o + v * (z * inv.z);
+  if (z * inv.z < t) {
+    let grow = 0.18 + 0.95 * pow(fcNoise(vec2f(q.x * 1.1, 1.0), floor(b.w * 61.0)), 2.0) * step(0.35, b.w);
+    let hang = dims.y - 0.12 - 0.75 * pow(fcNoise(vec2f(q.x * 1.7, 9.0), floor(a.w * 31.0)), 2.0) * step(0.4, a.y);
+    let leaf = fcLeaves(q.xy, 0.15, max(smoothstep(grow + 0.12, grow - 0.12, q.y), smoothstep(hang - 0.1, hang + 0.1, q.y)), 7.0);
+    light = mix(light, mix(vec3f(0.045, 0.14, 0.035), vec3f(0.20, 0.34, 0.08), leaf.z) * leaf.y * (day * 0.62 + warm * lamp * 0.42), leaf.x);
+  }
+
+  // Three lamps in a row.
+  let spacing = dims.x / 3.0;
+  let lz = dims.z * 0.36;
+  let at = o + v * (lz * inv.z);
+  let lx = (floor(at.x / spacing) + 0.5) * spacing;
+  let g = vec2f(at.x - lx, at.y - (dims.y - 0.85));
+  if (lz * inv.z < t && abs(g.x) < 0.3) {
+    let shade = max(abs(g.x) - 0.17 + 0.5 * max(g.y, 0.0), abs(g.y) - 0.13);
+    light = mix(light, vec3f(0.05), step(abs(g.x), 0.008) * step(0.1, g.y));
+    light = mix(light, mix(vec3f(0.60, 0.42, 0.22), wall, 0.4) * day * 0.5 + warm * lamp * (1.6 + 1.8 * smoothstep(0.1, -0.13, g.y)), step(shade, 0.0));
+    light += warm * lamp * 0.22 * exp(-dot(g, g) * 26.0);
+  }
+  return light;
+}
+
+/**
+ * What a pane mirrors: sky with clouds, a skyline on the horizon, and streets below it. The
+ * direction is in the space of the wall, x along it, y up and z away from it.
+ */
+fn fcMirror(r: vec3f, s: f32, day: f32, dusk: f32) -> vec3f {
+  let up = max(r.y, 0.0);
+  let high = sqrt(up);
+  let blue = mix(vec3f(0.36, 0.53, 0.70), vec3f(0.035, 0.15, 0.47), smoothstep(0.05, 0.9, high)) * day;
+  let evening = mix(vec3f(0.62, 0.30, 0.20), vec3f(0.035, 0.075, 0.22), smoothstep(0.0, 0.62, high)) * dusk;
+  var sky = blue + evening;
+  // Most panes see either clouds or houses. The branches save the noise of the other half.
+  if (r.y > 0.03) {
+    let q = r.xz / (up + 0.16) * vec2f(0.9, 0.55) + s * 3.7;
+    let cloud = smoothstep(0.50, 0.80, fcNoise(q * 1.1, 3.0) * 0.68 + fcNoise(q * 2.9, 5.0) * 0.32);
+    sky = mix(sky, vec3f(0.88, 0.86, 0.80) * day + vec3f(0.42, 0.22, 0.22) * dusk, cloud * 0.62 * smoothstep(0.03, 0.25, up));
+  }
+  if (r.y > 0.25) { return sky; }
+  // Other houses and towers stand between the wall and the sky.
+  let way = r.x / (abs(r.z) + 0.35) * 5.0 + s * 7.0;
+  let house = fcHash(floor(way), 0.0, s);
+  let roof = 0.035 + 0.20 * house.x * house.x;
+  let front = mix(vec3f(0.09, 0.15, 0.17), vec3f(0.36, 0.29, 0.20), house.y * house.y) * (0.72 + 0.28 * fract(way)) * day + vec3f(0.05, 0.045, 0.07) * dusk + vec3f(0.55, 0.30, 0.12) * dusk * 0.35 * step(0.55, house.z);
+  let street = vec3f(0.13, 0.17, 0.08) * day + vec3f(0.05, 0.035, 0.03) * dusk;
+  let land = mix(front, street, smoothstep(-0.03, -0.30, r.y));
+  return mix(land, sky, smoothstep(roof - 0.012, roof + 0.012, r.y));
+}
+`);
+
 type Args = [
   uv: import('three/webgpu').Node<'vec2'>,
   pixel: import('three/webgpu').Node<'vec2'>,
@@ -193,40 +366,61 @@ type Args = [
 
 /**
  * A single window. Its uv starts at 0 in the lower left corner of the pane. Curtains hang at
- * both ends of bays of 1.25 m.
+ * both ends of bays of 1.25 m. A seed from 2 marks panes that reach down to the floor, a seed
+ * from 4 shops and a seed from 6 shops above a low sill.
  *
- * Result: light from inside, and in w how much of the view a curtain covers.
+ * Result: light from inside with the reflection on the pane, and in w how much of the view a
+ * curtain covers.
  */
 export const windowRoom = wgslFn<Args>(
   /* wgsl */ `
-fn windowRoom(uv: vec2f, pixel: vec2f, dir: vec3f, seed: f32, day: f32, dusk: f32, awake: f32) -> vec4f {
+fn windowRoom(uv: vec2f, pixel: vec2f, dir: vec3f, mark: f32, day: f32, dusk: f32, awake: f32) -> vec4f {
+  let kind = floor(mark * 0.5);
+  let seed = mark - kind * 2.0;
   let s = floor(seed * 4093.0);
   let h = fcHash(s, 1.0, 7.0);
-  let dims = vec3f(3.6, 2.85, 3.2 + h.x * 1.6);
-  let at = uv + vec2f(0.95 + h.y * 0.6, 0.85);
+  let deep = kind > 0.5;
+  let dims = vec3f(select(3.6, 4.4, deep), select(2.85, 3.25, deep), 3.2 + h.x * 1.6);
+  let at = uv + vec2f(0.95 + h.y * 0.6, select(select(0.85, 0.02, deep), 0.48, kind > 2.5));
   let cell = floor(at / dims.xy);
   let p = at - cell * dims.xy;
   let a = fcHash(cell.x, cell.y, s + 11.0);
   let b = fcHash(cell.x, cell.y, s + 23.0);
-  let on = step(h.z, mix(0.16, 0.82, awake));
-  let lamp = on * dusk * (0.7 + 0.5 * h.w);
-  var light = fcRoom(p, dims, dir, a, b, day, lamp);
-
-  let z = 0.09;
-  let q = uv + dir.xy / max(dir.z, 0.12) * z;
-  let bay = abs(fract(q.x / 1.25 + 0.5) - 0.5) * 1.25;
-  let width = 0.10 + 0.30 * h.w * step(0.25, a.w);
-  let hem = width + sin(q.y * 2.1 + s) * 0.012;
+  let shop = kind > 1.5;
+  let on = step(h.z, mix(select(0.30, 0.75, shop), select(0.92, 0.99, shop), awake));
+  // A few lamps burn by day too and give the rooms a warm heart.
+  let lamp = on * (dusk + day * 0.16) * (0.55 + 0.75 * h.w);
+  let facing = clamp(dir.z, 0.0, 1.0);
+  let q = uv + dir.xy / max(dir.z, 0.12) * 0.09;
   let soft = max(pixel.x, 0.004);
-  let cover = smoothstep(hem + soft, hem - soft, bay) * step(0.2, a.z);
-  let fold = 0.68 + 0.32 * sin(bay * 92.0 + sin(q.y * 1.7 + s) * 0.7) * smoothstep(0.03, 0.008, pixel.x);
+  var light = vec3f(0.0);
+  var cover = 0.0;
   var cloth = mix(vec3f(0.74, 0.67, 0.55), vec3f(0.64, 0.36, 0.22), step(0.55, b.y));
   cloth = mix(cloth, vec3f(0.42, 0.48, 0.34), step(0.8, b.y));
-  let shine = cloth * fold * (day * 0.30 + vec3f(1.0, 0.62, 0.32) * lamp * 0.62);
-  light = mix(light, shine, cover);
-  return vec4f(light, cover);
+  if (shop) {
+    light = fcShop(p, pixel.x, dims, dir, a, b, day, lamp);
+    // Some shops have lowered their blinds a little.
+    let hem = 3.02 - (0.2 + 0.9 * h.w) * step(0.45, a.z);
+    cover = smoothstep(hem - soft, hem + soft, q.y);
+    let slat = 0.80 + 0.20 * smoothstep(0.2, 0.35, abs(fract(q.y / 0.09) - 0.5) * 2.0) * smoothstep(0.05, 0.02, pixel.y);
+    light = mix(light, cloth * slat * (day * 0.26 + vec3f(1.0, 0.62, 0.32) * lamp * 0.5), cover);
+  } else {
+    light = fcRoom(p, dims, dir, a, b, day, lamp);
+    let bay = abs(fract(q.x / 1.25 + 0.5) - 0.5) * 1.25;
+    let width = 0.10 + 0.30 * h.w * step(0.25, a.w);
+    let hem = width + sin(q.y * 2.1 + s) * 0.012;
+    cover = smoothstep(hem + soft, hem - soft, bay) * step(select(0.2, 0.5, deep), a.z);
+    let fold = 0.68 + 0.32 * sin(bay * 92.0 + sin(q.y * 1.7 + s) * 0.7) * smoothstep(0.03, 0.008, pixel.x);
+    let shine = cloth * fold * (day * 0.30 + vec3f(1.0, 0.62, 0.32) * lamp * 0.62);
+    light = mix(light, shine, cover);
+  }
+  // Panes are never flat: long waves bend what they mirror.
+  let bend = (h.xy - 0.5) * 0.05 + sin(uv.yx * vec2f(1.9, 2.3) + s) * vec2f(0.012, 0.008);
+  let gloss = 0.10 + 0.86 * pow(1.0 - facing, 2.6);
+  let seen = fcMirror(normalize(vec3f(dir.xy + bend, max(dir.z, 0.02))), fract(seed * 7.0), day, dusk);
+  return vec4f(mix(light, seen, gloss), cover);
 }`,
-  [HELPERS],
+  [HELPERS, SHOP],
 );
 
 /** Large leaves close behind greenhouse glass, with haze where the panes are steamed up. */
@@ -301,7 +495,7 @@ fn curtainWall(uv: vec2f, pixel: vec2f, dir: vec3f, seed: f32, day: f32, dusk: f
   let a = fcHash(room.x, room.y, s + 11.0);
   let b = fcHash(room.x, room.y, s + 23.0);
   // Lit rooms: beyond one pixel per room, groups of rooms share a value that varies less.
-  let share = mix(0.06, 0.44, awake) * (0.45 + 1.1 * field);
+  let share = mix(0.22, 0.80, awake) * (0.45 + 1.1 * field);
   let level = max(log2(max(pixel.x / 3.0, pixel.y / 3.4) * 2.2), 0.0);
   let l0 = floor(level);
   let g0 = fcHash(floor(room.x / exp2(l0)), floor(room.y / exp2(l0)), s + l0 + 40.0);
@@ -309,16 +503,19 @@ fn curtainWall(uv: vec2f, pixel: vec2f, dir: vec3f, seed: f32, day: f32, dusk: f
   let lit0 = select(share * (1.0 + (g0.x - 0.5) * 1.5 * exp2(-l0 * 0.6)), step(g0.x, share), l0 == 0.0);
   let lit1 = share * (1.0 + (g1.x - 0.5) * 1.5 * exp2(-(l0 + 1.0) * 0.6));
   let lit = mix(lit0, lit1, level - l0);
-  let warm = mix(vec3f(1.0, 0.42, 0.13), vec3f(1.0, 0.70, 0.38), mix(g0.y, g1.y, level - l0));
+  let hue = mix(g0.y, g1.y, level - l0);
+  let warm = mix(mix(vec3f(1.0, 0.38, 0.10), vec3f(1.0, 0.66, 0.34), min(hue * 1.4, 1.0)), vec3f(0.96, 0.82, 0.62), smoothstep(0.80, 0.97, hue));
   // A few rooms are bright, most of them are dim.
-  let bright = mix(0.62, 0.18 + 2.2 * pow(g0.z, 4.0), exp2(-l0 * 0.5));
+  let bright = mix(0.70, 0.28 + 2.3 * pow(g0.z, 3.0), exp2(-l0 * 0.5));
   let lamp = lit * dusk * bright;
 
   // From afar a room is one colour.
-  var inside = vec3f(0.105, 0.105, 0.095) * day * (0.75 + 0.5 * mix(0.5, a.y, near)) + warm * lamp * 0.62;
+  var inside = vec3f(0.060, 0.068, 0.066) * day * (0.75 + 0.5 * mix(0.5, a.y, near)) + warm * lamp * 0.62;
   let gardenFar = vec3f(0.070, 0.125, 0.036) * (day * 0.9 + 0.04) + vec3f(1.0, 0.66, 0.30) * dusk * 0.055 * (0.3 + 0.7 * awake);
   inside = mix(inside, gardenFar, garden);
-  if (near > 0.01 && glass > 0.01 && solar < 0.99) {
+  // Furniture is worth its price only on panes of more than four pixels.
+  let clear = 1.0 - smoothstep(0.10, 0.26, size);
+  if (clear > 0.01 && glass > 0.01 && solar < 0.99) {
     var view = vec3f(0.0);
     let steep = dir.xy / max(dir.z, 0.10);
     if (garden > 0.5) {
@@ -350,7 +547,7 @@ fn curtainWall(uv: vec2f, pixel: vec2f, dir: vec3f, seed: f32, day: f32, dusk: f
       let slat = 0.88 + 0.12 * fcStripe(q, 0.08, 0.05, pixel.y);
       view = mix(view, vec3f(0.74, 0.68, 0.57) * slat * (day * 0.27 + warm * lamp * (0.24 + 0.34 * smoothstep(0.6, 3.2, q))), blind * 0.94);
     }
-    inside = mix(inside, view, near);
+    inside = mix(inside, view, clear);
   }
   // The slab above throws a shadow on the pane.
   let under = mix(0.86, 1.0 - 0.5 * exp(-(3.4 - f.y) * 4.5), near);
@@ -362,7 +559,14 @@ fn curtainWall(uv: vec2f, pixel: vec2f, dir: vec3f, seed: f32, day: f32, dusk: f
   let fresnel = (f0 + (1.0 - f0) * pow(1.0 - facing, 5.0)) * (1.0 - garden);
   let grid = fcStripe(uv.x, 0.16, 0.004, pixel.x) + fcStripe(uv.y, 0.16, 0.004, pixel.y) + 0.35 * fcStripe(uv.x + 0.053, 0.0533, 0.0016, pixel.x);
   let cells = mix(mix(vec3f(0.010, 0.042, 0.058), vec3f(0.016, 0.066, 0.074), mix(0.5, hp.x, near)), vec3f(0.115, 0.15, 0.15), min(grid, 1.0) * 0.6);
-  let light = inside * (1.0 - fresnel) * vec3f(0.86, 0.95, 0.92) * under * glass * (1.0 - solar);
+  // Panes never sit perfectly flat, so each one reflects another piece of the sky.
+  let calm = 1.0 - smoothstep(0.10, 0.45, size);
+  let bend = (f - vec2f(0.75, 1.88)) * vec2f(0.0045, 0.0022);
+  let lean = (hp.xy - 0.5) * vec2f(0.034, 0.040) + bend;
+  let gloss = mix(0.20, 0.12, solar) + 0.76 * pow(1.0 - facing, 2.8);
+  let seen = fcMirror(normalize(vec3f(dir.xy + 2.0 * lean * calm * max(facing, 0.15), max(dir.z, 0.02))), fract(seed * 5.0), day, dusk) * mix(1.0, 0.78 + 0.44 * hp.w, calm);
+  let view = mix(inside * (1.0 - fresnel) * vec3f(0.86, 0.95, 0.92) * (1.0 - solar), seen, gloss * (1.0 - garden));
+  let light = view * under * glass;
 
   let tone = mix(1.0, 0.94 + 0.10 * fcHash(floor(uv.x / 3.0), pane.y, s + 77.0).x, near);
   var dirt = 0.0;
@@ -373,10 +577,7 @@ fn curtainWall(uv: vec2f, pixel: vec2f, dir: vec3f, seed: f32, day: f32, dusk: f
   var albedo = ceramic * shell + bronze * metal + glass * (mix(vec3f(0.010, 0.014, 0.014), cells, solar) + vec3f(0.50, 0.44, 0.35) * dust);
   albedo *= mix(1.0, 0.72, dry * shell * dirt);
 
-  // Panes never sit perfectly flat, so each one reflects another piece of the sky.
-  let calm = 1.0 - smoothstep(0.10, 0.45, size);
-  let bend = (f - vec2f(0.75, 1.88)) * vec2f(0.0045, 0.0022);
-  var tilt = (1.0 - garden) * ((hp.xy - 0.5) * vec2f(0.020, 0.026) + bend) * calm * glass;
+  var tilt = (1.0 - garden) * lean * calm * glass;
   let lip = smoothstep(0.05, 0.0, f.y) - smoothstep(0.30, 0.35, f.y) * step(f.y, 0.36);
   tilt.y -= lip * 0.45 * slab * smoothstep(0.02, 0.006, pixel.y);
   let rough = 0.40 * shell + 0.36 * metal + glass * (0.030 + 0.075 * (1.0 - calm) + dust * 1.2 + solar * 0.05 + garden * 0.8);
@@ -387,5 +588,205 @@ fn curtainWall(uv: vec2f, pixel: vec2f, dir: vec3f, seed: f32, day: f32, dusk: f
     vec4f(tilt, occlusion, metal * 0.55),
     vec4f(mix(mix(vec3f(0.04), f0, glass), vec3f(0.008), open), solar));
 }`,
-  [HELPERS, wgsl('fn fcLuma(c: vec3f) -> f32 { return dot(c, vec3f(0.2126, 0.7152, 0.0722)); }')],
+  [
+    HELPERS,
+    SHOP,
+    wgsl('fn fcLuma(c: vec3f) -> f32 { return dot(c, vec3f(0.2126, 0.7152, 0.0722)); }'),
+  ],
+);
+
+const MOTIFS = wgsl(/* wgsl */ `
+/** A leaf that starts at the origin. x: distance to its outline, y: place along it, z: side. */
+fn muLeaf(p: vec2f, angle: f32, long: f32, wide: f32, bow: f32) -> vec3f {
+  let s = sin(angle);
+  let c = cos(angle);
+  let along = p.x * s + p.y * c;
+  let t = along / long;
+  let across = p.x * c - p.y * s - bow * long * t * t;
+  let w = wide * sin(3.1416 * pow(clamp(t, 0.0, 1.0), 0.78));
+  return vec3f(max(abs(across) - w, max(-along, along - long)), t, across / max(w, 0.001));
+}
+
+/** Colour of a leaf with a midrib and veins. */
+fn muLeafColor(l: vec3f, long: f32, dark: vec3f, pale: vec3f, line: vec3f, px: f32) -> vec3f {
+  let vein = abs(fract((l.y - abs(l.z) * 0.10) * 9.0) - 0.5) * long / 9.0;
+  var color = select(dark, pale, l.z > 0.0);
+  color = mix(color, mix(dark, line, 0.45), smoothstep(0.014 + px, 0.014 - px, vein) * step(0.12, abs(l.z)));
+  return mix(color, line, smoothstep(0.10, 0.05, abs(l.z)) * step(l.y, 0.95));
+}
+
+fn muBird(p: vec2f, size: f32) -> f32 {
+  let q = p / size;
+  let x = abs(q.x);
+  return (abs(q.y - 0.55 * sqrt(x) + 0.42 * x * x) - 0.13 * (1.0 - x)) * size + step(1.0, x);
+}
+`);
+
+/**
+ * Large paintings and mosaics on gable walls. The uv has its origin at the ground in the middle of
+ * the wall. The code holds motif, colours and size, see `planMurals` in building.ts.
+ *
+ * Result: colour and cover. The cover is 2 higher where the picture is made of small tiles.
+ */
+export const mural = wgslFn<
+  [
+    uv: import('three/webgpu').Node<'vec2'>,
+    pixel: import('three/webgpu').Node<'float'>,
+    code: import('three/webgpu').Node<'float'>,
+  ]
+>(
+  /* wgsl */ `
+fn mural(uv: vec2f, pixel: f32, code: f32) -> vec4f {
+  let c = floor(code) - 8.0;
+  let motif = c - floor(c / 4.0) * 4.0;
+  let hues = floor(c / 4.0) - floor(c / 16.0) * 4.0;
+  let half = (floor(c / 16.0) - floor(c / 1024.0) * 64.0) * 0.25;
+  let high = floor(c / 1024.0) * 0.25;
+
+  // The frame has round corners like the windows.
+  let low = 0.55;
+  let size = vec2f(half - 0.25, (high - 0.8 - low) * 0.5);
+  let k = abs(uv - vec2f(0.0, low + size.y)) - size + 0.75;
+  let edge = length(max(k, vec2f(0.0))) + min(max(k.x, k.y), 0.0) - 0.75;
+  let px = max(pixel, 0.002);
+  let cover = smoothstep(px, -px, edge);
+  if (cover <= 0.0) { return vec4f(0.0); }
+
+  let tiled = (motif + hues) - floor((motif + hues) * 0.5) * 2.0 < 0.5;
+  var p = uv - vec2f(0.0, low);
+  let cell = floor(uv / 0.035);
+  let chip = fcHash(cell.x, cell.y, 3.0);
+  if (tiled && pixel < 0.009) { p = (cell + 0.5 + (chip.xy - 0.5) * 0.3) * 0.035 - vec2f(0.0, low); }
+
+  var ground = vec3f(0.66, 0.46, 0.24);
+  var sun = vec3f(0.68, 0.17, 0.035);
+  var glow = vec3f(0.80, 0.40, 0.07);
+  var dark = vec3f(0.025, 0.17, 0.15);
+  var leaf = vec3f(0.17, 0.36, 0.13);
+  var water = vec3f(0.035, 0.29, 0.34);
+  let line = vec3f(0.80, 0.70, 0.50);
+  if (hues > 2.5) {
+    ground = vec3f(0.24, 0.37, 0.27); sun = vec3f(0.82, 0.55, 0.16); glow = vec3f(0.68, 0.20, 0.07);
+    dark = vec3f(0.03, 0.15, 0.09); leaf = vec3f(0.62, 0.62, 0.22); water = vec3f(0.06, 0.30, 0.36);
+  } else if (hues > 1.5) {
+    ground = vec3f(0.55, 0.14, 0.07); sun = vec3f(0.84, 0.50, 0.12); glow = vec3f(0.76, 0.28, 0.06);
+    dark = vec3f(0.03, 0.13, 0.13); leaf = vec3f(0.09, 0.35, 0.29); water = vec3f(0.04, 0.17, 0.25);
+  } else if (hues > 0.5) {
+    ground = vec3f(0.035, 0.13, 0.21); sun = vec3f(0.84, 0.40, 0.06); glow = vec3f(0.68, 0.15, 0.05);
+    dark = vec3f(0.03, 0.27, 0.23); leaf = vec3f(0.34, 0.47, 0.14); water = vec3f(0.05, 0.36, 0.44);
+  }
+
+  let tall = 2.0 * size.y;
+  let unit = min(half, size.y);
+  var color = ground;
+  let hand = select(-1.0, 1.0, chipSide(code) > 0.5);
+
+  // Sun, with rings and rays that fill the sky.
+  var at = vec2f(0.22 * half * hand, 0.60 * tall);
+  var radius = unit * 0.52;
+  if (motif == 1.0) { at = vec2f(0.0, 0.66 * tall); radius = unit * 0.62; }
+  if (motif == 2.0) { at = vec2f(0.0, 0.64 * tall); radius = unit * 0.60; }
+  if (motif == 3.0) { at = vec2f(-0.35 * half * hand, 0.72 * tall); radius = unit * 0.36; }
+  let r = p - at;
+  let far = length(r);
+  let turn = atan2(r.x, r.y);
+  let ray = abs(fract(turn * 3.8197) - 0.5) * 0.2618 * far - 0.0655 * far;
+  color = mix(color, mix(ground, glow, 0.30), smoothstep(-px, px, ray) * step(radius * 1.18, far) * step(motif, 2.5));
+
+  if (motif == 2.0) {
+    // A sunflower: two crowns of petals around a heart full of seeds.
+    let outer = radius * (0.60 + 0.40 * pow(abs(cos(turn * 7.0)), 0.55));
+    let inner = radius * (0.42 + 0.30 * pow(abs(sin(turn * 7.0)), 0.55));
+    // Stem and leaves come first, the flower covers them.
+    let sway = sin(p.y / tall * 5.0) * 0.05 * unit;
+    let stem = abs(p.x - sway) - 0.055 * unit;
+    color = mix(color, dark, smoothstep(px, -px, stem) * step(p.y, at.y));
+    for (var i = 0; i < 6; i++) {
+      let n = f32(i);
+      let side = select(-1.0, 1.0, (i & 1) == 0);
+      let long = unit * (0.92 - 0.07 * n);
+      let l = muLeaf(p - vec2f(sway, tall * (0.05 + 0.065 * n)), side * (1.15 - 0.06 * n), long, long * 0.19, -side * 0.22);
+      color = mix(color, muLeafColor(l, long, dark, select(leaf, water, i > 3), line, px), smoothstep(px, -px, l.x));
+    }
+    color = mix(color, glow, smoothstep(px, -px, far - outer));
+    color = mix(color, line, smoothstep(px, -px, abs(far - outer) - 0.012 * unit));
+    color = mix(color, sun, smoothstep(px, -px, far - inner));
+    color = mix(color, dark, smoothstep(px, -px, far - radius * 0.36));
+    let seeds = vec2f(turn * 3.1831 + far / radius * 9.0, far / radius * 16.0);
+    let seed = length(fract(seeds) - 0.5);
+    color = mix(color, glow, smoothstep(0.34, 0.24, seed) * step(far, radius * 0.34) * step(0.06 * radius, far));
+  } else {
+    let ring = far / radius;
+    let band = step(0.5, fract(ring * 2.5 + 0.02));
+    color = mix(color, mix(sun, glow, band), smoothstep(px, -px, far - radius));
+    color = mix(color, line, smoothstep(px, -px, abs(far - radius * 1.09) - 0.018 * unit) * step(motif, 2.5));
+  }
+
+  if (motif == 0.0) {
+    // Scales of water, row in front of row, higher at one side.
+    let s = unit * 0.24;
+    let h = s * 0.52;
+    let first = floor(p.y / h) - 1.0;
+    let top = floor(tall * (0.36 + 0.09 * hand * p.x / half) / h);
+    for (var i = 0; i < 3; i++) {
+      let row = first + f32(i);
+      let odd = abs(row) - floor(abs(row) * 0.5) * 2.0;
+      let x = (fract((p.x + odd * s) / (2.0 * s)) - 0.5) * 2.0 * s;
+      let d = length(vec2f(x, p.y - row * h));
+      if (d > s) { continue; }
+      let col = floor((p.x + odd * s) / (2.0 * s));
+      if (row > top + 0.8 * sin(col * 1.9)) { break; }
+      let depth = clamp(p.y / (tall * 0.42), 0.0, 1.0);
+      let blue = mix(dark, water, depth);
+      let wave = d / s * 3.5;
+      color = mix(blue, mix(blue, line, 0.82), smoothstep(px / s * 3.5, -px / s * 3.5, abs(fract(wave) - 0.5) - 0.17));
+      break;
+    }
+  } else if (motif == 1.0) {
+    // A fan of large leaves that grow from the ground, the tallest in the back.
+    for (var i = 0; i < 9; i++) {
+      let n = f32(i);
+      let h = fcHash(n, hues, 41.0);
+      let side = select(-1.0, 1.0, (i & 1) == 0);
+      let angle = side * (0.10 + 0.135 * n) + (h.x - 0.5) * 0.16;
+      let long = min(tall, half * 2.6) * (0.80 - 0.052 * n + 0.10 * h.y);
+      let root = vec2f(side * half * 0.075 * n * (0.6 + h.z), -0.06 * tall);
+      let l = muLeaf(p - root, angle, long, long * (0.11 + 0.05 * h.w), side * 0.10);
+      var a = dark;
+      var b = leaf;
+      if (h.z > 0.66) { a = water * 0.7; b = water; } else if (h.z < 0.22) { a = glow * 0.8; b = sun; }
+      color = mix(color, muLeafColor(l, long, a, b, line, px), smoothstep(px, -px, l.x));
+    }
+  } else if (motif == 3.0) {
+    // Wind and hills as flowing bands.
+    let x = p.x / unit * hand;
+    for (var i = 0; i < 6; i++) {
+      let n = f32(i);
+      let crest = tall * (0.62 - 0.105 * n) + unit * (0.17 * sin(x * (1.5 + n * 0.13) + n * 1.7) + 0.07 * sin(x * 3.3 - n * 2.1));
+      var hill = water;
+      if (i == 1) { hill = leaf; } else if (i == 2) { hill = glow; } else if (i == 3) { hill = mix(water, line, 0.35); } else if (i == 4) { hill = mix(dark, leaf, 0.35); } else if (i == 5) { hill = dark; }
+      let furrow = abs(fract((crest - p.y) / (unit * 0.062)) - 0.5);
+      let inside = smoothstep(px, -px, p.y - crest);
+      hill = mix(hill, mix(hill, line, 0.55), smoothstep(0.12, 0.05, furrow) * step(p.y, crest - unit * 0.04) * step(crest - unit * 0.24, p.y));
+      color = mix(color, hill, inside);
+      color = mix(color, line, smoothstep(px, -px, abs(p.y - crest) - 0.011 * unit));
+    }
+  }
+  if (motif == 0.0 || motif == 3.0) {
+    for (var i = 0; i < 4; i++) {
+      let n = f32(i);
+      let q = p - vec2f(half * hand * (0.62 - 0.34 * n), tall * (0.90 - 0.055 * abs(n - 1.2)));
+      color = mix(color, line, smoothstep(px, -px, muBird(q, unit * (0.17 - 0.022 * n))));
+    }
+  }
+
+  // Two lines along the frame.
+  color = mix(color, dark, smoothstep(-0.15 - px, -0.15 + px, edge));
+  color = mix(color, line, smoothstep(0.022 + px, 0.022 - px, abs(edge + 0.15)));
+  if (!tiled) { return vec4f(color, cover); }
+  let grout = max(fcStripe(uv.x, 0.035, 0.004, pixel), fcStripe(uv.y, 0.035, 0.004, pixel));
+  let tone = mix(1.0, 0.86 + 0.28 * chip.z, smoothstep(0.02, 0.008, pixel));
+  return vec4f(mix(color * tone, vec3f(0.55, 0.50, 0.42), grout * 0.7), cover + 2.0);
+}`,
+  [HELPERS, MOTIFS, wgsl('fn chipSide(code: f32) -> f32 { return fract(floor(code) * 0.37619); }')],
 );

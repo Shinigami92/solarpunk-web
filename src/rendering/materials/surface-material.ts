@@ -29,7 +29,7 @@ import {
   vec3,
   vec4,
 } from 'three/tsl';
-import { curtainWall, greenhouse, windowRoom } from './facade.ts';
+import { curtainWall, greenhouse, mural, windowRoom } from './facade.ts';
 import { column, type Sampler } from './library.ts';
 
 export interface SurfaceMaterialOptions {
@@ -95,7 +95,15 @@ export function createMaterial(sampler: Sampler, settings: Settings): MeshStanda
     const surface = attribute<'vec4'>('surface', 'vec4').toVar();
     const id = int(surface.x.add(0.5)).toVar();
     const wear = surface.z.clamp(0, 1).toVar();
-    const seed = surface.w.toVar();
+    // Walls of houses mark themselves in the seed: from 2 their uv counts from the ground, from 8
+    // they also carry a mural.
+    const painted = surface.w.greaterThan(7);
+    const grounded = surface.w.greaterThan(1.5);
+    const seed = select(
+      painted,
+      float(0.37),
+      select(grounded, surface.w.sub(2), surface.w),
+    ).toVar();
     const is = (name: SurfaceName) => id.equal(int(surfaceId(name)));
 
     // Tangent frame from the change of position and uv across the screen.
@@ -239,6 +247,49 @@ export function createMaterial(sampler: Sampler, settings: Settings): MeshStanda
       );
       albedo.mulAssign(tint);
 
+      // Paint keeps the relief of the wall, tiles cover it.
+      If(painted, () => {
+        const picture = (mural(uv, texel, surface.w) as Node<'vec4'>).toVar();
+        const tiled = picture.w.greaterThan(1.5);
+        const cover = select(tiled, picture.w.sub(2), picture.w).toVar();
+        const relief = select(
+          tiled,
+          float(1),
+          hollow
+            .mul(0.35)
+            .add(0.62)
+            .mul(mix(0.9, 1.08, height)),
+        );
+        albedo.assign(mix(albedo, picture.xyz.mul(relief), cover));
+        slope.mulAssign(select(tiled, cover.mul(0.85).oneMinus(), float(1)));
+        rough.assign(mix(rough, select(tiled, float(0.26), float(0.72)), cover));
+        // Lamps in the ground shine up the picture at night.
+        const beam = uv.x.div(2.4).fract().sub(0.5).mul(2.4).div(uv.y.mul(0.3).add(0.3));
+        const wash = beam
+          .mul(beam)
+          .negate()
+          .exp()
+          .mul(0.75)
+          .add(0.25)
+          .div(uv.y.mul(uv.y).mul(0.07).add(1));
+        light.assign(
+          albedo
+            .mul(vec3(1, 0.66, 0.36))
+            .mul(wash)
+            .mul(dusk.mul(lamplight).mul(mix(0.1, 0.62, awake)))
+            .mul(cover),
+        );
+      });
+
+      // Splashed soil and moss at the foot of the walls.
+      const soil = select(
+        grounded.and(flat.not()),
+        smoothstep(0.85, 0.05, uv.y.add(macro.y.sub(0.5).mul(0.7))).mul(macro.z.mul(0.5).add(0.5)),
+        float(0),
+      ).toVar();
+      albedo.mulAssign(mix(vec3(1), vec3(0.6, 0.56, 0.45), soil.mul(0.8)));
+      rough.addAssign(soil.mul(0.12));
+
       // Copper grows a green skin where water stays.
       If(is('copper'), () => {
         const rain = sampler.macro(
@@ -291,8 +342,10 @@ export function createMaterial(sampler: Sampler, settings: Settings): MeshStanda
         )
           .mul(ledge.min(1))
           .mul(wear)
+          .mul(select(grounded, float(3.4), float(1)))
           .mul(t3.z)
           .mul(wall)
+          .min(0.8)
           .toVar();
         albedo.mulAssign(mix(vec3(1), vec3(0.7, 0.69, 0.64), streak));
         rough.addAssign(streak.mul(0.06));
@@ -307,7 +360,8 @@ export function createMaterial(sampler: Sampler, settings: Settings): MeshStanda
         .add(up.max(0).mul(0.22))
         .add(surface.y.oneMinus().mul(0.35))
         .add(macro.w.mul(0.5))
-        .add(macro.y.mul(0.45));
+        .add(macro.y.mul(0.45))
+        .add(soil.mul(0.8));
       const greening = wear.mul(t3.x).mul(mix(0.45, 1, awake));
       const moss = smoothstep(0, 0.26, damp.sub(mix(1.95, 0.72, greening.sqrt())))
         .mul(smoothstep(0.02, 0.15, greening))
@@ -357,7 +411,8 @@ export function createMaterial(sampler: Sampler, settings: Settings): MeshStanda
             uv,
             pixel,
             inward,
-            seed,
+            // Glass doesn't wear, so towers mark their shops with full wear.
+            surface.w.add(select(wear.greaterThan(0.9), float(4), float(0))),
             daylight.mul(dusk.mul(0.92).oneMinus()),
             dusk.mul(lamplight),
             awake,
@@ -365,13 +420,7 @@ export function createMaterial(sampler: Sampler, settings: Settings): MeshStanda
         ).toVar();
         const film = albedo.x.toVar();
         const f0 = 0.06;
-        const fresnel = inward.z
-          .oneMinus()
-          .max(0)
-          .pow(5)
-          .mul(1 - f0)
-          .add(f0);
-        light.assign(room.xyz.mul(fresnel.oneMinus()).mul(tint));
+        light.assign(room.xyz.mul(tint));
         albedo.assign(
           vec3(0.42, 0.38, 0.31)
             .mul(film.mul(dry.mul(0.22).add(0.015)))
@@ -472,6 +521,7 @@ export function createMaterial(sampler: Sampler, settings: Settings): MeshStanda
         })
         .ElseIf(is('ceramic'), () => {
           mirror.assign(vec3(0.052));
+          albedo.mulAssign(random.z.sub(0.5).mul(0.11).add(1));
         })
         .ElseIf(is('terracotta').or(is('mosaic')), () => {
           mirror.assign(vec3(0.055));

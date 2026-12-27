@@ -504,8 +504,8 @@ const EMISSIVE = /* wgsl */ `
   return Px(vec3f(0.72, 0.62, 0.44) * (1.0 + frost * 0.12), 0.5 + frost * 0.2 + seed.inside * 0.12, 0.30 + frost * 0.08);`;
 
 const CERAMIC = /* wgsl */ `
-  let b = block(m, vec2f(1.2, 3.4), 0.0, 0.009, 0.022, 11u);
-  let face = smoothstep(0.0, 0.0065, b.edge);
+  let b = block(m, vec2f(1.2, 3.4), 0.0, 0.004, 0.03, 11u);
+  let face = smoothstep(0.0, 0.006, b.edge);
   let cloud = fbm(uv + b.id.xy, vec2f(5.0, 7.0), 4, 3u);
   let fine = noise(uv, vec2f(260.0, 370.0), 5u);
   let speck = smoothstep(0.52, 0.72, noise(uv, vec2f(330.0, 470.0), 7u));
@@ -513,7 +513,7 @@ const CERAMIC = /* wgsl */ `
   var color = mix(vec3f(0.735, 0.705, 0.645), vec3f(0.765, 0.745, 0.70), sat(cloud + 0.5));
   color *= 1.0 + fine * 0.014 - speck * 0.10;
   let height = 0.5 + bow * 0.25 + cloud * 0.05 + fine * 0.004;
-  return Px(mix(vec3f(0.115, 0.105, 0.09), color, face), mix(0.0, height, face), mix(0.85, 0.24 + cloud * 0.07 + speck * 0.05, face));`;
+  return Px(mix(vec3f(0.47, 0.44, 0.39), color, face), mix(0.36, height, face), mix(0.85, 0.24 + cloud * 0.07 + speck * 0.05, face));`;
 
 /** Height around 0.5 brightens or darkens, so that the average stays the same. */
 const GRAIN_STONE = /* wgsl */ `

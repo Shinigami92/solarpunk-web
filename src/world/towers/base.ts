@@ -51,7 +51,8 @@ export function base(
     });
   };
   // Rooms with warm light at street level, a winter garden above
-  d.use('window', [1.15, 1.05, 0.9], 0.05, 0.2 + rng.next() * 0.6, 0.85);
+  // Full wear marks a window as a shop.
+  d.use('window', [1.15, 1.05, 0.9], 1, 0.2 + rng.next() * 0.6, 0.85);
   metres(0, d.lod < 3 ? 6.45 : BASE);
   if (d.lod < 3) {
     d.use('glass', [0.8, 0.95, 0.86], 0.05, rng.next(), 0.85);
