@@ -22,7 +22,7 @@ import {
 import { generateTextures } from './generate.ts';
 import { HELPERS } from './recipes.ts';
 import { createMaterial, type SurfaceMaterialOptions } from './surface-material.ts';
-import { planLayers, surfaceTable, VECTORS } from './traits.ts';
+import { FRONT_VECTORS, frontTable, planLayers, surfaceTable, VECTORS } from './traits.ts';
 
 export interface MaterialLibraryOptions {
   size: 512 | 1024;
@@ -44,6 +44,8 @@ export interface MaterialSample {
 export interface Sampler {
   /** One of the vectors of `surfaceTable`. */
   trait(id: Node<'int'>, vector: number): Node<'vec4'>;
+  /** One of the vectors of `frontTable`, by the finish of a tower. */
+  front(finish: Node<'int'>, vector: number): Node<'vec4'>;
   /**
    * Both textures of a surface without visible repetition. `drift` is any slowly changing value
    * from 0 to 1 that chooses between shifted copies.
@@ -120,6 +122,10 @@ export async function createMaterialLibrary(
 
   const table = uniformArray<'vec4'>(
     surfaceTable(plan).map((row) => new Vector4(...row)),
+    'vec4',
+  );
+  const fronts = uniformArray<'vec4'>(
+    frontTable().map((row) => new Vector4(...row)),
     'vec4',
   );
   const macroLayer = plan.layerOf('macro');
@@ -214,6 +220,8 @@ export async function createMaterialLibrary(
 
   const sampler: Sampler = {
     trait,
+    front: (finish, vector) =>
+      fronts.element(finish.mul(FRONT_VECTORS).add(vector)) as unknown as Node<'vec4'>,
     surface: (...args) => surface(...args) as unknown as Node<'mat4'>,
     color,
     detail,

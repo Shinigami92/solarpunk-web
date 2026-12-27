@@ -339,7 +339,7 @@ fn fcMirror(r: vec3f, s: f32, day: f32, dusk: f32) -> vec3f {
   // Most panes see either clouds or houses. The branches save the noise of the other half.
   if (r.y > 0.03) {
     let q = r.xz / (up + 0.16) * vec2f(0.9, 0.55) + s * 3.7;
-    let cloud = smoothstep(0.50, 0.80, fcNoise(q * 1.1, 3.0) * 0.68 + fcNoise(q * 2.9, 5.0) * 0.32);
+    let cloud = smoothstep(0.44, 0.86, fcNoise(q * 1.3, 3.0));
     sky = mix(sky, vec3f(0.88, 0.86, 0.80) * day + vec3f(0.42, 0.22, 0.22) * dusk, cloud * 0.62 * smoothstep(0.03, 0.25, up));
   }
   if (r.y > 0.25) { return sky; }
@@ -397,7 +397,11 @@ fn windowRoom(uv: vec2f, pixel: vec2f, dir: vec3f, mark: f32, day: f32, dusk: f3
   var cover = 0.0;
   var cloth = mix(vec3f(0.74, 0.67, 0.55), vec3f(0.64, 0.36, 0.22), step(0.55, b.y));
   cloth = mix(cloth, vec3f(0.42, 0.48, 0.34), step(0.8, b.y));
-  if (shop) {
+  // Furniture that is smaller than a pixel only flickers. Far windows show the mean of their room.
+  let far = smoothstep(0.06, 0.15, max(pixel.x, pixel.y));
+  if (far > 0.99) {
+    cover = 0.2;
+  } else if (shop) {
     light = fcShop(p, pixel.x, dims, dir, a, b, day, lamp);
     // Some shops have lowered their blinds a little.
     let hem = 3.02 - (0.2 + 0.9 * h.w) * step(0.45, a.z);
@@ -413,6 +417,10 @@ fn windowRoom(uv: vec2f, pixel: vec2f, dir: vec3f, mark: f32, day: f32, dusk: f3
     let fold = 0.68 + 0.32 * sin(bay * 92.0 + sin(q.y * 1.7 + s) * 0.7) * smoothstep(0.03, 0.008, pixel.x);
     let shine = cloth * fold * (day * 0.30 + vec3f(1.0, 0.62, 0.32) * lamp * 0.62);
     light = mix(light, shine, cover);
+  }
+  if (far > 0.0) {
+    let mean = mix(fcWallColor(a.x), vec3f(0.46, 0.37, 0.27), 0.5) * (day * 0.17 + vec3f(1.0, 0.60, 0.30) * lamp * 0.50);
+    light = mix(light, mix(mean, cloth * (day * 0.26 + vec3f(1.0, 0.62, 0.32) * lamp * 0.55), 0.2), far);
   }
   // Panes are never flat: long waves bend what they mirror.
   let bend = (h.xy - 0.5) * 0.05 + sin(uv.yx * vec2f(1.9, 2.3) + s) * vec2f(0.012, 0.008);
@@ -438,7 +446,11 @@ fn greenhouse(uv: vec2f, pixel: vec2f, dir: vec3f, seed: f32, day: f32, dusk: f3
   let wide = pixel * (1.0 + 4.5 / max(dir.z, 0.14) * 0.3);
   let frame = max(fcStripe(far.x, 1.6, 0.09, wide.x), fcStripe(far.y, 2.2, 0.09, wide.y));
   view = mix(view, vec3f(0.66, 0.66, 0.60) * (sun * 0.8 + lamp * 0.5), frame * 0.85);
-  for (var i = 2; i >= 0; i--) {
+  // Single leaves are worth their price only up close. Far panes show green below and air above.
+  let tiny = smoothstep(0.08, 0.18, max(pixel.x, pixel.y));
+  let mass = smoothstep(3.6, 0.6, uv.y + steep.y * 0.7) * (0.28 + 0.72 * awake);
+  let plain = mix(view, vec3f(0.115, 0.185, 0.065) * (sun * 0.75 + lamp * 0.45), mass * 0.8);
+  for (var i = select(-1, 2, tiny < 0.99); i >= 0; i--) {
     let k = f32(i);
     let q = uv + steep * (0.20 + k * k * 0.55);
     // Plants grow from the floor in stems of different height. Above them is only air.
@@ -451,6 +463,7 @@ fn greenhouse(uv: vec2f, pixel: vec2f, dir: vec3f, seed: f32, day: f32, dusk: f3
     let deep = 0.45 + 0.55 * smoothstep(tall - 2.4, tall, q.y);
     view = mix(view, mix(tone, vec3f(0.27, 0.35, 0.21), k * 0.22) * (0.30 + 0.95 * leaf.y) * deep * (sun * 1.05 + lamp * 0.6), leaf.x * 0.96);
   }
+  view = mix(view, plain, tiny);
   let steam = fcNoise(uv * vec2f(1.3, 0.7), s + 31.0);
   return vec4f(view, smoothstep(0.35, 0.95, steam));
 }`,
@@ -459,65 +472,114 @@ fn greenhouse(uv: vec2f, pixel: vec2f, dir: vec3f, seed: f32, day: f32, dusk: f3
 
 /**
  * The glass front of a tower: floors of 3.4 m, panes of 1.5 m, rooms of two panes, a planted
- * floor every twelve storeys and fields of solar glass. Every stripe is filtered by the size of
- * the pixel, so the facade turns into its own average with distance.
+ * floor every twelve storeys and tall fields of solar glass. Slabs and fins stand in front of the
+ * glass, so a slanted view shows their sides and closes the facade. Every stripe is filtered by the
+ * size of the pixel, so the facade turns into its own average with distance.
+ *
+ * The four vectors come from `FRONTS` and make the difference between the finishes.
  *
  * Columns: albedo + roughness, light + glass share, tilt xy + occlusion + metalness, F0.
  */
-export const curtainWall = wgslFn<Args>(
+export const curtainWall = wgslFn<
+  [
+    ...Args,
+    form: import('three/webgpu').Node<'vec4'>,
+    more: import('three/webgpu').Node<'vec4'>,
+    pale: import('three/webgpu').Node<'vec4'>,
+    edge: import('three/webgpu').Node<'vec4'>,
+  ]
+>(
   /* wgsl */ `
-fn curtainWall(uv: vec2f, pixel: vec2f, dir: vec3f, seed: f32, day: f32, dusk: f32, awake: f32) -> mat4x4<f32> {
+fn curtainWall(uv: vec2f, pixel: vec2f, dir: vec3f, seed: f32, day: f32, dusk: f32, awake: f32, form: vec4f, more: vec4f, pale: vec4f, edge: vec4f) -> mat4x4<f32> {
   let s = floor(seed * 251.0);
   let pane = floor(uv / vec2f(1.5, 3.4));
   let f = uv - pane * vec2f(1.5, 3.4);
   let size = max(pixel.x / 1.5, pixel.y / 3.4);
   let near = 1.0 - smoothstep(0.16, 0.5, size);
   let dry = 1.0 - awake;
+  let steep = dir.xy / max(dir.z, 0.10);
 
-  let slab = fcStripe(uv.y, 3.4, 0.36, pixel.y);
-  let fin = fcStripe(uv.x + 0.10, 9.0, 0.20, pixel.x);
+  // How far the front of fins and slabs is shifted against the glass behind them
+  let shift = clamp(steep, vec2f(-4.0), vec2f(4.0)) * vec2f(more.x, form.y);
+  let slab = fcStripe(uv.y - min(shift.y, 0.0), 3.4, min(form.x + abs(shift.y), 3.4), pixel.y);
+  let brow = fcStripe(uv.y - shift.y, 3.4, form.x, pixel.y);
+  let start = uv.x + form.w * 0.5;
+  let fin = fcStripe(start - min(shift.x, 0.0), form.z, min(form.w + abs(shift.x), form.z), pixel.x);
+  let nose = fcStripe(start - shift.x, form.z, form.w, pixel.x);
   let bar = fcStripe(uv.x + 0.028, 1.5, 0.056, pixel.x);
   let rail = fcStripe(uv.y - 1.30, 3.4, 0.045, pixel.y);
   let garden = fcStripe(uv.y - 11.0 * 3.4, 12.0 * 3.4, 3.4, pixel.y);
-  let shell = max(slab, fin);
-  let metal = (1.0 - shell) * max(bar, rail) * (1.0 - garden * 0.6);
-  let glass = max(1.0 - shell - metal, 0.0);
 
-  // Large soft fields decide where the solar panes are. They stay visible from far away.
+  // Planted troughs on the slabs, with a ragged line on top
+  var hedge = 0.0;
+  var leaves = vec3f(0.088, 0.180, 0.026);
+  if (more.z > 0.0) {
+    let y = uv.y - shift.y - form.x;
+    let row = floor(y / 3.4);
+    let swell = 0.5 + 0.5 * sin(uv.x * 0.39 + row * 2.3 + s);
+    var grown = more.z * (0.28 + 0.62 * swell + 0.55 * fcNoise(vec2f(uv.x * 1.5, row * 3.7), s + 61.0));
+    if (pixel.y < 0.12 && y - row * 3.4 < more.z * 1.7) {
+      let leaf = fcLeaves(vec2f(uv.x, y), 0.26, 1.0, s + 3.0);
+      let crown = mix(vec3f(0.040, 0.105, 0.020), vec3f(0.150, 0.240, 0.045), leaf.z) * (0.30 + 0.85 * leaf.y * leaf.x);
+      let fine = smoothstep(0.12, 0.03, pixel.y);
+      leaves = mix(leaves, crown, fine);
+      // Single leaves make the outline.
+      grown += (leaf.z - 0.5) * 0.5 * fine;
+    }
+    hedge = fcStripe(y, 3.4, max(grown, 0.02), pixel.y);
+    // Light on top, shade at the foot
+    leaves *= mix(0.55 + 0.85 * clamp((y - row * 3.4) / max(grown, 0.1), 0.0, 1.0), 1.0, smoothstep(0.2, 1.0, pixel.y));
+    leaves = mix(leaves, vec3f(0.24, 0.18, 0.075), dry * 0.8);
+  }
+
+  let shell = max(slab, fin);
+  let plant = hedge * (1.0 - shell);
+  let metal = (1.0 - shell - plant) * max(bar, rail) * (1.0 - garden * 0.6);
+  let glass = max(1.0 - shell - plant - metal, 0.0);
+
+  // Tall fields decide where the solar panes are. They stay visible from far away.
   // They are read at the centre of the pane, so that a field never ends in the middle of one.
-  let middle = (pane + 0.5) * vec2f(1.5, 3.4);
-  let field = fcNoise(middle / vec2f(17.0, 31.0) + s * 3.1, s) * 0.65 + fcNoise(middle / vec2f(7.0, 12.0) + s, s + 1.0) * 0.35;
-  let solarShare = smoothstep(0.50, 0.66, field) * (1.0 - garden);
+  var solarShare = 0.0;
+  if (more.y > 0.0) {
+    let field = fcNoise((pane + 0.5) * vec2f(1.5, 3.4) / vec2f(8.0, 38.0) + s * 3.1, s);
+    solarShare = smoothstep(0.58, 0.68, field) * (1.0 - garden) * more.y;
+  }
   let hp = fcHash(pane.x, pane.y, s);
   let solar = mix(solarShare, step(hp.z, solarShare), near);
 
   let room = vec2f(floor(uv.x / 3.0), pane.y);
   let a = fcHash(room.x, room.y, s + 11.0);
   let b = fcHash(room.x, room.y, s + 23.0);
-  // Lit rooms: beyond one pixel per room, groups of rooms share a value that varies less.
-  let share = mix(0.22, 0.80, awake) * (0.45 + 1.1 * field);
-  let level = max(log2(max(pixel.x / 3.0, pixel.y / 3.4) * 2.2), 0.0);
-  let l0 = floor(level);
-  let g0 = fcHash(floor(room.x / exp2(l0)), floor(room.y / exp2(l0)), s + l0 + 40.0);
-  let g1 = fcHash(floor(room.x / exp2(l0 + 1.0)), floor(room.y / exp2(l0 + 1.0)), s + l0 + 41.0);
-  let lit0 = select(share * (1.0 + (g0.x - 0.5) * 1.5 * exp2(-l0 * 0.6)), step(g0.x, share), l0 == 0.0);
-  let lit1 = share * (1.0 + (g1.x - 0.5) * 1.5 * exp2(-(l0 + 1.0) * 0.6));
-  let lit = mix(lit0, lit1, level - l0);
-  let hue = mix(g0.y, g1.y, level - l0);
-  let warm = mix(mix(vec3f(1.0, 0.38, 0.10), vec3f(1.0, 0.66, 0.34), min(hue * 1.4, 1.0)), vec3f(0.96, 0.82, 0.62), smoothstep(0.80, 0.97, hue));
-  // A few rooms are bright, most of them are dim.
-  let bright = mix(0.70, 0.28 + 2.3 * pow(g0.z, 3.0), exp2(-l0 * 0.5));
-  let lamp = lit * dusk * bright;
+  // Whole floors are lit, or blocks of rooms above each other. The floors between them are dark.
+  // Beyond one pixel per room and per floor both turn into their average.
+  // By day nothing of it is visible, so it costs nothing.
+  var lamp = 0.0;
+  var warm = vec3f(0.0);
+  if (dusk > 0.0) {
+    let storey = fcHash(pane.y, 1.0, s + 40.0);
+    let block = fcHash(floor(uv.x / 9.0), floor(pane.y / 5.0), s + 41.0);
+    let use1 = mix(0.35, 1.0, awake);
+    let row = step(storey.x, edge.w * use1);
+    let stack = step(block.x, 0.30 * use1) * step(storey.y, 0.86) * (1.0 - row);
+    let melt = smoothstep(0.4, 1.0, pixel.x / 3.0);
+    let blur = smoothstep(0.6, 1.4, pixel.y / 3.4);
+    let some = mix(step(a.z, 0.93), 0.93, melt) * row + mix(step(a.z, 0.86), 0.86, melt) * stack;
+    let few = mix(step(a.z, 0.07), 0.07, melt) * (1.0 - row) * (1.0 - stack) * use1;
+    let bright = row * (0.80 + 0.45 * storey.w) + stack * (0.55 + 0.55 * block.w) + 0.45 * (1.0 - row) * (1.0 - stack);
+    lamp = mix((some + few) * bright, (edge.w + 0.22) * use1, blur) * dusk * mix(1.0, 0.72 + 0.56 * b.w, near);
+    // Three temperatures: most of the light is warm, some is neutral, a little is cool.
+    let hue = mix(select(block.y, storey.z, row > 0.5), 0.5, blur);
+    warm = select(select(vec3f(0.66, 0.84, 1.0), vec3f(1.0, 0.72, 0.41), hue < 0.90), vec3f(1.0, 0.45, 0.13), hue < 0.60);
+  }
 
   // From afar a room is one colour.
-  var inside = vec3f(0.060, 0.068, 0.066) * day * (0.75 + 0.5 * mix(0.5, a.y, near)) + warm * lamp * 0.62;
-  let gardenFar = vec3f(0.070, 0.125, 0.036) * (day * 0.9 + 0.04) + vec3f(1.0, 0.66, 0.30) * dusk * 0.055 * (0.3 + 0.7 * awake);
+  var inside = vec3f(0.060, 0.068, 0.066) * day * (0.75 + 0.5 * mix(0.5, a.y, near)) + warm * lamp * 1.35;
+  let gardenFar = vec3f(0.070, 0.125, 0.036) * (day * 0.9 + 0.04) + vec3f(1.0, 0.66, 0.30) * dusk * 0.075 * (0.3 + 0.7 * awake);
   inside = mix(inside, gardenFar, garden);
-  // Furniture is worth its price only on panes of more than four pixels.
-  let clear = 1.0 - smoothstep(0.10, 0.26, size);
+  // Furniture is worth its price only on panes of more than six pixels.
+  let clear = 1.0 - smoothstep(0.07, 0.17, size);
   if (clear > 0.01 && glass > 0.01 && solar < 0.99) {
     var view = vec3f(0.0);
-    let steep = dir.xy / max(dir.z, 0.10);
     if (garden > 0.5) {
       // An open floor with trees and climbing plants, lit from its ceiling.
       let deep = clamp(1.0 - abs(f.y - 3.3 + steep.y * 1.5) * 0.35, 0.0, 1.0);
@@ -534,7 +596,7 @@ fn curtainWall(uv: vec2f, pixel: vec2f, dir: vec3f, seed: f32, day: f32, dusk: f
       }
       view = mix(view, mix(view, vec3f(fcLuma(view)) * vec3f(1.3, 1.05, 0.6), 0.7), dry);
     } else {
-      view = fcRoom(vec2f(uv.x - room.x * 3.0, max(f.y - 0.36, 0.0)), vec3f(3.0, 3.04, 4.2), dir, a, b, day, lamp);
+      view = fcRoom(vec2f(uv.x - room.x * 3.0, max(f.y - 0.36, 0.0)), vec3f(3.0, 3.04, 4.2), dir, a, b, day, lamp * 1.4) + warm * lamp * 0.14;
       if (a.w > 0.70) { // a hedge of house plants behind the glass
         let q = vec2f(uv.x, f.y - 0.36) + steep * 0.35;
         let tall = 0.35 + 1.1 * fcNoise(vec2f(q.x * 1.6, room.y), s + 5.0);
@@ -553,40 +615,55 @@ fn curtainWall(uv: vec2f, pixel: vec2f, dir: vec3f, seed: f32, day: f32, dusk: f
   let under = mix(0.86, 1.0 - 0.5 * exp(-(3.4 - f.y) * 4.5), near);
 
   let facing = clamp(dir.z, 0.0, 1.0);
-  let f0 = mix(mix(vec3f(0.135, 0.165, 0.178), vec3f(0.082, 0.098, 0.104), near), vec3f(0.060, 0.082, 0.100), solar);
+  let f0 = mix(mix(vec3f(0.135, 0.165, 0.178), vec3f(0.082, 0.098, 0.104), near) * pale.xyz, vec3f(0.060, 0.082, 0.100), solar);
   // The planted floors have no panes at all.
   let open = garden * glass;
   let fresnel = (f0 + (1.0 - f0) * pow(1.0 - facing, 5.0)) * (1.0 - garden);
-  let grid = fcStripe(uv.x, 0.16, 0.004, pixel.x) + fcStripe(uv.y, 0.16, 0.004, pixel.y) + 0.35 * fcStripe(uv.x + 0.053, 0.0533, 0.0016, pixel.x);
-  let cells = mix(mix(vec3f(0.010, 0.042, 0.058), vec3f(0.016, 0.066, 0.074), mix(0.5, hp.x, near)), vec3f(0.115, 0.15, 0.15), min(grid, 1.0) * 0.6);
+  var cells = vec3f(0.0);
+  if (solar > 0.0) {
+    let grid = fcStripe(uv.x, 0.16, 0.004, pixel.x) + fcStripe(uv.y, 0.16, 0.004, pixel.y) + 0.35 * fcStripe(uv.x + 0.053, 0.0533, 0.0016, pixel.x);
+    cells = mix(mix(vec3f(0.010, 0.042, 0.058), vec3f(0.016, 0.066, 0.074), mix(0.5, hp.x, near)), vec3f(0.115, 0.15, 0.15), min(grid, 1.0) * 0.6);
+  }
   // Panes never sit perfectly flat, so each one reflects another piece of the sky.
   let calm = 1.0 - smoothstep(0.10, 0.45, size);
   let bend = (f - vec2f(0.75, 1.88)) * vec2f(0.0045, 0.0022);
   let lean = (hp.xy - 0.5) * vec2f(0.034, 0.040) + bend;
-  let gloss = mix(0.20, 0.12, solar) + 0.76 * pow(1.0 - facing, 2.8);
-  let seen = fcMirror(normalize(vec3f(dir.xy + 2.0 * lean * calm * max(facing, 0.15), max(dir.z, 0.02))), fract(seed * 5.0), day, dusk) * mix(1.0, 0.78 + 0.44 * hp.w, calm);
+  let gloss = mix(pale.w, 0.12, solar) + 0.76 * pow(1.0 - facing, 2.8);
+  // Slabs, fins and leaves hide the pane and its mirror image.
+  var seen = vec3f(0.0);
+  if (glass > 0.003 && garden < 0.997) {
+    seen = fcMirror(normalize(vec3f(dir.xy + 2.0 * lean * calm * max(facing, 0.15), max(dir.z, 0.02))), fract(seed * 5.0), day, dusk) * pale.xyz * mix(1.0, 0.78 + 0.44 * hp.w, calm);
+  }
   let view = mix(inside * (1.0 - fresnel) * vec3f(0.86, 0.95, 0.92) * (1.0 - solar), seen, gloss * (1.0 - garden));
-  let light = view * under * glass;
+  // A line of light below every planted floor. It keeps its strength when it is thinner than a pixel.
+  let line = fcStripe(uv.y - shift.y + 0.02, 12.0 * 3.4, 0.26, pixel.y) * (1.0 - fin);
+  let ring = mix(vec3f(0.10, 0.92, 0.80), vec3f(1.0, 0.60, 0.22), step(0.5, more.w)) * line * dusk * (0.2 + 0.8 * awake) * 2.6;
+  let light = view * under * glass + ring;
 
-  let tone = mix(1.0, 0.94 + 0.10 * fcHash(floor(uv.x / 3.0), pane.y, s + 77.0).x, near);
+  let tone = mix(1.0, 0.94 + 0.10 * a.x, near);
   var dirt = 0.0;
   if (dry > 0.01) { dirt = fcNoise(uv * vec2f(1.3, 0.24), s + 9.0); }
   let dust = dry * (0.05 + 0.10 * dirt);
   let ceramic = vec3f(0.725, 0.695, 0.635) * tone;
   let bronze = mix(vec3f(0.40, 0.315, 0.215), vec3f(0.62, 0.58, 0.51), 0.35);
-  var albedo = ceramic * shell + bronze * metal + glass * (mix(vec3f(0.010, 0.014, 0.014), cells, solar) + vec3f(0.50, 0.44, 0.35) * dust);
+  let band = slab * (1.0 - fin);
+  var albedo = ceramic * (band * edge.xyz + min(fin, shell)) + bronze * metal + leaves * plant + glass * (mix(vec3f(0.010, 0.014, 0.014), cells, solar) + vec3f(0.50, 0.44, 0.35) * dust);
   albedo *= mix(1.0, 0.72, dry * shell * dirt);
 
   var tilt = (1.0 - garden) * lean * calm * glass;
-  let lip = smoothstep(0.05, 0.0, f.y) - smoothstep(0.30, 0.35, f.y) * step(f.y, 0.36);
-  tilt.y -= lip * 0.45 * slab * smoothstep(0.02, 0.006, pixel.y);
-  let rough = 0.40 * shell + 0.36 * metal + glass * (0.030 + 0.075 * (1.0 - calm) + dust * 1.2 + solar * 0.05 + garden * 0.8);
-  let occlusion = mix(0.9, mix(1.0, under, 1.0 - slab), near);
+  let g = uv.y - shift.y - floor((uv.y - shift.y) / 3.4) * 3.4;
+  let lip = smoothstep(0.05, 0.0, g) - smoothstep(form.x - 0.06, form.x - 0.01, g) * step(g, form.x);
+  tilt.y -= lip * 0.45 * band * smoothstep(0.02, 0.006, pixel.y);
+  // The sides of fins and slabs face sideways, down or up.
+  tilt.x -= sign(shift.x) * 0.80 * max(fin - nose, 0.0);
+  tilt.y -= sign(shift.y) * 0.80 * max(slab - brow, 0.0) * (1.0 - fin);
+  let rough = 0.40 * shell + 0.36 * metal + 0.9 * plant + glass * (0.030 + 0.075 * (1.0 - calm) + dust * 1.2 + solar * 0.05 + garden * 0.8);
+  let occlusion = mix(0.9, mix(1.0, under, 1.0 - max(slab, plant)), near);
   return mat4x4<f32>(
     vec4f(albedo, rough),
     vec4f(light, glass),
-    vec4f(tilt, occlusion, metal * 0.55),
-    vec4f(mix(mix(vec3f(0.04), f0, glass), vec3f(0.008), open), solar));
+    vec4f(tilt, occlusion, metal * 0.55 + fin * fract(more.w * 2.0)),
+    vec4f(mix(mix(vec3f(0.04), f0, glass), vec3f(0.008), open + plant), solar));
 }`,
   [
     HELPERS,

@@ -4,7 +4,7 @@ import { BASE, DEEP, PLINTH, type Design } from './design.ts';
 import type { Draft } from './draft.ts';
 import { bush, tree, vine } from './foliage.ts';
 import { soffit } from './garden.ts';
-import { moulding, ribs, tone } from './skins.ts';
+import { frame, moulding, ribs, tone } from './skins.ts';
 import {
   columns,
   distanceTo,
@@ -59,7 +59,7 @@ export function base(
     metres(6.45, BASE);
   }
   // The beam above the arcade
-  d.use('ceramic', palette.shell, 0.15, 0.5);
+  frame(d, palette, true);
   moulding(
     d,
     hall,
@@ -137,7 +137,7 @@ function arcade(d: Draft, design: Design): void {
   let door = 0;
   while (door < 1 && locate(hall, door, 0, s).z > 0) door += 0.02;
   const places = spaced(hall, count, ((edge.at(door) / edge.length) * count + 0.5) % 1);
-  d.use('ceramic', palette.shell, 0.25, 0.5, 0.92);
+  frame(d, palette, false, 0.5, 0.92);
   const step = 8 / count;
   const foot = family === 'lily' ? 1.6 : -0.75;
   for (let i = 0; i < count; i++) {

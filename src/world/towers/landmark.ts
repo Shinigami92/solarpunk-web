@@ -1,7 +1,7 @@
 import { lerp, Random, smoothstep } from '../random.ts';
 import type { SurfaceBuilder, Vec3 } from '../surface.ts';
 import { circle, petals } from './crown.ts';
-import { DEEP, FLOOR, PLINTH, type Palette } from './design.ts';
+import { DEEP, FLOOR, FRONT_MARK, PLINTH, type Palette } from './design.ts';
 import { Draft } from './draft.ts';
 import { bush, tree, vine } from './foliage.ts';
 import { fringe } from './garden.ts';
@@ -17,9 +17,13 @@ const s = spot();
 const NECK = 258;
 const LIGHT: Vec3 = [1, 0.72, 0.4];
 const PALETTE: Palette = {
+  finish: 'landmark',
   shell: [1, 1, 0.98],
   accent: [0.95, 0.88, 0.76],
-  glass: [0.62, 1.05, 1.02],
+  front: [1, 0.98, 0.94],
+  frame: 'ceramic',
+  frameTint: [1, 1, 0.98],
+  frameWear: 0.1,
   light: LIGHT,
   glow: LIGHT,
 };
@@ -67,7 +71,7 @@ function stem(d: Draft, rng: Random): void {
   for (const next of [...RINGS.map((ring) => ring.y), NECK]) {
     const heights = levels(from, next, FLOOR * d.by(3, 5, 9, 18));
     const plans = heights.map((h) => round(inner(h)));
-    d.use('curtain', PALETTE.glass, 0.1, (from * 0.13) % 1);
+    d.use('curtain', PALETTE.front, FRONT_MARK.landmark, (from * 0.13) % 1);
     d.grid(around.length, heights.length - 1, true, (i, j, p) => {
       const q = around[i % around.length]!;
       const at = locate(plans[j]!, q, 0, s);
@@ -129,7 +133,7 @@ function strands(d: Draft): void {
       line.push([Math.cos(a) * r, y, Math.sin(a) * r]);
     }
     d.use('lightline', LIGHT, 0, 0.9);
-    d.tube(line, d.by(0.12, 0.13, 0.22, 0.32), 3);
+    d.tube(line, d.by(0.12, 0.16, 0.4, 0.75), 3);
   }
   // Slender ribs wind the other way and hold the strands together.
   const count = d.by(6, 6, 6, 3);
@@ -289,7 +293,7 @@ function sky(d: Draft, rng: Random, y: number, r: number): void {
   d.use('ceramic', PALETTE.shell, 0.1, 0.5);
   d.tube(circle(0, high, 0, halo, count), d.by(0.26, 0.26, 0.38, 0.55), d.by(6, 4, 3, 3));
   d.use('lightline', LIGHT, 0, 0.9);
-  d.tube(circle(0, high - 0.3, 0, halo, count), d.by(0.1, 0.1, 0.18, 0.3), 3);
+  d.tube(circle(0, high - 0.3, 0, halo, count), d.by(0.1, 0.13, 0.34, 0.6), 3);
   if (d.lod > 2) return;
   const spokes = d.by(16, 16, 8, 0);
   d.use('ceramic', PALETTE.shell, 0.1, 0.5);
@@ -317,8 +321,10 @@ function flower(d: Draft): void {
   d.band(round(inner(NECK)), NECK - 7, cup, NECK, around);
   d.use(d.lod < 2 ? 'timber' : 'planter', [1, 0.95, 0.88], 0.2, 0.5);
   d.cap(cup, NECK, around, true);
-  petals(d, design, cup, NECK, 28, 10, 31, 0.5, 1);
-  petals(d, design, cup, NECK + 1, 42, 10, 19.5, 0, 0.75);
+  // Seen from the whole city, so its edges glow at every distance.
+  const line = d.by(0.1, 0.14, 0.3, 0.55);
+  petals(d, design, cup, NECK, 28, 10, 31, 0.5, 1, line);
+  petals(d, design, cup, NECK + 1, 42, 10, 19.5, 0, 0.75, line);
   // Stalk and lantern
   d.use('ceramic', PALETTE.shell, 0.1, 0.5);
   d.tube(
@@ -350,13 +356,13 @@ function flower(d: Draft): void {
   const cage = d.by(10, 10, 6, 4);
   d.use('ceramic', PALETTE.shell, 0.1, 0.5);
   for (let k = 0; k < cage; k++) {
-    const line: Vec3[] = [];
+    const bar: Vec3[] = [];
     for (let j = 0; j <= rows; j++) {
       const a = (k / cage) * TAU + (j / rows) * 1.4;
       const r = wide(j / rows) + 0.12;
-      line.push([Math.cos(a) * r, lerp(low, high, j / rows), Math.sin(a) * r]);
+      bar.push([Math.cos(a) * r, lerp(low, high, j / rows), Math.sin(a) * r]);
     }
-    d.tube(line, d.by(0.22, 0.22, 0.3, 0.42), d.by(5, 3, 3, 3));
+    d.tube(bar, d.by(0.22, 0.22, 0.3, 0.42), d.by(5, 3, 3, 3));
   }
   d.tube(
     [

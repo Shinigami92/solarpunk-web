@@ -1,5 +1,6 @@
 import type { Lot } from '../plan/buildings.ts';
 import { clamp, lerp, Random, smoothstep } from '../random.ts';
+import type { SurfaceName } from '../surface.ts';
 import type { Tint } from './draft.ts';
 import { blend, grow, plan, type Plan } from './shape.ts';
 
@@ -20,11 +21,31 @@ export const FAMILIES: readonly Family[] = [
   'sail',
 ];
 
+/** What a facade is made of. The form of a tower and its finish are chosen apart. */
+export type Finish = 'pearl' | 'timber' | 'clay' | 'bronze' | 'verdant';
+export const FINISHES: readonly Finish[] = ['pearl', 'timber', 'clay', 'bronze', 'verdant'];
+
+/** Marks the finish in the wear of a glass front. The shader reads it as whole tenths. */
+export const FRONT_MARK: Record<Finish | 'landmark', number> = {
+  landmark: 0,
+  pearl: 0.1,
+  timber: 0.2,
+  clay: 0.3,
+  bronze: 0.4,
+  verdant: 0.5,
+};
+
 export interface Palette {
+  finish: Finish | 'landmark';
   shell: Tint;
   /** Second shell colour for slabs, soffits and accents. */
   accent: Tint;
-  glass: Tint;
+  /** Spandrels and fins of the glass front. */
+  front: Tint;
+  /** Everything that stands in front of the glass: bones, fins, nets, ribbons and columns. */
+  frame: SurfaceName;
+  frameTint: Tint;
+  frameWear: number;
   /** Warm light under ceilings and beside paths. */
   light: Tint;
   /** Lines of light in the facade. */
@@ -79,17 +100,77 @@ export interface Design {
 const AMBER: Tint = [1, 0.5, 0.1];
 const TEAL: Tint = [0.04, 0.85, 0.7];
 
-type Colours = Omit<Palette, 'light' | 'glow'>;
-const PALETTES: readonly Colours[] = [
-  // White ceramic with sea-green glass
-  { shell: [1, 1, 0.98], accent: [0.95, 0.9, 0.8], glass: [0.72, 1.05, 1.02] },
-  // Warm cream with champagne details
-  { shell: [1, 0.93, 0.81], accent: [0.82, 0.62, 0.4], glass: [0.85, 1, 0.95] },
-  // Pale terracotta
-  { shell: [0.98, 0.74, 0.58], accent: [1, 0.92, 0.82], glass: [0.8, 1, 0.92] },
-  // Pearl with deep blue-green glass
-  { shell: [0.94, 0.98, 1], accent: [0.78, 0.88, 0.84], glass: [0.55, 0.95, 1.05] },
-];
+type Colours = Omit<Palette, 'light' | 'glow' | 'finish'>;
+
+const ceramic = (shell: Tint, accent: Tint, front = shell): Colours => ({
+  shell,
+  accent,
+  front,
+  frame: 'ceramic',
+  frameTint: front,
+  frameWear: 0.1,
+});
+const timber = (tint: Tint): Colours => ({
+  shell: [1, 0.93, 0.81],
+  accent: [0.9, 0.68, 0.46],
+  front: [0.52 * tint[0], 0.28 * tint[1], 0.12 * tint[2]],
+  frame: 'timber',
+  frameTint: tint,
+  frameWear: 0.12,
+});
+/** Satin bronze, or copper that has turned green all over. */
+const bronze = (frame: 'brass' | 'copper', tint: Tint, front: Tint): Colours => ({
+  shell: [0.84, 0.66, 0.47],
+  accent: [0.55, 0.74, 0.64],
+  front,
+  frame,
+  frameTint: tint,
+  frameWear: frame === 'copper' ? 1 : 0.1,
+});
+
+/** Three shades of every finish, so that relatives are never twins. */
+const PALETTES: Record<Finish, readonly [Colours, Colours, Colours]> = {
+  pearl: [
+    ceramic([1, 1, 0.98], [0.95, 0.9, 0.8]),
+    ceramic([1, 0.95, 0.86], [0.82, 0.62, 0.4]),
+    ceramic([0.94, 0.98, 1], [0.78, 0.88, 0.84]),
+  ],
+  timber: [timber([1.6, 1.6, 1.3]), timber([1.75, 1.85, 1.65]), timber([1.45, 1.36, 1.05])],
+  clay: [
+    ceramic([1, 0.9, 0.78], [1, 0.86, 0.7], [0.9, 0.42, 0.2]),
+    ceramic([1, 0.95, 0.86], [1, 0.9, 0.78], [1, 0.57, 0.31]),
+    ceramic([1, 0.88, 0.74], [0.98, 0.8, 0.62], [0.78, 0.32, 0.14]),
+  ],
+  bronze: [
+    bronze('brass', [0.56, 0.54, 0.62], [0.5, 0.31, 0.17]),
+    bronze('copper', [1, 1, 1], [0.34, 0.46, 0.38]),
+    bronze('brass', [0.42, 0.38, 0.44], [0.4, 0.24, 0.13]),
+  ],
+  verdant: [
+    ceramic([1, 0.96, 0.86], [0.86, 0.7, 0.5]),
+    ceramic([0.98, 0.98, 0.94], [0.9, 0.8, 0.64]),
+    ceramic([0.94, 0.86, 0.72], [0.8, 0.62, 0.42]),
+  ],
+};
+
+/** Finishes that suit a form. Names that appear twice are twice as likely. */
+const SUITS: Record<Family, readonly Finish[]> = {
+  helix: ['clay', 'clay', 'pearl', 'bronze', 'timber'],
+  wave: ['verdant', 'verdant', 'timber', 'timber', 'pearl'],
+  exo: ['pearl', 'pearl', 'timber', 'timber', 'bronze'],
+  blades: ['clay', 'clay', 'bronze', 'pearl', 'pearl'],
+  pods: ['verdant', 'verdant', 'clay', 'timber', 'pearl'],
+  lily: ['pearl', 'bronze', 'bronze', 'timber', 'pearl'],
+  sail: ['pearl', 'timber', 'bronze', 'bronze', 'timber'],
+};
+/** Found by trying: neighbours differ and every finish gets its share of the skyline. */
+const SKYLINE = 0x7e0a;
+
+export const finishOf = (lot: Lot, family: Family = familyOf(lot)): Finish =>
+  new Random((lot.seed ^ SKYLINE) >>> 0).pick(SUITS[family]);
+
+/** Four entries keep the random numbers that follow, and with them all forms, as they were. */
+const SHADES = [0, 0, 1, 2] as const;
 
 /** Height from one opening between the bones of an `exo` tower to the next. */
 export const boneWave = (height: number): number =>
@@ -115,11 +196,18 @@ export function familyOf(lot: Lot): Family {
 /** Rounds a height to a floor. */
 const level = (y: number): number => Math.round(y / FLOOR) * FLOOR;
 
-export function describeTower(lot: Lot, family: Family = familyOf(lot)): Design {
+export function describeTower(
+  lot: Lot,
+  family: Family = familyOf(lot),
+  finish: Finish = finishOf(lot, family),
+): Design {
   const rng = new Random(lot.seed);
   const hx = lot.depth / 2;
   const hz = lot.width / 2;
   const height = topOf(lot);
+  const colours = PALETTES[finish][rng.pick(SHADES)];
+  // The random number is spent for the sake of those that follow.
+  rng.next();
   const design: Design = {
     family,
     seed: lot.seed,
@@ -127,9 +215,10 @@ export function describeTower(lot: Lot, family: Family = familyOf(lot)): Design 
     hz,
     height,
     palette: {
-      ...PALETTES[pickPalette(family, rng)]!,
+      finish,
+      ...colours,
       light: [1, 0.7, 0.38],
-      glow: rng.chance(0.5) ? TEAL : AMBER,
+      glow: finish === 'pearl' || finish === 'bronze' ? TEAL : AMBER,
     },
     lobby: plan(hx - 3.6, hz - 3.4, 3.2, { x: -0.6 }),
     hall: plan(hx - 0.4, hz - 0.4, 3, { bulge: 0 }),
@@ -138,19 +227,6 @@ export function describeTower(lot: Lot, family: Family = familyOf(lot)): Design 
   };
   BUILDERS[family](design, rng);
   return design;
-}
-
-function pickPalette(family: Family, rng: Random): number {
-  const choices: Record<Family, readonly number[]> = {
-    helix: [0, 0, 3, 1],
-    wave: [0, 1, 3, 1],
-    exo: [0, 0, 1, 3],
-    blades: [2, 0, 1, 3],
-    pods: [1, 2, 0, 2],
-    lily: [0, 1, 0, 3],
-    sail: [2, 3, 1, 0],
-  };
-  return rng.pick(choices[family]);
 }
 
 const BUILDERS: Record<Family, (d: Design, rng: Random) => void> = {

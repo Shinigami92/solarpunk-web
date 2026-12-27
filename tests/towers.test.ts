@@ -3,7 +3,13 @@ import { lotHeight } from '../src/world/greybox.ts';
 import type { Lot } from '../src/world/plan/buildings.ts';
 import { createPlan, type CityPlan } from '../src/world/plan/plan.ts';
 import { SURFACES, SurfaceBuilder, type SurfaceMesh } from '../src/world/surface.ts';
-import { describeTower, FAMILIES, familyOf } from '../src/world/towers/design.ts';
+import {
+  describeTower,
+  FAMILIES,
+  familyOf,
+  FINISHES,
+  finishOf,
+} from '../src/world/towers/design.ts';
 import { buildLandmark, landmarkVolumes } from '../src/world/towers/landmark.ts';
 import {
   bridgeHeight,
@@ -137,6 +143,32 @@ describe('tower geometry', () => {
     }
     expect(new Set(towers.map((lot) => familyOf(lot))).size).toBeGreaterThanOrEqual(6);
     expect(FAMILIES.length).toBeGreaterThanOrEqual(6);
+  });
+
+  it('mixes the finishes, so that no two neighbours in three look alike', () => {
+    const finishes = towers.map((lot) => finishOf(lot));
+    for (const finish of FINISHES)
+      expect(finishes.filter((f) => f === finish).length).toBeGreaterThanOrEqual(8);
+    let same = 0;
+    towers.forEach((a, i) => {
+      let nearest = -1;
+      let least = Infinity;
+      towers.forEach((b, j) => {
+        const away = Math.hypot(a.x - b.x, a.z - b.z);
+        if (j !== i && away < least) [nearest, least] = [j, away];
+      });
+      if (finishes[i] === finishes[nearest]) same++;
+    });
+    expect(same / towers.length).toBeLessThan(1 / 3);
+  });
+
+  it('keeps the form of a tower, whatever it is made of', () => {
+    const lot = towers[0]!;
+    const forms = FINISHES.map((finish) => {
+      const { palette: _, ...form } = describeTower(lot, familyOf(lot), finish);
+      return JSON.stringify(form);
+    });
+    expect(new Set(forms).size).toBe(1);
   });
 
   it('stays inside the budgets', () => {

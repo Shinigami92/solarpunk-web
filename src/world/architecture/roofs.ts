@@ -30,13 +30,14 @@ const FREE = 2.65;
 export function drawRoof(site: Site): void {
   const { d } = site;
   if (d.lot.roof === 'terrace') {
-    drawDeck(site, d.deck);
+    drawDeck(site, toned(d.deck, d.seed));
+    drawFields(site);
     if (site.lod < 3) drawTerrace(site);
     return;
   }
   switch (d.roofStyle) {
     case 'canopy':
-      drawDeck(site, d.deck);
+      drawDeck(site, toned(d.deck, d.seed));
       drawPenthouse(site);
       break;
     case 'sheds':
@@ -53,6 +54,74 @@ export function drawRoof(site: Site): void {
       drawDeck(site, paint('planter'));
       drawDome(site);
   }
+}
+
+/** No two roofs in a row have the same shade: some are pale, some are weathered, some reddish. */
+function toned(deck: Paint, seed: number): Paint {
+  const deep = 0.62 + 0.42 * ((seed * 7.13) % 1);
+  const warm = 0.9 + 0.2 * ((seed * 3.91) % 1);
+  const [r, g, b] = deck.color;
+  return { ...deck, color: [r * deep * warm, g * deep, b * deep * (2 - warm)] };
+}
+
+/** How high a flat inlay lies above the roof. Far away the depth buffer needs more room. */
+const LIFT = [0.012, 0.03, 0.09, 0.16] as const;
+
+/**
+ * Low planting, solar glass or tiles on both sides of the free middle. Seen from above, they keep
+ * the roofs from looking like blank boards.
+ */
+function drawFields({ pen, d, lod, plan }: Site): void {
+  const { hw, hd, top, seed } = d;
+  const lift = LIFT[lod];
+  const pick = (seed * 5.31) % 1;
+  const green = paint('planter', [0.8 + 0.5 * pick, 1.05, 0.7], 0.4);
+  const solar = paint('solar');
+  const tiles = paint('terracotta', [0.92, 0.72 + 0.2 * pick, 0.6], 0.5);
+  const pair =
+    pick < 0.34
+      ? [green, green]
+      : pick < 0.7
+        ? [green, solar]
+        : pick < 0.86
+          ? [solar, solar]
+          : [tiles, green];
+  const field = (x0: number, x1: number, o0: number, o1: number, surface: Paint): void => {
+    if (x1 - x0 < 0.7 || o1 - o0 < 0.7) return;
+    // The frame lies below the field and looks out on all sides.
+    for (const [rim, up, material] of [
+      [0.14, lift, d.shell],
+      [0, lift * 1.8, surface],
+    ] as const) {
+      use(pen, material, 0.95, seed);
+      const y = top + up;
+      pen.quad(
+        [x0 - rim, y, o1 + rim],
+        [x1 + rim, y, o1 + rim],
+        [x1 + rim, y, o0 - rim],
+        [x0 - rim, y, o0 - rim],
+      );
+    }
+  };
+  pen.on(plan, () => {
+    const inner = FREE + 0.2;
+    const outer = hw - 1.55;
+    const back = -hd + 1.8;
+    const front = hd - 1.1;
+    field(inner, outer, back, front, pair[0]!);
+    field(-outer, -inner, back, front, pair[1]!);
+    // The bed at the back edge, which nearer levels model.
+    if (lod === 3) {
+      use(pen, paint('planter', [0.9, 1.1, 0.7], 0.5), 0.9, seed);
+      const y = top + lift * 1.8;
+      pen.quad(
+        [-hw + 1, y, -hd + 1.4],
+        [hw - 1, y, -hd + 1.4],
+        [hw - 1, y, -hd + 0.2],
+        [-hw + 1, y, -hd + 0.2],
+      );
+    }
+  });
 }
 
 /** The flat roof itself. */
@@ -341,6 +410,7 @@ function drawPenthouse(site: Site): void {
   const { pen, d, lod, plan } = site;
   const { hw, hd, top, lot, seed } = d;
   const tilt = seed > 0.5 ? 1 : -1;
+  const inlay = (seed * 9.7) % 1 < 0.6 ? paint('solar') : paint('planter', [0.95, 1.1, 0.7], 0.4);
   const height = (s: number, o: number): number => {
     const a = s / hw;
     const b = o / hd;
@@ -349,11 +419,35 @@ function drawPenthouse(site: Site): void {
   pen.on(plan, () => {
     if (lod === 3) {
       use(pen, d.roof, 1);
-      const spot = (a: number, b: number): Spot => [a * hw, height(a * hw, b * hd), b * hd];
+      const spot = (a: number, b: number, up = 0): Spot => [
+        a * hw,
+        height(a * hw, b * hd) + up,
+        b * hd,
+      ];
       pen.quad(spot(-0.9, 0.9), spot(0.9, 0.9), spot(0.9, -0.9), spot(-0.9, -0.9));
+      if (d.roof.name !== 'ceramic') return;
+      use(pen, inlay, 1, seed);
+      pen.quad(
+        spot(-0.6, 0.55, 0.2),
+        spot(0.6, 0.55, 0.2),
+        spot(0.6, -0.55, 0.2),
+        spot(-0.6, -0.55, 0.2),
+      );
       return;
     }
     drawLeaf(pen, 0, 0, [hw + 0.15, hd + 0.15], 3, height, d.roof, d.shell, d.soffit, lod);
+    if (d.roof.name === 'ceramic') {
+      // Solar glass or low plants in the middle of a plain leaf
+      const across = lod === 0 ? 8 : lod === 1 ? 4 : 2;
+      const along = lod === 0 ? 5 : lod === 1 ? 3 : 1;
+      use(pen, inlay, 1, seed);
+      pen.grid(across, along, (i, j): Spot => {
+        const b = 0.6 - (1.2 * j) / along;
+        const wide = 0.72 * Math.sqrt(1 - 0.6 * b * b);
+        const s = hw * wide * ((2 * i) / across - 1);
+        return [s, height(s, b * hd) + (lod === 2 ? 0.16 : 0.07), b * hd];
+      });
+    }
     if (lod === 0) {
       for (const [a, b] of [
         [-0.62, 0.7],

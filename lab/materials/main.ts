@@ -378,6 +378,15 @@ function corner(x: number): Mesh[] {
   return [addMesh(b)];
 }
 
+/** Pearl, timber, clay, bronze and verdant, as in src/world/towers/design.ts. */
+const FRONT_TINTS: readonly Vec3[] = [
+  [1, 1, 0.98],
+  [0.83, 0.45, 0.16],
+  [0.9, 0.42, 0.2],
+  [0.5, 0.31, 0.17],
+  [1, 0.96, 0.86],
+];
+
 /** Towers of different width, to judge the glass facade near and far. */
 function towers(): Mesh[] {
   const b = new SurfaceBuilder();
@@ -387,7 +396,8 @@ function towers(): Mesh[] {
     const x = -500 + k * 62;
     const h = [150, 245, 190, 220, 120][k]!;
     const w = [30, 36, 28, 32, 40][k]!;
-    b.use('curtain', { color: [1, 1, 1], wear: 0.3, seed, occlusion: 1 });
+    // The wear of a glass front is the mark of its finish.
+    b.use('curtain', { color: FRONT_TINTS[k]!, wear: (k + 1) / 10, seed, occlusion: 1 });
     if (k % 2 === 0) {
       wall(b, x, 0, z, w, h);
       side(b, x + w, 0, z, w, h, 1);

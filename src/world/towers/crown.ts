@@ -4,6 +4,7 @@ import { BASE, type Design } from './design.ts';
 import type { Draft, Tint } from './draft.ts';
 import { tree } from './foliage.ts';
 import { locate, spot, type Plan } from './shape.ts';
+import { frame } from './skins.ts';
 
 const s = spot();
 const TAU = Math.PI * 2;
@@ -92,7 +93,7 @@ function dome(
   if (d.lod < 2)
     for (let k = 0; k < 3; k++)
       tree(d, rng, x + Math.cos(k * 2.1) * r * 0.4, y, z + Math.sin(k * 2.1) * r * 0.4, r * 0.8);
-  d.use('ceramic', palette.shell, 0.1, 0.5);
+  frame(d, palette, false);
   const count = d.by(9, 9, 5, 0);
   for (let k = 0; k < count; k++) {
     const line: Vec3[] = [];
@@ -288,7 +289,7 @@ function sailRoof(
     0.3,
     sheet,
     () => d.use('solar', [1, 1.05, 1.05], 0.1, 0.5),
-    () => d.use('ceramic', palette.shell, 0.1, 0.5),
+    () => frame(d, palette, false),
   );
   const p = new Float64Array(6);
   for (const i of [0, across]) {
@@ -297,7 +298,7 @@ function sailRoof(
       sheet(i, j, p);
       rim.push([p[0]!, p[1]!, p[2]!]);
     }
-    d.use('ceramic', palette.shell, 0.1, 0.5);
+    frame(d, palette, false);
     d.tube(rim, d.by(0.26, 0.26, 0.34, 0.45), d.by(6, 4, 3, 3));
     if (d.lod < 2) {
       d.use('lightline', palette.glow, 0, 0.9);
@@ -323,6 +324,8 @@ export function petals(
   offset = 0.5,
   /** 0 closes the tips to a bud, 1 opens them like a water lily. */
   open = 0.7,
+  /** Radius of the lines of light along the edges, 0 for none. */
+  line = d.lod < 2 ? 0.09 : 0,
 ): void {
   const { shell, glow } = design.palette;
   const rows = d.by(9, 6, 3, 2);
@@ -361,7 +364,7 @@ export function petals(
       () => d.use('ceramic', shell, 0.1, 0.5),
       () => d.use('solar', [1, 1.08, 1.05], 0.08, 0.5),
     );
-    if (d.lod > 1) continue;
+    if (line === 0) continue;
     const p = new Float64Array(6);
     const rim: Vec3[] = [];
     for (let j = 1; j <= rows; j++) {
@@ -373,7 +376,7 @@ export function petals(
       rim.push([p[0]!, p[1]!, p[2]!]);
     }
     d.use('lightline', glow, 0, 0.8);
-    d.tube(rim, 0.09, 3);
+    d.tube(rim, line, 3);
   }
 }
 
@@ -410,7 +413,7 @@ function fin(d: Draft, design: Design, rise: number): void {
     0.36,
     sheet,
     () => d.use('solar', [1, 1.05, 1.02], 0.1, 0.5),
-    () => d.use('ceramic', palette.shell, 0.1, 0.5),
+    () => frame(d, palette, false),
   );
   const p = new Float64Array(6);
   const rim: Vec3[] = [];
@@ -418,7 +421,7 @@ function fin(d: Draft, design: Design, rise: number): void {
     sheet(across, j, p);
     rim.push([p[0]!, p[1]!, p[2]!]);
   }
-  d.use('ceramic', palette.shell, 0.1, 0.5);
+  frame(d, palette, false);
   d.tube(rim, d.by(0.42, 0.42, 0.55, 0.8), d.by(6, 4, 3, 3));
   d.use('lightline', palette.glow, 0, 0.9);
   const thin = d.by(0.08, 0.11, 0.24, 0.4);

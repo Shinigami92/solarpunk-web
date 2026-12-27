@@ -3,7 +3,7 @@ import { Random } from '../random.ts';
 import type { SurfaceBuilder } from '../surface.ts';
 import { base } from './base.ts';
 import { crown } from './crown.ts';
-import { BASE, describeTower, type Family } from './design.ts';
+import { BASE, describeTower, type Family, type Finish } from './design.ts';
 import { Draft } from './draft.ts';
 import { garden, soffit } from './garden.ts';
 import { grow } from './shape.ts';
@@ -16,8 +16,9 @@ export function buildTower(
   lod: 0 | 1 | 2 | 3,
   ground: (x: number, z: number) => number,
   family?: Family,
+  finish?: Finish,
 ): void {
-  const design = describeTower(lot, family);
+  const design = describeTower(lot, family, finish);
   const d = new Draft(out, lod, lot.x, lot.y, lot.z, lot.facing);
   const cos = Math.cos(lot.facing);
   const sin = Math.sin(lot.facing);

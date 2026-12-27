@@ -177,10 +177,9 @@ function tooClose(a: Skybridge, b: Skybridge): boolean {
   return false;
 }
 
-const LOOK: Palette = {
+const LOOK: Pick<Palette, 'shell' | 'accent' | 'light' | 'glow'> = {
   shell: [1, 0.99, 0.96],
   accent: [0.95, 0.88, 0.76],
-  glass: [1, 1, 1],
   light: [1, 0.72, 0.4],
   glow: [1, 0.62, 0.28],
 };

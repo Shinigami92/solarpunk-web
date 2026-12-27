@@ -156,22 +156,30 @@ export function createMaterial(sampler: Sampler, settings: Settings): MeshStanda
 
     // The tower facade is drawn by numbers alone and reads no texture.
     If(is('curtain'), () => {
+      // Whole tenths of the wear tell the finish.
+      const finish = int(surface.z.mul(10).add(0.5)).toVar();
       const wallOf = (
         curtainWall(
           uv,
           pixel,
           inward,
-          seed,
+          surface.w,
           daylight.mul(dusk.mul(0.92).oneMinus()),
           dusk.mul(lamplight),
           awake,
+          sampler.front(finish, 0),
+          sampler.front(finish, 1),
+          sampler.front(finish, 2),
+          sampler.front(finish, 3),
         ) as Node<'mat4'>
       ).toVar();
       const w0 = column(wallOf, 0).toVar();
       const w1 = column(wallOf, 1).toVar();
       const w2 = column(wallOf, 2).toVar();
       const w3 = column(wallOf, 3).toVar();
-      albedo.assign(w0.xyz.mul(tint));
+      // Haze takes the colour out of far towers, so their paint gets deeper with distance.
+      const deep = tint.mul(tint).div(tint.x.max(0.01));
+      albedo.assign(w0.xyz.mul(mix(tint, deep, smoothstep(0.15, 0.9, wide).mul(0.7))));
       rough.assign(w0.w);
       light.assign(w1.xyz);
       slope.assign(w2.xy);

@@ -101,3 +101,141 @@ export function surfaceTable(plan: LayerPlan): [number, number, number, number][
     ];
   });
 }
+
+/** The glass front of a tower. Lengths are metres. */
+export interface Front {
+  /** Height of the slab edges and how far they stand out. */
+  slab: number;
+  ledge: number;
+  /** Fins in front of the glass: distance, width and how far they stand out. */
+  every: number;
+  fin: number;
+  deep: number;
+  /** Share of solar panes in their fields. */
+  solar: number;
+  /** Mean height of the plants on every slab, 0 for none. */
+  green: number;
+  /** Fins of metal. */
+  metal: number;
+  /** Whether its lines of light are amber or teal. */
+  amber: boolean;
+  /** Colour of reflections, and how strong they are when seen straight on. */
+  glass: readonly [number, number, number];
+  gloss: number;
+  /** Colour of the slab edges relative to the fins. */
+  edge: readonly [number, number, number];
+  /** Share of floors that are lit from wall to wall. */
+  lit: number;
+}
+
+/** In the order of `FRONT_MARK` in src/world/towers/design.ts. */
+export const FRONTS: readonly Front[] = [
+  // The landmark: slim, white and full of light
+  {
+    slab: 0.4,
+    ledge: 0.3,
+    every: 6,
+    fin: 0.16,
+    deep: 0.2,
+    solar: 0.3,
+    green: 0,
+    metal: 0,
+    amber: true,
+    glass: [0.86, 1, 1],
+    gloss: 0.22,
+    edge: [1, 1, 1],
+    lit: 0.7,
+  },
+  // White ceramic with clear glass
+  {
+    slab: 0.5,
+    ledge: 0.35,
+    every: 9,
+    fin: 0.22,
+    deep: 0.25,
+    solar: 0.8,
+    green: 0,
+    metal: 0,
+    amber: false,
+    glass: [0.78, 0.96, 1.02],
+    gloss: 0.2,
+    edge: [1, 1, 1],
+    lit: 0.32,
+  },
+  // Timber lamellas with cream slabs and warm glass
+  {
+    slab: 0.42,
+    ledge: 0.45,
+    every: 1.5,
+    fin: 0.13,
+    deep: 0.42,
+    solar: 0,
+    green: 0,
+    metal: 0,
+    amber: true,
+    glass: [0.94, 0.88, 0.76],
+    gloss: 0.18,
+    edge: [1.1, 1.85, 3.3],
+    lit: 0.38,
+  },
+  // Dense fins of fired clay
+  {
+    slab: 0.62,
+    ledge: 0.3,
+    every: 1.5,
+    fin: 0.34,
+    deep: 0.5,
+    solar: 0,
+    green: 0,
+    metal: 0,
+    amber: true,
+    glass: [0.8, 0.86, 0.84],
+    gloss: 0.15,
+    edge: [1, 1, 1],
+    lit: 0.34,
+  },
+  // Bronze fins and slab edges with patina, dark glass
+  {
+    slab: 0.6,
+    ledge: 0.3,
+    every: 3,
+    fin: 0.16,
+    deep: 0.36,
+    solar: 0,
+    green: 0,
+    metal: 0.6,
+    amber: false,
+    glass: [0.5, 0.68, 0.7],
+    gloss: 0.18,
+    edge: [0.55, 1.75, 2.5],
+    lit: 0.28,
+  },
+  // Planted troughs on every floor
+  {
+    slab: 0.46,
+    ledge: 0.8,
+    every: 6,
+    fin: 0.24,
+    deep: 0.5,
+    solar: 0,
+    green: 1.5,
+    metal: 0,
+    amber: true,
+    glass: [0.8, 0.95, 0.84],
+    gloss: 0.16,
+    edge: [1, 1, 1],
+    lit: 0.32,
+  },
+];
+
+/** Numbers per finish for the shader, four vectors each. */
+export const FRONT_VECTORS = 4;
+
+export const frontTable = (): [number, number, number, number][] =>
+  FRONTS.flatMap((f): [number, number, number, number][] => [
+    [f.slab, f.ledge, f.every, f.fin],
+    // The last value holds two: from 0.5 the light is amber, the rest is half of the metal.
+    [f.deep, f.solar, f.green, (f.amber ? 0.5 : 0) + f.metal / 2],
+    [...f.glass, f.gloss],
+    [...f.edge, f.lit],
+  ]);

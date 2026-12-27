@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { HELPERS, RECIPES } from '../src/rendering/materials/recipes.ts';
-import { planLayers, surfaceTable, TRAITS, VECTORS } from '../src/rendering/materials/traits.ts';
+import {
+  FRONT_VECTORS,
+  FRONTS,
+  frontTable,
+  planLayers,
+  surfaceTable,
+  TRAITS,
+  VECTORS,
+} from '../src/rendering/materials/traits.ts';
 import { SURFACES } from '../src/world/surface.ts';
+import { FRONT_MARK } from '../src/world/towers/design.ts';
 
 const near = (value: number): number => Math.abs(value - Math.round(value));
 
@@ -41,6 +50,17 @@ describe('material tables', () => {
     const table = surfaceTable(planLayers());
     expect(table).toHaveLength(SURFACES.length * VECTORS);
     expect(table.flat().every(Number.isFinite)).toBe(true);
+  });
+
+  it('has a glass front for the mark of every finish', () => {
+    expect(Object.values(FRONT_MARK).map((mark) => Math.round(mark * 10))).toEqual(
+      FRONTS.map((_, i) => i),
+    );
+    const table = frontTable();
+    expect(table).toHaveLength(FRONTS.length * FRONT_VECTORS);
+    expect(table.flat().every(Number.isFinite)).toBe(true);
+    // Fins and slabs leave room for glass.
+    expect(FRONTS.every((f) => f.fin < f.every / 2 && f.slab < 1.7)).toBe(true);
   });
 
   it('keeps shares between 0 and 1', () => {
