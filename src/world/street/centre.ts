@@ -190,6 +190,9 @@ export function floor(
       const dx = cut[at + 2]! - cut[at]!;
       const dz = cut[at + 3]! - cut[at + 1]!;
       const l = Math.hypot(dx, dz) || 1;
+      // A street that ends in the square doesn't cut the floor behind its end.
+      const along = ((x - cut[at]!) * dx + (z - cut[at + 1]!) * dz) / l;
+      if ((at === 1 && along < -half) || (at === cut.length - 4 && along > l + half)) continue;
       parts = parts.flatMap((part) => outside(part, cut[at]!, cut[at + 1]!, -dz / l, dx / l, half));
     }
     for (const part of parts)
