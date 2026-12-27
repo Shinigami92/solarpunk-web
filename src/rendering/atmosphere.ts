@@ -271,7 +271,8 @@ export class Atmosphere {
       sky.cloudDensity.value = 0.42;
       sky.cloudElevation.value = 0.5;
       sky.cloudScale.value = 0.00018;
-      sky.cloudSpeed.value = 0.00003;
+      // Negative, so that the clouds drift with the wind and with their shadows on the ground.
+      sky.cloudSpeed.value = -0.000007;
       sky.sunPosition.value.copy(direction);
     }
     this.mapSky.showSunDisc.value = 0;

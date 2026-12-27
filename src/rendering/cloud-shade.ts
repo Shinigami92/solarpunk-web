@@ -18,7 +18,7 @@ const TILE = 1700;
 const HEIGHT = 700;
 /** Share of the sun that gets through a cloud. */
 const THROUGH = 0.34;
-const SPEED = 7;
+const SPEED = 2.2;
 
 /** Soft hills of noise that repeat without a seam, from 0 to 1. */
 export function cloudPattern(size: number): Float32Array {
