@@ -387,9 +387,9 @@ fn windowRoom(uv: vec2f, pixel: vec2f, dir: vec3f, mark: f32, day: f32, dusk: f3
   let a = fcHash(cell.x, cell.y, s + 11.0);
   let b = fcHash(cell.x, cell.y, s + 23.0);
   let shop = kind > 1.5;
-  let on = step(h.z, mix(select(0.30, 0.75, shop), select(0.92, 0.99, shop), awake));
+  let on = step(h.z, mix(select(0.52, 0.80, shop), select(0.95, 0.99, shop), awake));
   // A few lamps burn by day too and give the rooms a warm heart.
-  let lamp = on * (dusk + day * 0.16) * (0.55 + 0.75 * h.w);
+  let lamp = on * (dusk * select(1.3, 1.0, shop) + day * 0.16) * (0.60 + 0.70 * h.w);
   let facing = clamp(dir.z, 0.0, 1.0);
   let q = uv + dir.xy / max(dir.z, 0.12) * 0.09;
   let soft = max(pixel.x, 0.004);
@@ -424,7 +424,8 @@ fn windowRoom(uv: vec2f, pixel: vec2f, dir: vec3f, mark: f32, day: f32, dusk: f3
   }
   // Panes are never flat: long waves bend what they mirror.
   let bend = (h.xy - 0.5) * 0.05 + sin(uv.yx * vec2f(1.9, 2.3) + s) * vec2f(0.012, 0.008);
-  let gloss = 0.10 + 0.86 * pow(1.0 - facing, 2.6);
+  // In the evening a lit room outshines the dark sky in its panes.
+  let gloss = (0.10 + 0.86 * pow(1.0 - facing, 2.6)) * (1.0 - 0.55 * dusk * on);
   let seen = fcMirror(normalize(vec3f(dir.xy + bend, max(dir.z, 0.02))), fract(seed * 7.0), day, dusk);
   return vec4f(mix(light, seen, gloss), cover);
 }`,
