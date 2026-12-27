@@ -7,7 +7,6 @@ import {
   fract,
   mix,
   mod,
-  mx_noise_float,
   positionView,
   select,
   sin,
@@ -18,6 +17,7 @@ import {
   vec3,
   vec4,
 } from 'three/tsl';
+import { noise4 } from './noise-map.ts';
 import type { DataTexture, Node } from 'three/webgpu';
 import { TERRAIN_HALF } from '../world/plan/layout.ts';
 import { CELL, SIDE } from '../world/plan/raster.ts';
@@ -61,10 +61,11 @@ export function streetInlay(
   slabs: Node<'float'>,
   steep: Node<'float'>,
   slope: Node<'float'>,
+  wide: Node<'vec4'>,
 ): Node<'vec4'> {
   const middle = smoothstep(-1.03, -1.06, street);
   // The waves come and go, so that no street looks like the next one.
-  const zone = smoothstep(-0.02, 0.02, mx_noise_float(place.mul(0.024).add(7.3)).add(0.06));
+  const zone = smoothstep(-0.02, 0.02, wide.y.add(0.06));
   const along = place.x.mul(0.8).add(place.y.mul(0.6));
   const aside = place.y.mul(0.8).sub(place.x.mul(0.6));
   const swing = aside.mul(0.92);
@@ -89,7 +90,7 @@ export function streetInlay(
   const tone = hash(mod(floor(sett), 512))
     .sub(0.5)
     .mul(near);
-  const quarter = smoothstep(-0.05, 0.05, mx_noise_float(place.mul(0.0062).add(2.6)));
+  const quarter = smoothstep(-0.05, 0.05, noise4(place.mul(0.0062)).x);
   const hue = mix(vec3(0.92, 0.5, 0.34), vec3(0.34, 0.64, 0.62), quarter);
   const setts = hue.mul(tone.mul(0.5).add(1)).mul(gap.mul(-0.5).add(1));
   const border = smoothstep(0.17, 0.15, edge).mul(dark);
@@ -124,19 +125,26 @@ export function streetInlay(
   return vec4(mix(stone, mosaic, ribbon), golden.mul(ribbon));
 }
 
+/** Noise that several parts of the ground share, from small to large. */
+export interface GroundNoise {
+  fine: Node<'vec4'>;
+  grain: Node<'vec4'>;
+  medium: Node<'vec4'>;
+  wide: Node<'vec4'>;
+}
+
 /** Petals where the city is awake, dry leaves along the kerb where not. Alpha tells where one is. */
 export function fallenPetals(
   place: Node<'vec2'>,
   street: Node<'float'>,
   awake: Node<'float'>,
+  noise: GroundNoise,
 ): Node<'vec4'> {
   const grid = place.div(0.13);
   const cell = mod(floor(grid), 512);
   const a = hash(cell);
   const b = hash(cell.add(41.7));
-  const drift = mx_noise_float(place.mul(0.16).add(3.1))
-    .add(mx_noise_float(place.mul(0.83)).mul(0.7))
-    .add(mx_noise_float(place.mul(2.9)).mul(0.35));
+  const drift = noise.medium.z.add(noise.fine.z.mul(0.7)).add(noise.grain.y.mul(0.35));
   // The wind sweeps them together and to the sides.
   const side = smoothstep(-3.4, -0.6, street);
   const bloomed = smoothstep(0.6, 0.95, awake);
@@ -157,7 +165,7 @@ export function fallenPetals(
   const size = fract(a.mul(17.3)).mul(0.11).add(0.09);
   const width = turned.x.div(size).mul(0.28).add(0.62);
   const shape = smoothstep(1, 0.8, vec2(turned.x, turned.y.div(width)).length().div(size));
-  const kind = mx_noise_float(place.mul(0.031).add(19));
+  const kind = noise.wide.z;
   const tint = select(
     kind.greaterThan(0.12),
     vec3(0.9, 0.5, 0.62),

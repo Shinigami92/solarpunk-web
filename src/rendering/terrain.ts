@@ -1,3 +1,4 @@
+import { noise4, noise4Sharp, wallPlace } from './noise-map.ts';
 import { fallenPetals, fieldsAt, HEX_SIZE, hexagons, PLANTED_HEX, streetInlay } from './paving.ts';
 import { grassGroundColor } from './plants/grass.ts';
 import { planGreenTracks } from '../world/life/greens.ts';
@@ -6,7 +7,6 @@ import {
   clamp,
   float,
   mix,
-  mx_noise_float,
   normalWorldGeometry,
   normalize,
   positionWorld,
@@ -98,18 +98,18 @@ export function createTerrainMaterial(options: TerrainOptions): MeshStandardNode
   const { surfaces, fields, greens, awake, dusk } = options;
   const place = positionWorld.xz;
   const field = fieldsAt(fields, place).toVar();
-  const wobble = mx_noise_float(place.mul(0.9))
-    .mul(0.5)
-    .add(mx_noise_float(place.mul(3.1)).mul(0.2));
+  const fine = noise4(place.mul(0.9)).toVar();
+  const grain = noise4(place.mul(3.1)).toVar();
+  const medium = noise4(place.mul(0.17)).toVar();
+  const wide = noise4(place.mul(0.03)).toVar();
+  const wobble = fine.x.mul(0.5).add(grain.x.mul(0.2));
   const street = field.x;
   const shore = field.y;
   const paving = field.w;
   const steep = float(1).sub(normalWorldGeometry.y);
 
   // Open ground: lawn, soil near water, rock on steep slopes.
-  const patches = mx_noise_float(place.mul(0.045))
-    .mul(0.6)
-    .add(mx_noise_float(place.mul(0.17)).mul(0.4));
+  const patches = noise4(place.mul(0.045)).x.mul(0.6).add(medium.x.mul(0.4));
   const lawn = surfaces.sample(float(surfaceId('grass')), place);
   const rough = smoothstep(0.17, 0.31, steep.add(wobble.mul(0.06)));
   const bank = smoothstep(1.6, -0.6, shore.add(wobble));
@@ -121,9 +121,11 @@ export function createTerrainMaterial(options: TerrainOptions): MeshStandardNode
     mix(place.mul(0.8), cliff, step(0.12, steep)),
   );
   // Layers of stone and moss break up large walls.
-  const strata = mx_noise_float(vec3(place.mul(0.05), positionWorld.y.mul(0.9)));
+  const strata = noise4(
+    wallPlace(vec3(place.x.mul(0.05), positionWorld.y.mul(0.9), place.y.mul(0.05))),
+  ).x;
   const stone = mix(vec3(0.8, 0.82, 0.74), vec3(1.16, 1.06, 0.92), strata.mul(0.5).add(0.5));
-  const mossy = smoothstep(0.1, 0.5, mx_noise_float(place.mul(0.33)).add(strata.mul(0.5)))
+  const mossy = smoothstep(0.1, 0.5, noise4(place.mul(0.33)).x.add(strata.mul(0.5)))
     .mul(rough)
     .mul(0.75);
   const bare = clamp(
@@ -159,7 +161,7 @@ export function createTerrainMaterial(options: TerrainOptions): MeshStandardNode
     .sub(smoothstep(0.012, 0.032, hex.joint))
     .mul(isHex);
   // Whole slabs of a darker stone form bands that wind through the centre.
-  const band = mx_noise_float(hex.middle.mul(0.075)).toVar();
+  const band = noise4Sharp(hex.middle.mul(0.075)).x.toVar();
   const basalt = smoothstep(0.1, 0.09, abs(band.sub(0.05)));
   const slab = mix(
     vec3(1),
@@ -175,12 +177,16 @@ export function createTerrainMaterial(options: TerrainOptions): MeshStandardNode
   )
     .length()
     .mul(0.5);
-  const inlay = streetInlay(place, street, isGravel.max(isHex).oneMinus(), steep, slope).toVar();
+  const inlay = streetInlay(
+    place,
+    street,
+    isGravel.max(isHex).oneMinus(),
+    steep,
+    slope,
+    wide,
+  ).toVar();
   // Feet polish the middle of the street, dust and damp gather along the kerb.
-  const worn = mx_noise_float(place.mul(0.21).add(5.7))
-    .mul(0.6)
-    .add(mx_noise_float(place.mul(0.9).add(1.3)).mul(0.4))
-    .toVar();
+  const worn = medium.y.mul(0.6).add(fine.y.mul(0.4)).toVar();
   const damp = smoothstep(-1.9, -0.45, street.add(worn.mul(1.1)));
   const stain = mix(float(1), 0.68, damp).mul(worn.mul(0.24).add(1));
   const paved = mix(
@@ -194,7 +200,7 @@ export function createTerrainMaterial(options: TerrainOptions): MeshStandardNode
     .mul(smoothstep(-2.6, -0.5, street.add(patches.mul(1.6))))
     .mul(curb.oneMinus());
   const mossed = mix(paved, vec3(0.1, 0.17, 0.045), seam.mul(0.8));
-  const petals = fallenPetals(place, street, awake);
+  const petals = fallenPetals(place, street, awake, { fine, grain, medium, wide });
   // Trams run through lawn with an edge of pale stone.
   const lawnEdge = fieldsAt(greens, place).x.toVar();
   const track = smoothstep(0.02, -0.02, lawnEdge.sub(road.height.mul(0.03))).toVar();
@@ -233,13 +239,7 @@ export function createTerrainMaterial(options: TerrainOptions): MeshStandardNode
   );
   material.aoNode = mix(mix(lawn.occlusion, second.occlusion, groundMix), road.occlusion, hard);
   // At night, waves of light run through the joints of the paving where the quarter is awake.
-  const ripple = sin(
-    place.x
-      .mul(0.11)
-      .add(place.y.mul(0.07))
-      .add(mx_noise_float(place.mul(0.03)).mul(5))
-      .sub(time),
-  );
+  const ripple = sin(place.x.mul(0.11).add(place.y.mul(0.07)).add(wide.x.mul(5)).sub(time));
   const wave = pow(ripple.mul(0.5).add(0.5), 9);
   // A line of light follows the trams along the edge of their lawn.
   const guide = smoothstep(0.035, 0.02, abs(lawnEdge.sub(0.12)));

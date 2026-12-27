@@ -92,7 +92,7 @@ export function planQuays(plan: Pick<CityPlan, 'waters' | 'height' | 'streetEdge
         width += 0.2;
         let top = 1.35;
         for (const reach of [width - 0.2, width + 0.5]) {
-          top = Math.max(top, height.sample(x - nx * reach, z - nz * reach) + 0.08);
+          top = Math.max(top, height.sample(x - nx * reach, z - nz * reach) + 0.02);
         }
         // Bridges keep their own surface.
         if (streetEdge.sample(x, z) < 0.6) top -= 0.6;
@@ -223,7 +223,7 @@ export function buildQuay(out: SurfaceBuilder, quay: Quay, lod: 0 | 1 | 2 | 3): 
   });
   use(pen, paint('paving', [1, 0.96, 0.9], 0.5), 0.95, seed);
   pen.grid(1, columns, (i, j): Spot => [s(j), top(j) + 0.03, i === 0 ? -0.3 : -shelf(j)]);
-  use(pen, paint('limestone', [0.95, 0.91, 0.82], 0.6), 0.7, seed);
+  use(pen, paint('limestone', [1, 0.96, 0.88], 0.6), 0.95, seed);
   pen.grid(1, columns, (i, j): Spot => [
     s(columns - j),
     top(columns - j) - 1.2 * (1 - i) + 0.03 * i,
