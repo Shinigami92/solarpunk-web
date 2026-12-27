@@ -165,6 +165,7 @@ export async function createGame(
       effects.burst(x, y, z, BLOOM_RADIUS);
       sound.audio.plant({ x, y, z });
       atmosphere.pulse.send(x, z, 0x7dffb8, BLOOM_RADIUS * 1.25, 2.8, 0.5);
+      life.crowd.celebrate(x, z, BLOOM_RADIUS, 38);
       toast('The block wakes up');
     },
     control: (control) => {
@@ -174,6 +175,7 @@ export async function createGame(
     solved: (site, ability) => {
       const place = SITES.find(({ id }) => id === site)!;
       atmosphere.pulse.send(place.x, place.z, SITE_LIGHT[site], 2000, 11, 1.25);
+      life.crowd.celebrate(place.x, place.z, 260, 180);
       sound.audio.solved(site);
       view.refresh();
       sky.refresh();
@@ -219,6 +221,7 @@ export async function createGame(
     },
     finale: () => {
       day.finish();
+      life.crowd.celebrate(0, 0, 1500, 125);
       // Three waves leave the central tower, one after the other.
       [0xffc062, 0x6dffb8, 0xff8fa8].forEach((color, i) => {
         window.setTimeout(() => atmosphere.pulse.send(0, 0, color, 1500, 12, 1.2), 2500 + i * 2600);

@@ -105,7 +105,10 @@ export class Actors {
     this.data[at + 12] = blend;
   }
 
-  /** Turns the head, and lays clips over the arms. */
+  /**
+   * Turns the head, and lays clips over the arms. The left arm holds a basket up to 1. Beyond that
+   * it follows the clip of the right arm, 2 is all of it.
+   */
   gesture(slot: number, head: number, rightClip: number, right: number, left: number): void {
     const at = slot * STRIDE_FLOATS;
     this.data[at + 6] = head;

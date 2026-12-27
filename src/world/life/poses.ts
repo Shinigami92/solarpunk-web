@@ -56,6 +56,8 @@ export const CLIPS = [
   'cycle',
   'paddle',
   'look',
+  'cheer',
+  'clap',
 ] as const;
 export type ClipName = (typeof CLIPS)[number];
 export const clip = (name: ClipName): number => CLIPS.indexOf(name);
@@ -508,6 +510,40 @@ const POSES: Record<ClipName, (p: number) => Pose> = {
       handL: { at: [0.045, 0.93, -0.165], pole: [1, 0, -0.5] },
       handR: { at: [0.03, 0.95, -0.185], pole: [1, 0, -0.5] },
       ...standing(0.035, 0.22),
+    };
+  },
+  cheer(p) {
+    const s = wave(p, 4);
+    const t = wave(p, 4, 0.12);
+    return {
+      ...POSES.idle(p),
+      handL: {
+        at: [0.34 + 0.05 * t, 1.86 + 0.05 * s, 0.08],
+        pole: [1, -0.5, -0.1],
+        turn: [-0.1, 0, -0.25 * t],
+      },
+      handR: {
+        at: [0.34 + 0.05 * s, 1.88 + 0.05 * t, 0.08],
+        pole: [1, -0.5, -0.1],
+        turn: [-0.1, 0, 0.25 * s],
+      },
+    };
+  },
+  clap(p) {
+    const open = 0.5 + 0.5 * wave(p, 7);
+    const lift = 0.012 * wave(p, 2);
+    return {
+      ...POSES.idle(p),
+      handL: {
+        at: [0.035 + 0.1 * open, 1.3 + lift, 0.3],
+        pole: [0.9, -0.8, -0.3],
+        turn: [-0.7, 0.2, 0],
+      },
+      handR: {
+        at: [0.035 + 0.1 * open, 1.31 + lift, 0.3],
+        pole: [0.9, -0.8, -0.3],
+        turn: [-0.7, 0.2, 0],
+      },
     };
   },
 };

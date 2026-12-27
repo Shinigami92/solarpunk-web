@@ -109,6 +109,24 @@ describe('crowd', () => {
     expect(nearest).toBeLessThan(3);
     expect(nearest).toBeGreaterThan(0.55);
   });
+
+  it('celebrates when the light arrives, and goes on afterwards', () => {
+    const actors = new Actors();
+    const crowd = new Crowd(plan, actors, 1);
+    const camera = { x: 0, y: 2, z: 0 };
+    for (let i = 0; i < 30; i++) crowd.update(camera, FAR, FRAME, () => 1);
+    const near = crowd.near.filter(({ x, z, role }) => Math.hypot(x, z) < 60 && role === 'walk');
+    expect(near.length).toBeGreaterThan(5);
+    crowd.celebrate(0, 0, 85, 38);
+    for (let i = 0; i < 60 * 3.5; i++) crowd.update(camera, FAR, FRAME, () => 1);
+    for (const { x, z, yaw, still } of near) {
+      expect(still).toBeGreaterThan(0.95);
+      expect(Math.sin(yaw) * -x + Math.cos(yaw) * -z).toBeGreaterThan(Math.hypot(x, z) * 0.8);
+    }
+    for (let i = 0; i < 60 * 6; i++) crowd.update(camera, FAR, FRAME, () => 1);
+    expect(near.every(({ joy }) => joy === 0)).toBe(true);
+    expect(near.filter(({ still }) => still < 0.1).length).toBeGreaterThan(near.length * 0.6);
+  });
 });
 
 describe('trams', () => {

@@ -209,7 +209,13 @@ export class PeopleView {
           .reduce((a, b) => a.or(b) as unknown as typeof a);
       const right = is('armR', 'foreR', 'handR', 'prop');
       const left = is('armL', 'foreL', 'handL');
-      const gesture = select(right, arms.z, select(left, arms.w, float(0))).toVar();
+      // Beyond 1 the left arm joins in with the right one.
+      const both = arms.w.greaterThan(1);
+      const gesture = select(
+        right,
+        arms.z,
+        select(left, select(both, arms.w.sub(1), arms.w), float(0)),
+      ).toVar();
       const assign = (target: Rows, source: Rows): void => {
         target.forEach((row, i) =>
           (row as unknown as { assign(value: Node): void }).assign(source[i]!),
@@ -217,7 +223,7 @@ export class PeopleView {
       };
       If(gesture.greaterThan(0.001), () => {
         const over = read(
-          select(right, arms.y, float(clip('basket'))) as unknown as F,
+          select(right.or(both), arms.y, float(clip('basket'))) as unknown as F,
           fract(this.time.div(2.4).add(float(slot).mul(0.37))) as unknown as F,
           own,
         );

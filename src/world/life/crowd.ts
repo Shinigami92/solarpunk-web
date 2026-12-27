@@ -41,6 +41,13 @@ export interface Resident {
   head: number;
   wave: number;
   waved: number;
+  /** Seconds of joy that are left. More than `JOY_TIME` while the wave of light is on its way. */
+  joy: number;
+  /** Where the joy comes from. */
+  joyX: number;
+  joyZ: number;
+  /** How far somebody who stands has turned towards it. */
+  turn: number;
   pause: number;
   /** Grows from 0 to 1 when somebody appears. */
   shown: number;
@@ -59,6 +66,7 @@ const turnTo = (from: number, to: number): number => {
 };
 
 const WAVE_TIME = 2.6;
+const JOY_TIME = 4.6;
 /** Distance between a chair and the middle of the table. */
 const CHAIR = 0.7;
 
@@ -73,6 +81,8 @@ export class Crowd {
   private readonly sample = emptySample();
   private time = 0;
   private next = 0;
+  /** The latest reason for joy, for those who come out of their houses because of it. */
+  private feast = { x: 0, z: 0, reach: 0, until: -1 };
 
   constructor(
     plan: CityPlan,
@@ -113,6 +123,10 @@ export class Crowd {
       head: 0,
       wave: 0,
       waved: -100,
+      joy: 0,
+      joyX: 0,
+      joyZ: 0,
+      turn: 0,
       pause: 0,
       shown: 1,
       seed: rng.next(),
@@ -316,6 +330,8 @@ export class Crowd {
       r.pause = 0;
       r.still = r.role === 'walk' ? 0 : 1;
       active.push(r);
+      const { x, z, reach, until } = this.feast;
+      if (this.time < until && Math.hypot(r.x - x, r.z - z) < reach) this.rejoice(r, x, z, 0.5);
     }
     for (let i = active.length - 1; i >= 0; i--) {
       const r = active[i]!;
@@ -330,6 +346,21 @@ export class Crowd {
       }
       this.move(r, distance, player, delta, bloomAt);
     }
+  }
+
+  /** Everybody within `reach` turns to a place and is happy, as soon as the light gets there. */
+  celebrate(x: number, z: number, reach: number, speed: number): void {
+    for (const r of this.active) {
+      const distance = Math.hypot(r.x - x, r.z - z);
+      if (distance < reach && r.joy === 0) this.rejoice(r, x, z, distance / speed);
+    }
+    this.feast = { x, z, reach, until: this.time + 7 };
+  }
+
+  private rejoice(r: Resident, x: number, z: number, delay: number): void {
+    r.joy = JOY_TIME + delay + r.seed * 0.5;
+    r.joyX = x;
+    r.joyZ = z;
   }
 
   private move(
@@ -363,6 +394,14 @@ export class Crowd {
       if (Math.abs(angle) < 1.9) look = clamp(angle, -1.05, 1.05);
     }
     r.head += (look - r.head) * Math.min(1, delta * 4.5);
+
+    r.joy = Math.max(0, r.joy - delta);
+    const happy = r.joy > 0 && r.joy < JOY_TIME;
+    const turn =
+      happy && (r.role === 'talk' || r.role === 'stand')
+        ? turnTo(r.yaw, Math.atan2(r.joyX - r.x, r.joyZ - r.z))
+        : 0;
+    r.turn += (turn - r.turn) * Math.min(1, delta * 5);
 
     if (r.wave > 0) r.wave -= delta;
     else if (
@@ -415,7 +454,9 @@ export class Crowd {
     // Look for a moment, then find a way around.
     if (stop && r.pause < 2.6) r.pause += delta;
     else if (!stop) r.pause = Math.max(0, r.pause - delta * 0.5);
+    const happy = r.joy > 0 && r.joy < JOY_TIME;
     const halt =
+      happy ||
       (stop && r.pause < 2.6) ||
       (distance < 70 && mustWait(this.hazards, r.x, r.z, Math.sin(r.yaw), Math.cos(r.yaw)));
     r.still += ((halt ? 1 : 0) - r.still) * Math.min(1, delta * 6);
@@ -443,14 +484,25 @@ export class Crowd {
       real > 0.002 && real < 0.5
         ? way + clamp(turnTo(way, Math.atan2(r.x - beforeX, r.z - beforeZ)), -0.6, 0.6)
         : way;
-    r.yaw += turnTo(r.yaw, goal) * Math.min(1, delta * 7);
+    if (happy) {
+      const there = Math.atan2(r.joyX - r.x, r.joyZ - r.z);
+      r.yaw += turnTo(r.yaw, there) * Math.min(1, delta * 5);
+    } else r.yaw += turnTo(r.yaw, goal) * Math.min(1, delta * 7);
     r.step += (real < 0.5 ? real : speed * delta) / (STRIDE * r.look.scale);
     return speed;
   }
 
   private pose(r: Resident, speed: number): void {
     const { actors, time } = this;
-    actors.place(r.slot, r.x, r.y, r.z, r.yaw);
+    const joy =
+      r.joy < JOY_TIME && r.role !== 'tend'
+        ? smoothstep(0, 0.6, r.joy) * smoothstep(JOY_TIME, JOY_TIME - 0.6, r.joy)
+        : 0;
+    const cheers = r.seed < 0.55;
+    // Children and some others jump for joy.
+    const jumps = r.role !== 'sit' && cheers && (r.seed < 0.2 || r.look.scale < 0.8);
+    const hop = jumps ? joy * 0.13 * Math.abs(Math.sin((time * 1.7 + r.seed * 9) * Math.PI)) : 0;
+    actors.place(r.slot, r.x, r.y + hop, r.z, r.yaw + r.turn);
     const slow = time * 0.115 + r.seed * 7;
     if (r.role === 'walk') {
       actors.animate(r.slot, WALK, r.step, IDLE, slow, speed > 0 ? r.still : 1);
@@ -469,13 +521,14 @@ export class Crowd {
     const t = r.wave > 0 ? r.wave / WAVE_TIME : 0;
     const waving = smoothstep(0, 0.16, t) * smoothstep(1, 0.84, t);
     const parasol = has(r.look, 'parasol');
-    actors.gesture(
-      r.slot,
-      r.head,
-      parasol ? PARASOL : WAVE,
-      parasol ? 1 : waving,
-      has(r.look, 'basket') ? 1 : 0,
-    );
+    const basket = has(r.look, 'basket');
+    if (joy > 0 && !parasol) {
+      // A hand that is busy lets the other one wave.
+      const hands = basket ? WAVE : cheers ? CHEER : CLAP;
+      actors.gesture(r.slot, r.head, hands, Math.max(joy, waving), basket ? 1 : 1 + joy);
+      return;
+    }
+    actors.gesture(r.slot, r.head, parasol ? PARASOL : WAVE, parasol ? 1 : waving, basket ? 1 : 0);
   }
 }
 
@@ -488,6 +541,8 @@ const TEND = clip('tend');
 const LOOK = clip('look');
 const WAVE = clip('wave');
 const PARASOL = clip('parasol');
+const CHEER = clip('cheer');
+const CLAP = clip('clap');
 
 /** A place on the middle line of a street. */
 export interface StreetPlace {
