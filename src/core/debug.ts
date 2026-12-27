@@ -121,6 +121,7 @@ export function createDebugApi(host: DebugHost) {
       seeds: [...director.progress.seeds],
       hearts: [...director.progress.hearts],
       sites: [...director.progress.sites],
+      rings: [...director.progress.rings],
       finale: director.progress.finale,
       prompt: director.prompt,
       vine: director.vine.reached,

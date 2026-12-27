@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { CHUNK_COUNT, chunkIndex } from '../src/world/chunks.ts';
-import { DISTRICTS, HALF, START } from '../src/world/plan/layout.ts';
+import { DISTRICTS, HALF, START, WATER_LEVEL } from '../src/world/plan/layout.ts';
 import { createPlan, type CityPlan } from '../src/world/plan/plan.ts';
 import { CLEARINGS } from '../src/world/plan/streets.ts';
 import { PLANT_KINDS, PLANT_SIZE, TREE_KINDS } from '../src/world/vegetation/kinds.ts';
@@ -97,6 +97,24 @@ describe('vegetation', () => {
       const top = vine.y + PLANT_SIZE[vine.kind].height * vine.scale * vine.stretch;
       expect(top).toBeLessThan(wall!.y + facadeHeight(wall!.floors) + 0.6);
     }
+  });
+
+  it('keeps trees away from doors and windows', () => {
+    const houses = plan.lots.filter(({ floors }) => floors > 0);
+    const blocking = all.filter(
+      ({ kind, x, z }) =>
+        isTree(kind) &&
+        houses.some(
+          (lot) =>
+            Math.abs(lot.x - x) < 25 && Math.abs(lot.z - z) < 25 && distanceToLot(lot, x, z) < 1.5,
+        ),
+    );
+    expect(blocking).toEqual([]);
+  });
+
+  it('lets reeds stand at the water and not on the walls above it', () => {
+    const reeds = all.filter(({ kind }) => kind === 'reed');
+    expect(reeds.filter(({ y }) => y > WATER_LEVEL + 0.1)).toEqual([]);
   });
 
   it('leaves the middle of all clearings open', () => {

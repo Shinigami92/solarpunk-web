@@ -28,6 +28,7 @@ import {
 import {
   AgXToneMapping,
   HalfFloatType,
+  Layers,
   RenderPipeline,
   SRGBColorSpace,
   UnsignedByteType,
@@ -56,6 +57,8 @@ export interface PipelineOptions {
 export function createPrepass(scene: Scene, camera: PerspectiveCamera) {
   const before = pass(scene, camera);
   before.transparent = false;
+  // The camera also sees the layer of the grass, which would cost its time twice.
+  before.setLayers(new Layers());
   before.setMRT(mrt({ output: normalViewGeometry, velocity }));
   return {
     pass: before,

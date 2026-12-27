@@ -109,6 +109,8 @@ interface Card {
   bend?: number;
   /** Turns to the camera, for round flower heads. */
   ball?: boolean;
+  /** Part of a strand. It keeps its size, otherwise gaps open between the parts. */
+  chained?: boolean;
   /** Layer with leaves that a flowering twig shows until it opens. */
   sleeping?: number;
   /** Part of the texture from the base to the tip. */
@@ -150,7 +152,7 @@ function emitCard(list: QuadList, card: Card, bend: Bend, grow = 1): void {
     corners.map((c) => card.bend ?? bend(c)),
     card.ball ? { ...card, pivot: middle } : card,
     card.ball ? h / 2 : 0,
-    card.sleeping === undefined ? 0 : card.sleeping + 1,
+    card.chained ? -1 : card.sleeping === undefined ? 0 : card.sleeping + 1,
   );
 }
 
@@ -244,9 +246,9 @@ function bough(
   for (let i = 0; i <= steps; i++) {
     const t = i / steps;
     const p = mixVec(mixVec(from, middle, t), mixVec(middle, to, t), t);
-    const w = wiggle * length * Math.sin(t * Math.PI);
+    const w = wiggle * length * Math.sin(t * Math.PI) ** 2;
     path.push({
-      p: [p[0] + Math.sin(t * 6 + phase[0]) * w, p[1], p[2] + Math.sin(t * 5 + phase[1]) * w],
+      p: [p[0] + Math.sin(t * 4 + phase[0]) * w, p[1], p[2] + Math.sin(t * 3.4 + phase[1]) * w],
       r: lerp(r0, r1, t ** 0.8),
     });
   }
@@ -426,7 +428,15 @@ function tree(spec: TreeSpec): PlantShape {
     const path = bough(rng, foot, fork, r, r * 0.62, 7, { lift: 0, wiggle: wiggle * 0.6 });
     path[0]!.r *= 1.75;
     path[1]!.r *= 1.18;
-    emitTube(target.near, path, sides, layer, bend, { ridges: 0.22, occlusion: 0.9 });
+    // Above the fork the trunk runs out between the limbs instead of ending in a flat cut.
+    const crownTip: TubePoint[] = [0.45, 0.9, 1.3].map((up, i) => ({
+      p: add(fork, [Math.cos(turn) * 0.12 * up, up * radius * 3.2, Math.sin(turn) * 0.12 * up]),
+      r: r * [0.42, 0.22, 0.03][i]!,
+    }));
+    emitTube(target.near, [...path, ...crownTip], sides, layer, bend, {
+      ridges: 0.22,
+      occlusion: 0.9,
+    });
     const coarse = [path[0]!, path[2]!, path[4]!, path[7]!];
     emitTube(target.middle, coarse, 5, layer, bend, { occlusion: 0.9 });
     emitTube(target.shadow, [path[0]!, path[7]!], 3, layer, bend);
@@ -434,12 +444,12 @@ function tree(spec: TreeSpec): PlantShape {
       if (i % stems !== s) continue;
       const to = add(lobe.c, [0, -lobe.r[1] * 0.25, 0]);
       const start = path[rng.int(5, 7)]!;
-      const limb = bough(rng, start.p, to, Math.min(start.r * 0.78, r * 0.6), r * 0.14, 6, {
+      const limb = bough(rng, start.p, to, Math.min(start.r * 0.78, r * 0.6), r * 0.05, 8, {
         lift: 0.13,
         wiggle,
       });
       emitTube(target.near, limb, 6, layer, bend, { occlusion: 0.62 });
-      emitTube(target.middle, [limb[0]!, limb[3]!, limb[6]!], 3, layer, bend, { occlusion: 0.6 });
+      emitTube(target.middle, [limb[0]!, limb[4]!, limb[8]!], 3, layer, bend, { occlusion: 0.6 });
       for (let k = 0; k < twigs; k++) {
         const d = unit(add(randomUnit(rng), [0, 0.5, 0]));
         const end: Vec3 = [
@@ -447,8 +457,8 @@ function tree(spec: TreeSpec): PlantShape {
           lobe.c[1] + d[1] * lobe.r[1] * 0.85,
           lobe.c[2] + d[2] * lobe.r[2] * 0.85,
         ];
-        const from = limb[rng.int(3, 6)]!;
-        const twig = bough(rng, from.p, end, Math.max(0.018, from.r * 0.6), 0.008, 3, {
+        const from = limb[rng.int(4, 8)]!;
+        const twig = bough(rng, from.p, end, Math.max(0.018, from.r * 0.6), 0.004, 4, {
           lift: 0.1,
           wiggle: wiggle * 1.4,
         });
@@ -548,9 +558,11 @@ function willow(): PlantShape {
   });
   const bend = treeBend(height, 1.3);
   const curtain: Card[][] = [];
-  for (let i = 0; i < 250; i++) {
+  for (let i = 0; i < 440; i++) {
     const angle = i * 2.39996 + rng.range(-0.2, 0.2);
     const reach = Math.sqrt(rng.range(0.2, 1));
+    // Gaps in the outer curtain, through which the trunk and the water show.
+    if (reach > 0.7 && Math.sin(angle * 9 + 1.3) * Math.sin(angle * 5 + 0.4) > 0.42) continue;
     const distance = 4.75 * reach;
     const start = 8.6 - 3 * reach ** 2.4 + rng.range(-0.4, 0.5);
     const out: Vec3 = [Math.cos(angle), 0, Math.sin(angle)];
@@ -558,7 +570,7 @@ function willow(): PlantShape {
     const pieces = Math.max(2, Math.floor((start - rng.range(0.4, 3.6)) / length));
     const strand: Card[] = [];
     let p: Vec3 = [out[0] * distance * 0.94, start, out[2] * distance * 0.94];
-    const width = rng.range(0.4, 0.8);
+    const width = rng.range(0.17, 0.4);
     const face = unit(add(out, randomUnit(rng), 0.7));
     // The pieces of a strand move and grow as one, otherwise gaps open between them.
     const own = rng.next();
@@ -574,8 +586,9 @@ function willow(): PlantShape {
         face,
         soft: unit(add(out, [0, 0.35, 0])),
         width,
-        height: length * 1.1,
+        height: length * 1.16,
         layer: layerId(k === pieces - 1 ? 'willowTip' : 'willow'),
+        chained: true,
         kind: LEAF,
         occlusion: lerp(0.5, 1, reach) * lerp(1, 0.86, k / pieces),
         threshold: threshold + k * 0.03,
@@ -591,8 +604,8 @@ function willow(): PlantShape {
   for (const [i, strand] of curtain.entries()) {
     for (const card of strand) {
       emitCard(base.near, card, bend);
-      if (i % 3 === 0) emitCard(base.middle, { ...card, width: card.width * 1.9 }, bend);
-      if (i % 9 === 0) emitCard(base.shadow, { ...card, width: card.width * 3.2 }, bend);
+      if (i % 5 === 0) emitCard(base.middle, { ...card, width: card.width * 2.5 }, bend);
+      if (i % 14 === 0) emitCard(base.shadow, { ...card, width: card.width * 4 }, bend);
     }
   }
   return base;
@@ -727,8 +740,8 @@ function tuft(options: {
     const angle = rng.range(0, Math.PI * 2);
     const r = radius * Math.sqrt((i + 0.5) / cards);
     const p: Vec3 = square
-      ? [rng.range(-radius, radius), -0.04, rng.range(-radius, radius)]
-      : [Math.cos(i * 2.39996) * r, -0.04, Math.sin(i * 2.39996) * r];
+      ? [rng.range(-radius, radius), -0.08, rng.range(-radius, radius)]
+      : [Math.cos(i * 2.39996) * r, -0.1, Math.sin(i * 2.39996) * r];
     const height = rng.range(...size) * (square ? 1 : 1 - 0.3 * (r / radius));
     const out: Vec3 = square ? [0, 0, 0] : [p[0] / radius, 0, p[2] / radius];
     list.push({
@@ -846,7 +859,8 @@ function trailing(): PlantShape {
         face,
         soft: unit([1, 0.5, face[2] * 0.5]),
         width: width * (1 - 0.12 * k),
-        height: 0.66,
+        height: 0.68,
+        chained: true,
         layer: layerId(k === pieces - 1 ? 'trailingTip' : 'trailing'),
         kind: LEAF,
         occlusion: rng.range(0.75, 1),

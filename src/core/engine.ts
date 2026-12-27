@@ -21,7 +21,7 @@ import { createSpaceElevator } from '../rendering/elevator.ts';
 import { createMaterialLibrary } from '../rendering/materials/index.ts';
 import { LampLight } from '../rendering/lamp-light.ts';
 import { PlantField } from '../rendering/plants/field.ts';
-import { GrassField } from '../rendering/plants/grass.ts';
+import { GRASS_LAYER, GrassField } from '../rendering/plants/grass.ts';
 import { createPlantLibrary } from '../rendering/plants/library.ts';
 import { createFieldTexture, createTerrainMaterial } from '../rendering/terrain.ts';
 import { createWater } from '../rendering/water.ts';
@@ -220,6 +220,7 @@ export async function createGame(
   city.onPlants = (key, placements) => plants.setChunk(key, placements);
   const lamps = new LampLight(city.plan.lamps, fields, awake, atmosphere.dusk);
   scene.add(plants.group, grass.group, lamps);
+  camera.layers.enable(GRASS_LAYER);
   const view = new GoalView(director);
   const effects = new Effects(fields, (place) => bloom.at(place), atmosphere.dusk, goals.seeds);
   for (const id of director.progress.seeds) effects.hideSeed(id);
@@ -489,8 +490,10 @@ export async function createGame(
     apply({ sensitivity, invertY, fov, reducedMotion, volume, quality }) {
       sound.audio.setVolume(volume);
       if (preset !== QUALITY[quality]) {
-        // The resolution follows at once. Textures, shadows and plants follow after a reload.
+        // Textures and shadows follow after a reload, the rest at once.
         preset = QUALITY[quality];
+        plants.setDetail(preset.plants);
+        grass.setDensity(preset.grass);
         guard.reset();
         resize();
       }

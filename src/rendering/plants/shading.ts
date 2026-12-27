@@ -4,6 +4,7 @@ import {
   cross,
   dFdx,
   dFdy,
+  diffuseColor,
   dot,
   float,
   Fn,
@@ -34,64 +35,53 @@ type V3 = Node<'vec3'>;
 export const lightThrough = property('vec3', 'plantLightThrough');
 /** 1 on green leaves, 0 on petals and bark. */
 const leafiness = property('float', 'plantLeafiness');
+/** Share of the sun light that is not lost to shadows between the leaves. */
+const sunlit = property('float', 'plantSunlit');
 
 /** Every LeafMaterial has to call this in its colour node. */
-export function setLeafLight(through: V3, leaf: F): void {
+export function setLeafLight(through: V3, leaf: F, sunShare = 1): void {
   (lightThrough as unknown as { assign(value: Node): void }).assign(through);
   (leafiness as unknown as { assign(value: Node): void }).assign(leaf);
+  (sunlit as unknown as { assign(value: Node): void }).assign(float(sunShare));
 }
 
 interface DirectLight {
   lightDirection: V3;
   lightColor: V3;
-  reflectedLight: { directDiffuse: V3; directSpecular: V3 };
+  reflectedLight: { directDiffuse: V3 };
 }
 
 /** Sky light turns green on its way through the leaves, so the shade of a crown is never grey. */
 const SHADE_TINT = [1.42, 1.3, 0.66] as const;
 /** Sun light loses blue between the leaves. Without this, crowns fade to white in a low sun. */
-const SUN_TINT = [0.74, 0.8, 0.44] as const;
+const SUN_TINT = [0.66, 0.82, 0.42] as const;
 
-/** Adds the glow of leaves with the sun behind them to the standard lighting. */
+/**
+ * Light on leaves: diffuse, plus the glow of leaves with the sun behind them. There is no highlight.
+ * On a crown or a lawn it looks like plastic, and without it thousands of leaves cost far less.
+ */
 class LeafLighting extends PhysicalLightingModel {
-  override direct(light: never, builder: never): void {
+  override direct(light: never): void {
     const { lightDirection, lightColor, reflectedLight } = light as unknown as DirectLight;
-    const specular = reflectedLight.directSpecular;
-    const before = specular.toVar();
-    const diffuse = reflectedLight.directDiffuse;
-    const earlier = diffuse.toVar();
-    super.direct(light, builder);
-    (diffuse as unknown as { assign(value: Node): void }).assign(
-      earlier.add(diffuse.sub(earlier).mul(mix(vec3(1), vec3(...SUN_TINT), leafiness))),
-    );
-    // Leaves are waxy, but a crown is no smooth surface. A full highlight would look like plastic.
-    (specular as unknown as { assign(value: Node): void }).assign(mix(before, specular, 0.07));
-    const facing = normalView.dot(lightDirection);
+    const facing = normalView.dot(lightDirection).toVar();
     const behind = facing.negate().add(0.45).div(1.45).clamp();
     const towards = positionViewDirection.dot(lightDirection.negate()).clamp();
     const halo = towards.pow(3).mul(0.5).add(0.22);
+    const tint = mix(vec3(1), vec3(...SUN_TINT), leafiness);
+    const front = diffuseColor.rgb.mul(tint).mul(facing.clamp().mul(sunlit.mul(0.96 / Math.PI)));
     const sum = reflectedLight.directDiffuse as unknown as { addAssign(value: Node): void };
-    sum.addAssign(lightColor.mul(lightThrough).mul(behind.mul(halo)));
+    sum.addAssign(lightColor.mul(front.add(lightThrough.mul(behind.mul(halo)))));
   }
 
   override indirect(builder: never): void {
-    super.indirect(builder);
+    this.indirectDiffuse(builder);
+    this.ambientOcclusion(builder);
     const { reflectedLight } = (
-      builder as unknown as {
-        context: { reflectedLight: Record<'indirectDiffuse' | 'indirectSpecular', V3> };
-      }
+      builder as unknown as { context: { reflectedLight: { indirectDiffuse: V3 } } }
     ).context;
-    const { indirectDiffuse, indirectSpecular } = reflectedLight;
-    const assign = (target: V3, value: V3): void =>
-      (target as unknown as { assign(value: Node): void }).assign(value);
-    assign(
-      indirectDiffuse,
-      indirectDiffuse.mul(
-        mix(vec3(1.12, 1.06, 0.94), vec3(...SHADE_TINT), leafiness),
-      ) as unknown as V3,
-    );
-    // The reflected sky would lie over the leaves like dust.
-    assign(indirectSpecular, indirectSpecular.mul(0.22) as unknown as V3);
+    const { indirectDiffuse } = reflectedLight;
+    const tint = mix(vec3(1.12, 1.06, 0.94), vec3(...SHADE_TINT), leafiness);
+    (indirectDiffuse as unknown as { assign(value: Node): void }).assign(indirectDiffuse.mul(tint));
   }
 }
 
@@ -128,7 +118,7 @@ export interface PlantColors {
 const accent = Fn(([pick]: [F]) => {
   const warm = mix(vec3(0.95, 0.9, 0.8), vec3(0.86, 0.19, 0.11), smoothstep(0.32, 0.34, pick));
   const cool = mix(warm, vec3(0.33, 0.2, 0.68), smoothstep(0.58, 0.6, pick));
-  return mix(cool, vec3(0.93, 0.6, 0.08), smoothstep(0.8, 0.82, pick));
+  return mix(cool, vec3(0.9, 0.5, 0.012), smoothstep(0.8, 0.82, pick));
 });
 
 /** Chooses the colours of a plant from its species, its seed and how awake it is. */
@@ -149,7 +139,7 @@ export function plantColors(
     .add(0.5);
   const tint = mix(
     vec3(0.84, 0.95, 0.9),
-    vec3(1.2, 1.07, 0.78),
+    vec3(1.1, 1.06, 0.8),
     region.mul(0.5).add(other.mul(0.5)),
   );
   const bright = third.mul(0.34).add(0.84);
@@ -158,7 +148,7 @@ export function plantColors(
   // Asleep the greens are muted. They get deeper and warmer with the flowers.
   const mute = (color: V3): V3 =>
     mix(
-      mix(vec3(luminance(color)).mul(vec3(1, 1.02, 0.8)), color, 0.72).mul(0.86),
+      mix(vec3(luminance(color)).mul(vec3(0.88, 1.06, 0.68)), color, 0.76).mul(0.86),
       color.mul(vec3(1.04, 1.1, 0.9)),
       lush,
     );
@@ -173,7 +163,7 @@ export function plantColors(
   const own = mix(a.rgb, b, smoothstep(0.35, 0.65, other).mul(0.45));
   const mixed = other.lessThan(a.w).select(accent(third), own);
   const pale = mix(b, a.rgb, 0.12);
-  const flowerLight = other.lessThan(a.w).select(accent(third).mul(1.15).add(0.04), pale);
+  const flowerLight = other.lessThan(a.w).select(accent(third).mul(1.12), pale);
 
   return {
     dark: mix(dry.mul(0.45), dark, alive),
@@ -201,7 +191,7 @@ export const surfaceColor = Fn(
     const depth = shade.sub(0.2).div(0.72).clamp();
     const vary = mix(vec3(0.82, 0.93, 0.84), vec3(1.22, 1.09, 0.95), tone);
     const leaf = mix(dark, light, depth).mul(vary);
-    const bloom = mix(flower.mul(0.62), flowerLight, depth.mul(0.85).add(tone.mul(0.15)));
+    const bloom = mix(flower.mul(0.46), flowerLight, depth.mul(0.85).add(tone.mul(0.15)));
     const grain = shade.sub(0.02).div(0.12).clamp();
     const bark = mix(barkDark, barkLight, tone).mul(grain.mul(0.75).add(0.4));
     const green = mix(leaf, bloom, smoothstep(0.35, 0.65, petal));

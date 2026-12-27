@@ -118,7 +118,7 @@ export const grassGroundColor = Fn(([place, awake]: [V2, F]) => {
     .add(0.38);
   // Leaf light is warmer than light on earth, see LeafLighting. This is its average.
   return grassTone(place, awake)
-    .mul(vec3(0.94, 1, 0.56))
+    .mul(vec3(0.86, 1.02, 0.54))
     .mul(shade);
 });
 
@@ -139,14 +139,16 @@ interface Layer {
 }
 
 const LAYERS: readonly Layer[] = [
-  { side: 448, spacing: 0.033, capacity: 90000, fade: [-2, -1, 4.2, 7.3], width: 0.0029 },
-  { side: 640, spacing: 0.062, capacity: 120000, fade: [3.2, 6.8, 13, 19.8], width: 0.0036 },
-  { side: 512, spacing: 0.24, capacity: 110000, fade: [11, 19, 40, 61], width: 0.0095 },
+  { side: 416, spacing: 0.035, capacity: 80000, fade: [-2, -1, 4, 7.2], width: 0.0031 },
+  { side: 512, spacing: 0.074, capacity: 80000, fade: [3, 6.6, 12, 18.8], width: 0.0062 },
+  { side: 400, spacing: 0.305, capacity: 80000, fade: [10.5, 18, 40, 61], width: 0.014 },
   { side: 176, spacing: 0.62, capacity: 16000, fade: [-2, -1, 34, 54], width: 0.02 },
 ];
 const FLOWER_LAYER = 3;
 /** Blades are never thinner than about a pixel, so that they don't flicker in the distance. */
 const PIXEL = 0.00062;
+/** GPUs are slow with very small instances, so one instance draws several blades. */
+const BLADES_PER_INSTANCE = 8;
 /** Blades grow in small tufts of this size. */
 const TUFT = 0.23;
 const FLOATS_PER_BLADE = 12;
@@ -216,16 +218,19 @@ function growthTexture(): DataTexture {
 function bladeGeometry(segments: number): BufferGeometry {
   const position: number[] = [];
   const index: number[] = [];
-  for (let i = 0; i < segments; i++) {
-    const t = (i / segments) ** 0.85;
-    position.push(-1, t, 0, 1, t, 0);
-    if (i === 0) continue;
-    const a = i * 2;
-    index.push(a - 2, a - 1, a + 1, a - 2, a + 1, a);
+  for (let blade = 0; blade < BLADES_PER_INSTANCE; blade++) {
+    const first = position.length / 3;
+    for (let i = 0; i < segments; i++) {
+      const t = (i / segments) ** 0.85;
+      position.push(-1, t, blade, 1, t, blade);
+      if (i === 0) continue;
+      const a = first + i * 2;
+      index.push(a - 2, a - 1, a + 1, a - 2, a + 1, a);
+    }
+    position.push(0, 1, blade);
+    const tip = first + segments * 2;
+    index.push(tip - 2, tip - 1, tip);
   }
-  position.push(0, 1, 0);
-  const tip = segments * 2;
-  index.push(tip - 2, tip - 1, tip);
   const geometry = new BufferGeometry();
   geometry.setAttribute('position', new BufferAttribute(new Float32Array(position), 3));
   geometry.setIndex(index);
@@ -252,6 +257,9 @@ function flowerGeometry(): BufferGeometry {
   return geometry;
 }
 
+/** Grass has its own layer, so that the depth pass can leave it out. It is too fine for that. */
+export const GRASS_LAYER = 5;
+
 /** Dense grass around the camera. The GPU places all blades again in every frame. */
 export class GrassField {
   readonly group = new Group();
@@ -260,6 +268,7 @@ export class GrassField {
   private readonly eye = uniform(new Vector3());
   private readonly player = uniform(new Vector3(0, -1000, 0));
   private readonly density = uniform(1);
+  private readonly ahead = uniform(new Vector2());
   private readonly planes = Array.from({ length: 6 }, () => new Vector4());
   private readonly frustum = new Frustum();
   private readonly matrix = new Matrix4();
@@ -273,7 +282,7 @@ export class GrassField {
     const ground = groundTexture(plan);
     const growth = growthTexture();
     this.disposables.push(ground, growth);
-    const geometries = [bladeGeometry(5), bladeGeometry(3), bladeGeometry(2), flowerGeometry()];
+    const geometries = [bladeGeometry(4), bladeGeometry(3), bladeGeometry(1), flowerGeometry()];
     const args = new Uint32Array(LAYERS.length * 5);
     for (const [i, geometry] of geometries.entries()) args[i * 5] = geometry.index!.count;
     this.args = new IndirectStorageBufferAttribute(args, 1);
@@ -283,11 +292,13 @@ export class GrassField {
         for (let i = 0; i < LAYERS.length; i++) atomicStore(counters.element(i * 5 + 1), uint(0));
       })().compute(1, [1]),
     );
+    const buffers: StorageBufferAttribute[] = [];
     for (const [i, layer] of LAYERS.entries()) {
       const blades = new StorageBufferAttribute(
         new Float32Array(layer.capacity * FLOATS_PER_BLADE),
         4,
       );
+      buffers.push(blades);
       this.kernels.push(this.placeKernel(i, layer, blades, ground, growth, options.awake));
       const geometry = geometries[i]!;
       geometry.setIndirect(this.args, i * 5 * 4);
@@ -297,6 +308,7 @@ export class GrassField {
       mesh.frustumCulled = false;
       mesh.matrixAutoUpdate = false;
       mesh.receiveShadow = true;
+      mesh.layers.set(GRASS_LAYER);
       this.group.add(mesh);
       this.disposables.push(geometry, material);
     }
@@ -305,7 +317,23 @@ export class GrassField {
         for (const [i, { capacity }] of LAYERS.entries()) {
           const counter = counters.element(i * 5 + 1);
           const count = (atomicLoad(counter) as unknown as U).toVar();
-          atomicStore(counter, select(count.greaterThan(uint(capacity)), uint(capacity), count));
+          count.assign(select(count.greaterThan(uint(capacity)), uint(capacity), count));
+          if (i === FLOWER_LAYER) {
+            atomicStore(counter, count);
+            continue;
+          }
+          // The last instance may not be full. Its other blades go far below the ground.
+          const out = storage(buffers[i]!, 'vec4');
+          for (let k = 0; k < BLADES_PER_INSTANCE; k++) {
+            const spare = count.add(uint(k)).toVar();
+            If(spare.lessThan(uint(capacity)), () => {
+              out.element(spare.mul(uint(3))).assign(vec4(0, -1e5, 0, 0));
+            });
+          }
+          atomicStore(
+            counter,
+            count.add(uint(BLADES_PER_INSTANCE - 1)).div(uint(BLADES_PER_INSTANCE)),
+          );
         }
       })().compute(1, [1]),
     );
@@ -338,6 +366,20 @@ export class GrassField {
       const r0 = random(1).toVar();
       const r1 = random(2).toVar();
       const place = cell.add(vec2(r0, r1)).mul(spacing).toVar() as unknown as V2;
+      // Most cells are out of reach, behind the camera or not used by this layer.
+      const from = place.sub(this.eye.xz).toVar();
+      const early = length(from).toVar();
+      const chosen = random(5);
+      If(
+        early
+          .greaterThan(fade[3] + TUFT)
+          .or(early.lessThan(fade[0] - TUFT))
+          .or(dot(from, this.ahead).lessThan(-2.5))
+          .or(chosen.greaterThan(this.density)),
+        () => {
+          Return();
+        },
+      );
       // Turned and warped, so that the tufts don't stand in rows.
       const bent = place.add(
         vec2(
@@ -425,7 +467,7 @@ export class GrassField {
         .add(0.5)
         .toVar();
       // Mown next to the paths, higher in the open.
-      const lush = smoothstep(0, 2.2, clear).mul(0.7).add(0.3);
+      const lush = smoothstep(0, 1.8, clear).mul(0.55).add(0.45);
       const thin = smoothstep(fade[0], fade[1], d)
         .mul(smoothstep(fade[3], fade[2], d))
         .toVar();
@@ -433,7 +475,7 @@ export class GrassField {
       const share = this.density
         .mul(mix(0.45, 1, smoothstep(0, 0.5, grown)))
         .mul(mix(0.7, 1, smoothstep(0.02, 0.3, wild)));
-      const high = mix(0.085, 0.4, wild)
+      const high = mix(0.125, 0.4, wild)
         .mul(mix(0.7, 1.25, clump))
         .mul(mix(0.65, 1.15, random(6)))
         .mul(lush)
@@ -490,9 +532,9 @@ export class GrassField {
   }
 
   /** Data of the blade that is drawn: root and height, angle and state, slope and size. */
-  private blade(blades: StorageBufferAttribute): [V4, V4, V4] {
+  private blade(blades: StorageBufferAttribute, index: U): [V4, V4, V4] {
     const list = storage(blades, 'vec4').toReadOnly();
-    const at = instanceIndex.mul(3);
+    const at = index.mul(uint(3)).toVar();
     return [0, 1, 2].map((i) => list.element(at.add(i)).toVar()) as unknown as [V4, V4, V4];
   }
 
@@ -521,7 +563,10 @@ export class GrassField {
     material.side = DoubleSide;
     const shape = attribute<'vec3'>('position', 'vec3');
     material.positionNode = Fn(() => {
-      const [a, b, c] = this.blade(blades);
+      const [a, b, c] = this.blade(
+        blades,
+        instanceIndex.mul(uint(BLADES_PER_INSTANCE)).add(uint(shape.z)) as unknown as U,
+      );
       const root = a.xyz as unknown as V3;
       const high = a.w;
       const t = shape.y;
@@ -586,7 +631,7 @@ export class GrassField {
     material.side = DoubleSide;
     const shape = attribute<'vec3'>('position', 'vec3');
     material.positionNode = Fn(() => {
-      const [a, b, c] = this.blade(blades);
+      const [a, b, c] = this.blade(blades, instanceIndex as unknown as U);
       const root = a.xyz as unknown as V3;
       const high = a.w;
       const petal = shape.z.greaterThan(0.75);
@@ -646,6 +691,11 @@ export class GrassField {
     camera.updateMatrixWorld();
     this.eye.value.setFromMatrixPosition(camera.matrixWorld);
     this.player.value.set(player.x, player.y, player.z);
+    const { elements } = camera.matrixWorld;
+    // Looking straight up or down there is no direction, and nothing is behind.
+    this.ahead.value.set(-elements[8]!, -elements[10]!);
+    if (this.ahead.value.length() < 0.35) this.ahead.value.set(0, 0);
+    else this.ahead.value.normalize();
     const { x, z } = this.eye.value;
     for (const [i, { side, spacing }] of LAYERS.entries()) {
       this.cells[i]!.value.set(
@@ -665,10 +715,15 @@ export class GrassField {
     this.renderer.compute(this.kernels as never);
   }
 
+  /** Share of the blades that are drawn, from 0 to 1. */
+  setDensity(value: number): void {
+    this.density.value = Math.min(1, Math.max(0, value));
+  }
+
   /** Blades and flowers that the last frame drew. Slow, only for tests and debugging. */
   async measure(): Promise<number[]> {
     const data = new Uint32Array(await this.renderer.getArrayBufferAsync(this.args));
-    return LAYERS.map((_, i) => data[i * 5 + 1]!);
+    return LAYERS.map((_, i) => data[i * 5 + 1]! * (i === FLOWER_LAYER ? 1 : BLADES_PER_INSTANCE));
   }
 
   dispose(): void {

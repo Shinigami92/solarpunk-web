@@ -168,6 +168,9 @@ class Scatter {
     if (!this.owns(x, z)) return false;
     const { radius, height } = PLANT_SIZE[kind];
     const r = radius * scale;
+    // Walls have windows, so crowns keep a distance.
+    const gap = Math.max(kind === 'citrus' ? 1.5 : 2.2, r * 0.6);
+    if (this.site.lotDistance(x, z, 6) < gap) return false;
     if (
       this.trees.some(x, z, 16, (t) => Math.hypot(t.x - x, t.z - z) < (t.r + r) * (1 - overlap))
     ) {
@@ -525,9 +528,20 @@ function waterside(s: Scatter): void {
     const bed = noise2(x / 17, z / 17, SEED + 6);
     const y = height.sample(x, z);
     if (streetEdge.sample(x, z) < 0.5) return;
-    if (y > -0.75 && edge > (river ? -3.4 : -0.9) && edge < 0.7 && bed > (river ? -0.1 : 0.16)) {
+    // Banks can be steep walls. Reeds only stand where the ground meets the water.
+    const flat = y < WATER_LEVEL + 0.35 && s.site.slope(x, z) < 1.35;
+    if (
+      flat &&
+      y > -0.75 &&
+      edge > (river ? -3.6 : -2.4) &&
+      edge < 0.7 &&
+      bed > (river ? -0.1 : 0.16)
+    ) {
       if (rng.chance(river ? 0.85 : 0.6)) {
-        s.add('reed', x, z, rng, { scale: rng.range(0.65, 1.1) * (river ? 1 : 0.7), y: y - 0.05 });
+        s.add('reed', x, z, rng, {
+          scale: rng.range(0.65, 1.1) * (river ? 1 : 0.7),
+          y: Math.min(y, WATER_LEVEL + 0.05) - 0.12,
+        });
       }
       return;
     }

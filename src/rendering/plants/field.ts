@@ -104,9 +104,19 @@ const PAGE = 32;
 const FLOATS = 8;
 /** Bits of an entry in the draw lists: the lower ones are the plant, the upper ones the cluster. */
 const PLANT_BITS = 19;
+/**
+ * Leaves of near trees shade each other. Far ones have no shadows, so they get less sun instead,
+ * otherwise they would be yellow. The values are fitted to pictures of both, see lab/plants.
+ */
+const FAR_SUN = 0.54;
+const FAR_GLOW = 0.15;
 const LIST_SIZE = 65536;
 const SHADOW_LIST_SIZE = 32768;
 const DRAWS = 3;
+/** GPUs are slow with very small instances, so one instance draws several far trees. */
+const TREES_PER_INSTANCE = 8;
+/** Marks the unused places of the last instance. */
+const NO_TREE = 0xffffffff;
 
 /** Lets the shadows of a light include the plants. Call it once for every light with shadows. */
 export function castPlantShadows(light: DirectionalLight): void {
@@ -149,7 +159,7 @@ export class PlantField {
     // Indexed draws: index count, instance count, first index, base vertex, first instance.
     const args = new Uint32Array(DRAWS * 5);
     args[0] = args[5] = QUADS_PER_CLUSTER * 6;
-    args[10] = 6;
+    args[10] = TREES_PER_INSTANCE * 6;
     this.args = new IndirectStorageBufferAttribute(args, 1);
 
     const mainList = new StorageBufferAttribute(new Uint32Array(LIST_SIZE), 1);
@@ -169,8 +179,11 @@ export class PlantField {
       caster.layers.set(PLANT_SHADOW_LAYER);
     }
     const card = new BufferGeometry();
-    card.setAttribute('position', new BufferAttribute(new Float32Array(12), 3));
-    card.setIndex(quadIndex(1));
+    card.setAttribute(
+      'position',
+      new BufferAttribute(new Float32Array(TREES_PER_INSTANCE * 12), 3),
+    );
+    card.setIndex(quadIndex(TREES_PER_INSTANCE));
     const far = this.addDraw(card, 2, this.impostorMaterial(treeList));
     far.receiveShadow = false;
   }
@@ -295,6 +308,17 @@ export class PlantField {
       };
       trim(0, LIST_SIZE);
       trim(1, SHADOW_LIST_SIZE);
+      const count = (atomicLoad(counter(2)) as unknown as U).toVar();
+      for (let k = 0; k < TREES_PER_INSTANCE; k++) {
+        const spare = count.add(uint(k)).toVar();
+        If(spare.lessThan(uint(this.capacity)), () => {
+          trees.element(spare).assign(uint(NO_TREE));
+        });
+      }
+      atomicStore(
+        counter(2),
+        count.add(uint(TREES_PER_INSTANCE - 1)).div(uint(TREES_PER_INSTANCE)) as unknown as U,
+      );
     })().compute(1, [1]);
     this.kernels.push(reset, cull, finish);
   }
@@ -355,8 +379,9 @@ export class PlantField {
       const turnover = clamp(grown.sub(q1.y).add(0.1).div(0.2), 0, 1).toVar();
       const budding = turnover.mul(2).sub(1).abs().mul(0.62).add(0.38);
       const early = smoothstep(q1.w.mul(0.4), q1.w.mul(0.4).add(0.1), grown);
+      const chained = v2.w.lessThan(-0.5);
       const leafSize = select(sleeping, budding.mul(early), max(unfold, 0))
-        .mul(mix(0.8, 1, grown))
+        .mul(select(chained, float(1), mix(0.8, 1, grown)))
         .toVar();
       const wood = kind.lessThan(LEAF - 0.5);
       const pivot = q0.xyz;
@@ -470,8 +495,8 @@ export class PlantField {
         flower,
         flowerLight,
         // Twigs between the leaves are young and green, otherwise they look like scratches.
-        select(isCard, mix(barkDark, dark, 0.8).mul(0.7), barkDark) as unknown as V3,
-        select(isCard, mix(barkLight, dark, 0.8).mul(0.7), barkLight) as unknown as V3,
+        select(isCard, mix(barkDark, dark, 0.8).mul(0.9), barkDark) as unknown as V3,
+        select(isCard, mix(barkLight, dark, 0.8).mul(0.9), barkLight) as unknown as V3,
       ).toVar();
       const through = mix(vec3(1.25, 1.12, 0.42), vec3(1.05, 0.95, 0.95), plain.z);
       const leaf = select(isCard, plain.z.oneMinus(), float(0)) as unknown as F;
@@ -515,7 +540,11 @@ export class PlantField {
     const material = new LeafMaterial();
     material.side = DoubleSide;
     material.positionNode = Fn(() => {
-      const id = list.element(instanceIndex) as unknown as U;
+      const slot = instanceIndex.mul(uint(TREES_PER_INSTANCE)).add(vertexIndex.div(uint(4)));
+      const entry = list.element(slot).toVar() as unknown as U;
+      const missing = entry.equal(uint(NO_TREE)).toVar();
+      const id = select(missing, uint(0), entry).toVar() as unknown as U;
+
       const a = plants.element(id.mul(2)).toVar() as unknown as V4;
       const b = plants.element(id.mul(2).add(1)).toVar() as unknown as V4;
       const species = uint(b.w) as unknown as U;
@@ -560,7 +589,11 @@ export class PlantField {
       vColors[3]!.assign(colors.flowerLight);
       vColors[4]!.assign(colors.barkDark);
       vColors[5]!.assign(colors.barkLight);
-      const place = centre.add(right.mul(x).mul(radius)).add(facing.mul(y).mul(half));
+      const place = centre
+        .add(right.mul(x).mul(radius))
+        .add(facing.mul(y).mul(half))
+        .sub(vec3(0, select(missing, float(1e5), float(0)), 0))
+        .toVar();
       positionPrevious.assign(place);
       return place;
     })();
@@ -607,6 +640,8 @@ export class PlantField {
       const [dark, light, flower, flowerLight, barkDark, barkLight] = vColors.map(
         (c) => c as unknown as V3,
       ) as [V3, V3, V3, V3, V3, V3];
+      // Twigs in the crown are as green as those of near trees. Only trunk and limbs are brown.
+      const inCrown = smoothstep(-0.15, 0.2, card.y).mul(0.8);
       // Flowering twigs are green until they open.
       const open = openness(turn.w as unknown as F).greaterThan(plain.y.mul(0.9).add(0.02));
       const mixed = surfaceColor(
@@ -617,16 +652,18 @@ export class PlantField {
         light,
         flower,
         flowerLight,
-        barkDark,
-        barkLight,
+        mix(barkDark, dark, inCrown) as unknown as V3,
+        mix(barkLight, dark, inCrown) as unknown as V3,
       ).toVar();
       const leaf = smoothstep(0.15, 0.185, plain.x).mul(select(open, plain.z, float(0)).oneMinus());
       setLeafLight(
         mixed
           .mul(vec3(1.2, 1.1, 0.5))
-          .mul(0.5)
-          .mul(occlusion) as unknown as V3,
+          .mul(FAR_GLOW)
+          .mul(occlusion)
+          .mul(smoothstep(0.15, 0.185, plain.x)) as unknown as V3,
         leaf as unknown as F,
+        FAR_SUN,
       );
       return mixed.mul(mix(0.5, 1, occlusion));
     })() as unknown as V3;
@@ -683,10 +720,15 @@ export class PlantField {
     this.limit.value = this.usedPages * PAGE;
   }
 
+  /** Scales the distances of the levels of detail: 1 is full detail, 0.5 switches at half of them. */
+  setDetail(value: number): void {
+    this.detail.value = Math.max(0.05, value);
+  }
+
   /** Clusters and far trees that the last frame drew. Slow, only for tests and debugging. */
   async measure(): Promise<{ clusters: number; casters: number; farTrees: number }> {
     const data = new Uint32Array(await this.library.renderer.getArrayBufferAsync(this.args));
-    return { clusters: data[1]!, casters: data[6]!, farTrees: data[11]! };
+    return { clusters: data[1]!, casters: data[6]!, farTrees: data[11]! * TREES_PER_INSTANCE };
   }
 
   /** Call once per frame before rendering. */

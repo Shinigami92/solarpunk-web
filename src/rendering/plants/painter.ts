@@ -194,6 +194,8 @@ class Painter {
       c.clip(path);
       c.globalAlpha = 0.24;
       c.fillStyle = color(style.shade * 0.45);
+      // This fills a shape on a canvas, not an array.
+      // oxlint-disable-next-line unicorn/no-array-fill-with-reference-type
       c.fill(top);
       c.globalAlpha = petal ? 0.25 : 0.55;
       c.strokeStyle = color(style.shade * 1.45);
@@ -262,6 +264,19 @@ class Painter {
         tone,
       });
     }
+  }
+
+  /** Darkens the lower half, where stems shade each other and meet the ground. */
+  shadeBase(amount: number): void {
+    const c = this.shade;
+    c.save();
+    c.globalCompositeOperation = 'source-atop';
+    const gradient = c.createLinearGradient(0, 1, 0, 0.4);
+    gradient.addColorStop(0, `rgba(0,0,0,${amount})`);
+    gradient.addColorStop(1, 'rgba(0,0,0,0)');
+    c.fillStyle = gradient;
+    c.fillRect(0, 0, 1, 1);
+    c.restore();
   }
 
   read(): { shade: Uint8ClampedArray; slope: Uint8ClampedArray } {
@@ -468,23 +483,22 @@ const PAINT: Partial<Record<LayerName, (p: Painter) => void>> = {
   willowTip: (p) => willowStrands(p, true),
   pine(p) {
     const { rng } = p;
-    for (let i = 0; i < 4; i++) p.twig(stem(rng, 0.5, 0.97, UP + (i - 1.5) * 0.5, 0.6), 0.016);
-    for (let layer = 0; layer < 3; layer++) {
-      for (let i = 0; i < 15; i++) {
-        const a = rng.range(0, Math.PI * 2);
-        const r = Math.sqrt(rng.next()) * 0.3;
+    for (let i = 0; i < 5; i++) p.twig(stem(rng, 0.5, 0.97, UP + (i - 2) * 0.42, 0.62), 0.014);
+    // Open tufts of long needles. Sky between them keeps the crown from looking like round leaves.
+    for (let layer = 0; layer < 2; layer++) {
+      for (let i = 0; i < 9; i++) {
+        const a = (i / 9) * Math.PI * 2 + rng.range(-0.3, 0.3);
+        const r = (i % 3 === 0 ? 0.1 : 0.27) * rng.range(0.85, 1.1);
         const x = 0.5 + Math.cos(a) * r;
-        const y = 0.5 + Math.sin(a) * r;
-        const needles = 30;
-        for (let k = 0; k < needles; k++) {
-          const turn = (k / needles) * Math.PI * 2 + rng.range(-0.1, 0.1);
-          // Needles point up and outwards, so the tuft is open at its lower side.
-          if (Math.sin(turn) > 0.75) continue;
+        const y = 0.52 + Math.sin(a) * r;
+        const outwards = Math.atan2(y - 0.75, x - 0.5);
+        for (let k = 0; k < 17; k++) {
+          const turn = outwards + ((k + rng.range(-0.3, 0.3)) / 16 - 0.5) * 2.7;
           p.leaf(x, y, turn, {
-            length: rng.range(0.11, 0.17),
-            width: 0.075,
+            length: rng.range(0.15, 0.23),
+            width: 0.062,
             shape: 'lance',
-            shade: 0.32 + layer * 0.17 + rng.range(-0.06, 0.14),
+            shade: 0.36 + layer * 0.26 + rng.range(-0.08, 0.16),
             veins: 0,
           });
         }
@@ -840,44 +854,49 @@ const PAINT: Partial<Record<LayerName, (p: Painter) => void>> = {
   },
   daisy(p) {
     meadow(p, (x, y, r, shade) => {
-      p.flower(x, y, r, 11, shade, 0.4);
+      p.flower(x, y, r * 1.12, 9, shade, 0.3);
       p.disc(x, y, r * 0.32, 0.6, true, 1);
     });
   },
   poppy(p) {
     meadow(p, (x, y, r, shade) => {
-      p.flower(x, y, r * 1.15, 4, shade, 1.25);
-      p.disc(x, y, r * 0.2, 0.25, true, 0.5);
+      p.flower(x, y, r * 0.95, 5, shade, 0.8);
+      p.disc(x, y, r * 0.27, 0.2, true, 0);
     });
   },
 };
 
-/** Strands run from edge to edge, so that cards can be chained. The last card thins out. */
+/**
+ * Strands run from edge to edge, so that cards can be chained. The cards are narrow, so the leaves
+ * are drawn too wide here. In the last card every strand ends in a point at its own height.
+ */
 function willowStrands(p: Painter, tip: boolean): void {
   const { rng } = p;
-  for (let i = 0; i < 9; i++) {
-    const x = 0.12 + (0.76 * (i + 0.5)) / 9;
-    const end = tip ? rng.range(0.4, 0.97) : 1;
+  const strands = 4;
+  for (let i = 0; i < strands; i++) {
+    const x = 0.14 + (0.72 * (i + 0.5)) / strands;
+    const end = tip ? [0.62, 0.97, 0.4, 0.8][i]! : 1;
     p.twig(
       [
         [x, 0],
-        [x + 0.015, 0.33 * end],
-        [x - 0.012, 0.66 * end],
+        [x + 0.02, 0.33 * end],
+        [x - 0.016, 0.66 * end],
         [x, end],
       ],
-      0.006,
+      0.016,
       0.12,
     );
-    const count = Math.round(21 * end);
+    const count = Math.round(19 * end);
     for (let k = 0; k < count; k++) {
-      const y = ((k + rng.next() * 0.6) / 21) * 1;
+      const t = k / count;
+      const y = ((k + rng.next() * 0.6) / count) * end;
       const side = k % 2 ? 1 : -1;
-      const young = tip ? 1 - 0.55 * (k / count) ** 2 : 1;
-      p.leaf(x, y - 0.02, Math.PI / 2 - side * rng.range(0.22, 0.6), {
-        length: rng.range(0.1, 0.15) * young,
-        width: 0.2,
+      const young = tip ? 1 - 0.75 * t ** 1.5 : 1;
+      p.leaf(x, y - 0.02, Math.PI / 2 - side * rng.range(0.55, 0.95) * young, {
+        length: rng.range(0.13, 0.2) * (0.35 + 0.65 * young),
+        width: 0.26,
         shape: 'lance',
-        shade: rng.range(0.4, 0.88),
+        shade: rng.range(0.36, 0.9),
         veins: 0,
       });
     }
@@ -931,6 +950,7 @@ function meadow(p: Painter, bloom: (x: number, y: number, r: number, shade: numb
       veins: 0,
     });
   }
+  p.shadeBase(0.45);
   for (let i = 0; i < 12; i++) {
     const x = 0.12 + (0.76 * (i + rng.next())) / 12;
     const line = stem(rng, x, 1, UP + (x - 0.5) * 0.4, rng.range(0.5, 0.86), 0.25);

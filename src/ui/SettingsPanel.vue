@@ -17,7 +17,7 @@ const loaded = values.value.quality;
       </select>
     </label>
     <p v-if="values.quality !== loaded" class="quiet">
-      The resolution changes at once. Plants, shadows and textures follow when you reload the page.
+      Shadows and textures follow when you reload the page.
     </p>
     <label>
       Mouse sensitivity
