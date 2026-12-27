@@ -69,7 +69,7 @@ export class Gear {
     const strut = (side: number): BufferGeometry => {
       const top = new Vector3(side * 0.04, 0.22, 0.05);
       const foot = new Vector3(side * 0.74, -1.24, 0.22);
-      const middle = top.clone().lerp(foot, 0.5);
+      const centre = top.clone().lerp(foot, 0.5);
       return new CylinderGeometry(0.009, 0.012, top.distanceTo(foot), 10)
         .applyQuaternion(
           new Quaternion().setFromUnitVectors(
@@ -77,7 +77,7 @@ export class Gear {
             top.clone().sub(foot).normalize(),
           ),
         )
-        .translate(middle.x, middle.y, middle.z);
+        .translate(centre.x, centre.y, centre.z);
     };
     const frame = new Mesh(
       merged(

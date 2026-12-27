@@ -13,6 +13,7 @@ import { BloomTexture } from '../rendering/bloom-texture.ts';
 import { Gear } from '../rendering/gear.ts';
 import { GoalView } from '../rendering/goal-view.ts';
 import { QUALITY, ResolutionGuard } from '../rendering/quality.ts';
+import { Motion } from '../rendering/motion.ts';
 import { createPrepass, Pipeline } from '../rendering/pipeline.ts';
 import { Effects } from '../rendering/effects.ts';
 import { SkyLife } from '../rendering/sky-life.ts';
@@ -113,8 +114,9 @@ export async function createGame(
   const toast = (title: string, text = '', big = false): void =>
     events.emit('toast', { title, text, big });
   const director = new Director(city.plan, goals, player, window.localStorage, {
-    seed: ({ id }) => {
+    seed: ({ id, x, y, z }) => {
       effects.hideSeed(id);
+      motion.spark(x, y + 1, z, 0xffb648);
       sound.audio.seed(director.progress.seeds.size);
       toast('Seed found');
     },
@@ -149,8 +151,16 @@ export async function createGame(
       if (seeds.length > 0) effects.sense.value = 1;
       toast(seeds.length > 0 ? `${seeds.length} seeds nearby` : 'No seeds nearby');
     },
-    ring: ({ id, index }, first, complete) => {
+    ring: ({ id, index, x, y, z }, first, complete) => {
       sky.flash(id);
+      // The sparks run ahead a little, because the glider is fast.
+      motion.spark(
+        x + player.velocity.x * 0.5,
+        y + player.velocity.y * 0.5,
+        z + player.velocity.z * 0.5,
+        first ? 0xffc25a : 0x6dffb0,
+        3.4,
+      );
       // Every ring of a trail sounds one note higher.
       sound.audio.seed(index + 1);
       if (complete) toast('Ring trail complete', 'The streets below you are awake.', true);
@@ -210,7 +220,8 @@ export async function createGame(
   for (const id of director.progress.seeds) effects.hideSeed(id);
   const sky = new SkyLife(director, fields, atmosphere.dusk);
   const gear = new Gear();
-  scene.add(sky.group, effects.group, gear.group, createSpaceElevator(atmosphere));
+  const motion = new Motion();
+  scene.add(sky.group, effects.group, gear.group, motion.group, createSpaceElevator(atmosphere));
   const prepass = createPrepass(scene, camera);
   const water = createWater(atmosphere, { steps: 26, depth: prepass.depth as never, awake });
   scene.add(view.group, water);
@@ -356,6 +367,7 @@ export async function createGame(
       player.mode === 'lift',
     );
     gear.update(camera, player, input.yaw, Math.min(delta / 1000, 0.1));
+    motion.update(player, Math.min(delta / 1000, 0.1), rig.reducedMotion);
     sky.update(running ? Math.min(delta / 1000, 0.1) : 0);
     effects.update(Math.min(delta / 1000, 0.1));
     view.update(running ? Math.min(delta / 1000, 0.1) : 0);
