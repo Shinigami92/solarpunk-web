@@ -126,10 +126,10 @@ export function buildLamp(out: SurfaceBuilder, lamp: Lamp, lod: 0 | 1 | 2 | 3): 
     d.use('brass', [1, 0.86, 0.66], 0.2);
     d.tube(
       [
-        [0, 0.02, 0],
+        [0, -0.3, 0],
         [0, 0.34, 0],
       ],
-      (t) => 0.15 - 0.045 * t,
+      (t) => 0.17 - 0.065 * t,
       d.by(14, 8, 3, 3),
     );
   }

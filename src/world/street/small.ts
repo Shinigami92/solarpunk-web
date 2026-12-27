@@ -639,6 +639,8 @@ export function spinner(d: Draft, rng: Random, seed: number, size: number): void
     0,
     0,
     [
+      // Reaches into the ground, because many of them stand on a slope.
+      [0.19, -0.35],
       [0.15, 0],
       [0.13, 0.05],
       [0.055, 0.12],
