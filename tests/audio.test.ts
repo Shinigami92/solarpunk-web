@@ -296,6 +296,7 @@ describe('AudioEngine', () => {
       speed: 0,
       mode: 'walk',
       grounded: true,
+      carried: 0,
       height: 1.7,
       district: 'centre',
       waterDistance: 10,

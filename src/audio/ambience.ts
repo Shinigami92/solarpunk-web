@@ -216,13 +216,19 @@ export class Ambience {
   }
 
   private updateMovement(state: AudioState, delta: number): void {
-    const { speed, mode, grounded } = state;
+    const { speed, mode, grounded, carried } = state;
     const fast = clamp(speed / 30, 0, 1.2);
     let air = 0;
     if (mode === 'glide') air = 0.035 + 0.33 * fast ** 1.5;
     else if (!grounded) air = 0.22 * clamp(speed / 30 - 0.25, 0, 1);
     else if (mode === 'ride') air = 0.1 * clamp(speed / 15, 0, 1.3) ** 2;
-    this.air.set(air, 0.8 + 0.45 * fast, 420 + 2600 * fast ** 1.3, 0.16);
+    // Rising air is a fuller and brighter rush than the wind of the flight.
+    this.air.set(
+      air + 0.12 * carried,
+      0.8 + 0.45 * fast + 0.3 * carried,
+      420 + 2600 * fast ** 1.3 + 900 * carried,
+      0.16,
+    );
 
     const riding = mode === 'ride' && grounded;
     this.tyres.set(

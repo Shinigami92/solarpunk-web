@@ -158,6 +158,10 @@ const bloom = computed(() =>
         <i v-for="n in 5" :key="n" :class="{ done: n <= state.run.rings }" />
         <span>{{ state.run.time }}</span>
       </div>
+      <div v-else-if="state && state.climbed > 1" class="run run--climb">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 11l6-6 6 6M4 17l6-6 6 6" /></svg>
+        <span>{{ state.climbed }} m</span>
+      </div>
     </Transition>
     <div class="reticle" />
     <p v-if="state?.prompt" class="prompt" aria-live="polite">

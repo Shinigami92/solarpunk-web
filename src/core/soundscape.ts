@@ -32,6 +32,7 @@ export class Soundscape {
     speed: 0,
     mode: 'walk',
     grounded: true,
+    carried: 0,
     height: 1.7,
     district: '',
     waterDistance: 1000,
@@ -124,6 +125,7 @@ export class Soundscape {
         ? player.groundSpeed
         : Math.hypot(player.velocity.x, player.velocity.y, player.velocity.z);
     state.grounded = player.grounded;
+    state.carried = player.carried;
     state.dusk = dusk;
     this.slow += delta;
     if (this.slow > SLOW_INTERVAL) {

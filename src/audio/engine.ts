@@ -25,6 +25,8 @@ export interface AudioState {
   speed: number;
   mode: 'walk' | 'ride' | 'glide' | 'climb';
   grounded: boolean;
+  /** How strongly rising air carries the glider, 0 to 1. */
+  carried: number;
   /** Height of the ears above the ground. */
   height: number;
   /** Id of the district, as in the city plan. */

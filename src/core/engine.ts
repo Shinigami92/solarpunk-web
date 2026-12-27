@@ -489,6 +489,7 @@ export async function createGame(
         rings: director.run.rings,
         time: director.run.seconds.toFixed(1),
       },
+      climbed: Math.floor(player.climbed),
       objective: director.objective,
     };
     const key = JSON.stringify(next);

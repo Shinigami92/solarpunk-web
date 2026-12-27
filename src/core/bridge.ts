@@ -31,6 +31,8 @@ export interface HudState {
   ringTotal: number;
   /** A flight through a ring trail: rings so far and tenths of a second. */
   run: { rings: number; time: string } | undefined;
+  /** Metres that rising air has carried the glider up, 0 outside of it. */
+  climbed: number;
   /** The next thing worth doing. */
   objective: { title: string; text: string } | undefined;
 }

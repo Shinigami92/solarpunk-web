@@ -114,6 +114,41 @@ describe('player', () => {
     }
   });
 
+  it('is drawn gently to the middle of warm air, and counts the metres', () => {
+    /** Distance to the middle after three seconds of flying past it, and the climbed metres. */
+    const pass = (warm: boolean): { gap: number; climbed: number; carried: number } => {
+      const player = new Player(physics);
+      const middle = { x: -190, z: 400 };
+      player.teleport(-200, 160, 420);
+      for (let i = 0; i < 20; i++) player.step(STEP, intent(), 0, 0);
+      player.step(STEP, intent({ jump: true, jumpHeld: true }), 0, 0);
+      const air = (x: number, z: number): number =>
+        Math.max(0, 9 * (1 - (Math.hypot(x - middle.x, z - middle.z) / 24) ** 2));
+      // The same lift without a middle shows how the glider would fly without the pull.
+      player.updraft = (x, _, z) => (warm ? air(x, z) : air(player.position.x, player.position.z));
+      for (let t = 0; t < 2; t += STEP) player.step(STEP, intent(), 0, 0);
+      const { climbed, carried } = player;
+      return { gap: Math.abs(player.position.x - middle.x), climbed, carried };
+    };
+    const warm = pass(true);
+    const still = pass(false);
+    expect(still.gap - warm.gap).toBeGreaterThan(1.5);
+    expect(still.gap - warm.gap).toBeLessThan(6);
+    expect(warm.climbed).toBeGreaterThan(5);
+    expect(warm.carried).toBeGreaterThan(0.5);
+
+    const player = new Player(physics);
+    player.updraft = () => 6;
+    player.teleport(-200, 160, 420);
+    for (let i = 0; i < 20; i++) player.step(STEP, intent(), 0, 0);
+    player.step(STEP, intent({ jump: true, jumpHeld: true }), 0, 0);
+    for (let t = 0; t < 2; t += STEP) player.step(STEP, intent(), 0, 0);
+    expect(player.climbed).toBeGreaterThan(5);
+    player.updraft = () => 0;
+    for (let t = 0; t < 2.5; t += STEP) player.step(STEP, intent(), 0, 0);
+    expect(player.climbed).toBe(0);
+  });
+
   it('is lifted once by a gust where the city is awake', () => {
     const highest = (awake: number): number => {
       const player = spawn(-120, 560);

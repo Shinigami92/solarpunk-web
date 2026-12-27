@@ -40,6 +40,8 @@ export class Player {
   private route: readonly { x: number; y: number; z: number }[] = [];
   private routeTime = 0;
   private sinceBoost = Infinity;
+  /** Seconds since the glider left rising air. */
+  private sinceWarm = Infinity;
   /** One gust per jump. It is ready again after touching the ground. */
   private gustReady = true;
   private gustTime = 0;
@@ -48,6 +50,10 @@ export class Player {
   /** Sideways tilt from cycling or gliding, for the camera and the bicycle. */
   lean = 0;
   heading = 0;
+  /** How strongly rising air carries the glider, 0 to 1. */
+  carried = 0;
+  /** Metres climbed in the rising air of this place. */
+  climbed = 0;
   /** Rising air at the current place, in metres per second. */
   updraft: (x: number, y: number, z: number) => number = () => 0;
   /** How awake the city is here, 0 to 1. Awake ground gives the glider a gust at the start. */
@@ -178,6 +184,7 @@ export class Player {
     previous.y = position.y;
     previous.z = position.z;
     this.sinceJump = intent.jump ? 0 : this.sinceJump + delta;
+    if (this.mode !== 'glide') this.carried = this.climbed = 0;
 
     if (this.mode === 'climb') {
       this.stepClimb(delta);
@@ -489,10 +496,30 @@ export class Player {
     const flat = Math.cos(dive) * this.speed;
     const rise = Math.sin(dive) * this.speed * (1 - stall) - glide.sink - stall * 6 + air;
     const response = 1 - Math.exp(-6 * delta);
-    velocity.x = lerp(velocity.x, -Math.sin(this.heading) * flat, response);
-    velocity.z = lerp(velocity.z, -Math.cos(this.heading) * flat, response);
+    const [pullX, pullZ] = this.pull(air);
+    velocity.x = lerp(velocity.x, -Math.sin(this.heading) * flat + pullX, response);
+    velocity.z = lerp(velocity.z, -Math.cos(this.heading) * flat + pullZ, response);
     this.gustTime = Math.max(0, this.gustTime - delta);
     velocity.y = lerp(velocity.y, this.gustTime > 0 ? glide.gust.rise : rise, response);
+
+    this.carried = lerp(this.carried, clamp(air / 7, 0, 1), 1 - Math.exp(-3 * delta));
+    this.sinceWarm = air > 1 ? 0 : this.sinceWarm + delta;
+    // A wide circle may leave the warm air for a moment.
+    if (this.sinceWarm > 2) this.climbed = 0;
+    else if (air > 1) this.climbed += Math.max(0, velocity.y) * delta;
+  }
+
+  /** Rising air draws the glider gently to its middle, where it is strongest. */
+  private pull(air: number): readonly [x: number, z: number] {
+    if (air <= 0) return [0, 0];
+    const { x, y, z } = this.position;
+    const { reach, strength } = glide.pull;
+    const dx = this.updraft(x + reach, y, z) - this.updraft(x - reach, y, z);
+    const dz = this.updraft(x, y, z + reach) - this.updraft(x, y, z - reach);
+    const steep = Math.hypot(dx, dz);
+    // Weaker in the middle, so that nobody is thrown from side to side.
+    const share = steep > 0 ? (strength * Math.min(1, steep / 3)) / steep : 0;
+    return [dx * share, dz * share];
   }
 
   private toggleBicycle(yaw: number): void {

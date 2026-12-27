@@ -50,6 +50,8 @@ export const CONFIG = {
     turn: 1.9,
     /** Upward speed, seconds and forward speed of the gust over blooming ground. */
     gust: { rise: 14.5, time: 1.15, speed: 15 },
+    /** Metres to feel for stronger rising air, and the sideways speed towards it. */
+    pull: { reach: 4, strength: 2.4 },
   },
   stats: { updatesPerSecond: 4 },
 } as const;

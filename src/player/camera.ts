@@ -15,6 +15,7 @@ export class CameraRig {
   private bob = 0;
   private roll = 0;
   private kick = 0;
+  private flutter = 0;
 
   constructor(camera: PerspectiveCamera) {
     this.camera = camera;
@@ -70,6 +71,12 @@ export class CameraRig {
       bobX = Math.sin(this.bob) * 0.022 * strength;
       bobY = -Math.abs(Math.cos(this.bob)) * 0.034 * strength + 0.017 * strength;
     }
+    // Rising air shakes the wing a little.
+    this.flutter += delta;
+    const shake = this.reducedMotion ? 0 : player.carried;
+    const t = this.flutter;
+    bobY += shake * 0.016 * (Math.sin(t * 17) + Math.sin(t * 27.3));
+    const tremble = shake * 0.0035 * (Math.sin(t * 13.1) + Math.sin(t * 21.7));
     const lean = this.reducedMotion ? 0 : player.lean;
     this.roll = lerp(this.roll, mode === 'glide' ? lean : lean * 0.55, 1 - Math.exp(-8 * delta));
     const wide = this.reducedMotion ? 0 : clamp((speed - 6) / 20, 0, 1) * 13;
@@ -80,7 +87,7 @@ export class CameraRig {
       this.smoothY + this.height + this.dip + bobY,
       lerp(previous.z, position.z, alpha) - Math.sin(yaw) * bobX,
     );
-    camera.rotation.set(pitch, yaw, this.roll);
+    camera.rotation.set(pitch, yaw, this.roll + tremble);
     const fov = this.fov + this.kick;
     if (Math.abs(camera.fov - fov) > 0.01) {
       camera.fov = fov;
