@@ -1,0 +1,139 @@
+import {
+  BufferAttribute,
+  BufferGeometry,
+  Group,
+  Mesh,
+  MeshStandardNodeMaterial,
+  Sphere,
+  Vector3,
+} from 'three/webgpu';
+import { CHUNK_COUNT, chunkDistance, chunkKey, chunkLod } from './chunks.ts';
+import type { CityPlan } from './plan/plan.ts';
+import { unpackPlan, type MeshData, type WorkerRequest, type WorkerResponse } from './protocol.ts';
+
+interface Chunk {
+  key: number;
+  cx: number;
+  cz: number;
+  /** Level shown now, or -1. */
+  lod: number;
+  /** Level that is being generated, or -1. */
+  pending: number;
+  mesh: Mesh | undefined;
+}
+
+const MAX_REQUESTS = 6;
+
+/** Keeps the city around the player loaded in the right level of detail. */
+export class City {
+  readonly group = new Group();
+  readonly plan: CityPlan;
+  private readonly worker: Worker;
+  private readonly chunks: Chunk[] = [];
+  private readonly ready: { chunk: Chunk; lod: number; mesh: MeshData }[] = [];
+  private readonly material = new MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.9 });
+  private requests = 0;
+  private error: Error | undefined;
+
+  private constructor(worker: Worker, plan: CityPlan) {
+    this.worker = worker;
+    this.plan = plan;
+    for (let cz = 0; cz < CHUNK_COUNT; cz++) {
+      for (let cx = 0; cx < CHUNK_COUNT; cx++) {
+        this.chunks.push({ key: chunkKey(cx, cz), cx, cz, lod: -1, pending: -1, mesh: undefined });
+      }
+    }
+    worker.addEventListener('message', ({ data }: MessageEvent<WorkerResponse>) => {
+      if (data.type === 'error') this.error = new Error(data.message);
+      if (data.type !== 'chunk') return;
+      this.requests--;
+      this.ready.push({ chunk: this.chunks[data.key]!, lod: data.lod, mesh: data.mesh });
+    });
+  }
+
+  static async create(): Promise<City> {
+    const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
+    const plan = await new Promise<CityPlan>((resolve, reject) => {
+      const onMessage = ({ data }: MessageEvent<WorkerResponse>): void => {
+        worker.removeEventListener('message', onMessage);
+        if (data.type === 'plan') resolve(unpackPlan(data.plan));
+        else reject(new Error(data.type === 'error' ? data.message : 'Unexpected worker answer'));
+      };
+      worker.addEventListener('message', onMessage);
+      worker.addEventListener('error', (event) => reject(new Error(event.message)), { once: true });
+      worker.postMessage({ type: 'plan' } satisfies WorkerRequest);
+    });
+    return new City(worker, plan);
+  }
+
+  get loaded(): number {
+    return this.chunks.reduce((sum, chunk) => sum + (chunk.lod >= 0 ? 1 : 0), 0);
+  }
+
+  get total(): number {
+    return this.chunks.length;
+  }
+
+  /** Requests missing chunks, nearest first, and shows at most one finished chunk per call. */
+  update(x: number, z: number, uploads = 1): void {
+    if (this.error) throw this.error;
+    for (let i = 0; i < uploads; i++) {
+      const next = this.ready.shift();
+      if (!next) break;
+      this.show(next.chunk, next.lod, next.mesh);
+    }
+    while (this.requests < MAX_REQUESTS) {
+      let best: Chunk | undefined;
+      let bestScore = Infinity;
+      let bestLod = 0;
+      for (const chunk of this.chunks) {
+        if (chunk.pending >= 0) continue;
+        const distance = chunkDistance(chunk.cx, chunk.cz, x, z);
+        const lod = chunkLod(distance, chunk.lod);
+        if (lod === chunk.lod) continue;
+        // Holes are worse than a wrong level of detail.
+        const score = distance + (chunk.lod < 0 ? 0 : 400);
+        if (score >= bestScore) continue;
+        best = chunk;
+        bestScore = score;
+        bestLod = lod;
+      }
+      if (!best) break;
+      best.pending = bestLod;
+      this.requests++;
+      this.worker.postMessage({
+        type: 'chunk',
+        key: best.key,
+        lod: bestLod,
+      } satisfies WorkerRequest);
+    }
+  }
+
+  private show(chunk: Chunk, lod: number, data: MeshData): void {
+    const geometry = new BufferGeometry();
+    geometry.setAttribute('position', new BufferAttribute(data.position, 3));
+    geometry.setAttribute('normal', new BufferAttribute(data.normal, 3));
+    geometry.setAttribute('color', new BufferAttribute(data.color, 3));
+    geometry.setIndex(new BufferAttribute(data.index, 1));
+    geometry.computeBoundingSphere();
+    geometry.boundingSphere ??= new Sphere(new Vector3(), Infinity);
+    const mesh = new Mesh(geometry, this.material);
+    mesh.castShadow = lod < 2;
+    mesh.receiveShadow = true;
+    mesh.matrixAutoUpdate = false;
+    this.group.add(mesh);
+    if (chunk.mesh) {
+      this.group.remove(chunk.mesh);
+      chunk.mesh.geometry.dispose();
+    }
+    chunk.mesh = mesh;
+    chunk.lod = lod;
+    chunk.pending = -1;
+  }
+
+  dispose(): void {
+    this.worker.terminate();
+    for (const { mesh } of this.chunks) mesh?.geometry.dispose();
+    this.material.dispose();
+  }
+}
