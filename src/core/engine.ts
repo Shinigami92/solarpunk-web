@@ -1,5 +1,11 @@
-import { GPUTimer, PerspectiveCamera, Scene, WebGPURenderer } from 'three/webgpu';
-import { attribute, luminance, mix, vec3 } from 'three/tsl';
+import {
+  GPUTimer,
+  MeshStandardNodeMaterial,
+  PerspectiveCamera,
+  Scene,
+  WebGPURenderer,
+} from 'three/webgpu';
+import { attribute, mix, uv } from 'three/tsl';
 import { CONFIG } from '../config.ts';
 import { CameraRig } from '../player/camera.ts';
 import { Input } from '../player/input.ts';
@@ -13,6 +19,8 @@ import { Atmosphere } from '../rendering/atmosphere.ts';
 import { BloomTexture } from '../rendering/bloom-texture.ts';
 import { GoalView } from '../rendering/goal-view.ts';
 import { createPrepass, Pipeline } from '../rendering/pipeline.ts';
+import { createFlatSurfaces } from '../rendering/flat-surfaces.ts';
+import { createFieldTexture, createTerrainMaterial } from '../rendering/terrain.ts';
 import { createWater } from '../rendering/water.ts';
 import { updateWind } from '../rendering/wind.ts';
 import { DISTRICTS, SITES, START } from '../world/plan/layout.ts';
@@ -118,9 +126,22 @@ export async function createGame(
   }
   const bloom = new BloomTexture(director.bloom);
   const awake = bloom.node();
-  const albedo = attribute<'vec3'>('color', 'vec3');
-  const grey = luminance(albedo);
-  city.material.colorNode = mix(mix(vec3(grey), albedo, 0.35).mul(0.8), albedo.mul(1.15), awake);
+  const surfaces = createFlatSurfaces();
+  const structures = new MeshStandardNodeMaterial({ roughness: 0.8 });
+  const kind = attribute<'vec4'>('surface', 'vec4');
+  structures.colorNode = surfaces
+    .sample(kind.x, uv())
+    .albedo.mul(attribute<'vec3'>('color', 'vec3'))
+    .mul(mix(0.8, 1.1, awake));
+  city.setMaterials({
+    terrain: createTerrainMaterial({
+      surfaces,
+      fields: createFieldTexture(city.plan),
+      awake,
+      dusk: atmosphere.dusk,
+    }),
+    structures,
+  });
   const view = new GoalView(director);
   const prepass = createPrepass(scene, camera);
   const water = createWater(atmosphere, { steps: 26, depth: prepass.depth as never, awake });

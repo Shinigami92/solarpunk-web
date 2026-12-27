@@ -3,13 +3,14 @@ import {
   BufferGeometry,
   Group,
   Mesh,
-  MeshStandardNodeMaterial,
+  type Material,
   Sphere,
   Vector3,
 } from 'three/webgpu';
 import { CHUNK_COUNT, chunkDistance, chunkKey, chunkLod } from './chunks.ts';
 import type { CityPlan } from './plan/plan.ts';
-import { unpackPlan, type MeshData, type WorkerRequest, type WorkerResponse } from './protocol.ts';
+import type { ChunkData } from './chunk-builder.ts';
+import { unpackPlan, type WorkerRequest, type WorkerResponse } from './protocol.ts';
 
 interface Chunk {
   key: number;
@@ -19,7 +20,12 @@ interface Chunk {
   lod: number;
   /** Level that is being generated, or -1. */
   pending: number;
-  mesh: Mesh | undefined;
+  meshes: Mesh[];
+}
+
+export interface CityMaterials {
+  terrain: Material;
+  structures: Material;
 }
 
 const MAX_REQUESTS = 6;
@@ -30,8 +36,8 @@ export class City {
   readonly plan: CityPlan;
   private readonly worker: Worker;
   private readonly chunks: Chunk[] = [];
-  private readonly ready: { chunk: Chunk; lod: number; mesh: MeshData }[] = [];
-  readonly material = new MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.9 });
+  private readonly ready: { chunk: Chunk; lod: number; data: ChunkData }[] = [];
+  private materials: CityMaterials | undefined;
   private requests = 0;
   private error: Error | undefined;
 
@@ -40,14 +46,14 @@ export class City {
     this.plan = plan;
     for (let cz = 0; cz < CHUNK_COUNT; cz++) {
       for (let cx = 0; cx < CHUNK_COUNT; cx++) {
-        this.chunks.push({ key: chunkKey(cx, cz), cx, cz, lod: -1, pending: -1, mesh: undefined });
+        this.chunks.push({ key: chunkKey(cx, cz), cx, cz, lod: -1, pending: -1, meshes: [] });
       }
     }
     worker.addEventListener('message', ({ data }: MessageEvent<WorkerResponse>) => {
       if (data.type === 'error') this.error = new Error(data.message);
       if (data.type !== 'chunk') return;
       this.requests--;
-      this.ready.push({ chunk: this.chunks[data.key]!, lod: data.lod, mesh: data.mesh });
+      this.ready.push({ chunk: this.chunks[data.key]!, lod: data.lod, data: data.data });
     });
   }
 
@@ -81,13 +87,18 @@ export class City {
     );
   }
 
+  /** Has to be called before the first chunk is shown. */
+  setMaterials(materials: CityMaterials): void {
+    this.materials = materials;
+  }
+
   /** Requests missing chunks, nearest first, and shows at most one finished chunk per call. */
   update(x: number, z: number, uploads = 1): void {
     if (this.error) throw this.error;
     for (let i = 0; i < uploads; i++) {
       const next = this.ready.shift();
       if (!next) break;
-      this.show(next.chunk, next.lod, next.mesh);
+      this.show(next.chunk, next.lod, next.data);
     }
     while (this.requests < MAX_REQUESTS) {
       let best: Chunk | undefined;
@@ -116,31 +127,46 @@ export class City {
     }
   }
 
-  private show(chunk: Chunk, lod: number, data: MeshData): void {
-    const geometry = new BufferGeometry();
-    geometry.setAttribute('position', new BufferAttribute(data.position, 3));
-    geometry.setAttribute('normal', new BufferAttribute(data.normal, 3));
-    geometry.setAttribute('color', new BufferAttribute(data.color, 3));
-    geometry.setIndex(new BufferAttribute(data.index, 1));
-    geometry.computeBoundingSphere();
-    geometry.boundingSphere ??= new Sphere(new Vector3(), Infinity);
-    const mesh = new Mesh(geometry, this.material);
-    mesh.castShadow = lod < 2;
-    mesh.receiveShadow = true;
-    mesh.matrixAutoUpdate = false;
-    this.group.add(mesh);
-    if (chunk.mesh) {
-      this.group.remove(chunk.mesh);
-      chunk.mesh.geometry.dispose();
+  private show(chunk: Chunk, lod: number, { terrain, structures }: ChunkData): void {
+    if (!this.materials) throw new Error('The city has no materials yet.');
+    const meshes = [this.createMesh(terrain, this.materials.terrain)];
+    if (structures.index.length > 0) {
+      meshes.push(this.createMesh(structures, this.materials.structures));
     }
-    chunk.mesh = mesh;
+    for (const mesh of chunk.meshes) {
+      this.group.remove(mesh);
+      mesh.geometry.dispose();
+    }
+    this.group.add(...meshes);
+    chunk.meshes = meshes;
     chunk.lod = lod;
     chunk.pending = -1;
   }
 
+  private createMesh(
+    data: ChunkData['terrain'] & Partial<ChunkData['structures']>,
+    material: Material,
+  ): Mesh {
+    const geometry = new BufferGeometry();
+    geometry.setAttribute('position', new BufferAttribute(data.position, 3));
+    geometry.setAttribute('normal', new BufferAttribute(data.normal, 3));
+    if (data.uv) geometry.setAttribute('uv', new BufferAttribute(data.uv, 2));
+    if (data.color) geometry.setAttribute('color', new BufferAttribute(data.color, 3));
+    if (data.surface) geometry.setAttribute('surface', new BufferAttribute(data.surface, 4));
+    geometry.setIndex(new BufferAttribute(data.index, 1));
+    geometry.computeBoundingSphere();
+    geometry.boundingSphere ??= new Sphere(new Vector3(), Infinity);
+    const mesh = new Mesh(geometry, material);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    mesh.matrixAutoUpdate = false;
+    return mesh;
+  }
+
   dispose(): void {
     this.worker.terminate();
-    for (const { mesh } of this.chunks) mesh?.geometry.dispose();
-    this.material.dispose();
+    for (const { meshes } of this.chunks) for (const mesh of meshes) mesh.geometry.dispose();
+    this.materials?.terrain.dispose();
+    this.materials?.structures.dispose();
   }
 }

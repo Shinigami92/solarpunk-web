@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { buildChunk } from '../src/world/chunk-builder.ts';
 import {
   CHUNK_COUNT,
   chunkDistance,
@@ -8,7 +9,6 @@ import {
   chunkOrigin,
   LOD_COUNT,
 } from '../src/world/chunks.ts';
-import { buildGreyboxChunk } from '../src/world/greybox.ts';
 import { createPlan } from '../src/world/plan/plan.ts';
 
 describe('chunks', () => {
@@ -30,12 +30,17 @@ describe('chunks', () => {
     const plan = createPlan();
     const key = chunkKey(chunkIndex(0), chunkIndex(0));
     const sizes = Array.from({ length: LOD_COUNT }, (_, lod) => {
-      const { position, normal, color, index } = buildGreyboxChunk(plan, key, lod);
-      expect(position.every(Number.isFinite)).toBe(true);
-      expect(normal.length).toBe(position.length);
-      expect(color.length).toBe(position.length);
-      expect(Math.max(...new Set(index))).toBeLessThan(position.length / 3);
-      return index.length;
+      const { terrain, structures } = buildChunk(plan, key, lod);
+      for (const { position, normal, index } of [terrain, structures]) {
+        expect(position.every(Number.isFinite)).toBe(true);
+        expect(normal.length).toBe(position.length);
+        expect(index.reduce((max, i) => Math.max(max, i), 0)).toBeLessThan(position.length / 3);
+      }
+      const vertices = structures.position.length / 3;
+      expect(structures.uv.length).toBe(vertices * 2);
+      expect(structures.color.length).toBe(vertices * 3);
+      expect(structures.surface.length).toBe(vertices * 4);
+      return terrain.index.length + structures.index.length;
     });
     expect(sizes).toEqual(sizes.toSorted((a, b) => b - a));
   });

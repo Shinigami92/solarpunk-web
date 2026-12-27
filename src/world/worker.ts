@@ -1,4 +1,4 @@
-import { buildGreyboxChunk } from './greybox.ts';
+import { buildChunk } from './chunk-builder.ts';
 import { createPlan, type CityPlan } from './plan/plan.ts';
 import { packPlan, type WorkerRequest, type WorkerResponse } from './protocol.ts';
 
@@ -10,13 +10,11 @@ function handle(request: WorkerRequest): void {
     post({ type: 'plan', plan: packPlan(plan) });
     return;
   }
-  const mesh = buildGreyboxChunk(plan, request.key, request.lod);
-  post({ type: 'chunk', key: request.key, lod: request.lod, mesh }, [
-    mesh.position.buffer,
-    mesh.normal.buffer,
-    mesh.color.buffer,
-    mesh.index.buffer,
-  ]);
+  const data = buildChunk(plan, request.key, request.lod);
+  const buffers = [...Object.values(data.terrain), ...Object.values(data.structures)].map(
+    (array: Float32Array | Uint32Array) => array.buffer,
+  );
+  post({ type: 'chunk', key: request.key, lod: request.lod, data }, buffers);
 }
 
 function post(response: WorkerResponse, transfer: Transferable[] = []): void {

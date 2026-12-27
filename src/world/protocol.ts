@@ -1,3 +1,4 @@
+import type { ChunkData } from './chunk-builder.ts';
 import type { Lot } from './plan/buildings.ts';
 import type { CityPlan, PlannedStreet } from './plan/plan.ts';
 import { Raster } from './plan/raster.ts';
@@ -15,18 +16,11 @@ export interface PackedPlan {
   lots: Lot[];
 }
 
-export interface MeshData {
-  position: Float32Array;
-  normal: Float32Array;
-  color: Float32Array;
-  index: Uint32Array;
-}
-
 export type WorkerRequest = { type: 'plan' } | { type: 'chunk'; key: number; lod: number };
 
 export type WorkerResponse =
   | { type: 'plan'; plan: PackedPlan }
-  | { type: 'chunk'; key: number; lod: number; mesh: MeshData }
+  | { type: 'chunk'; key: number; lod: number; data: ChunkData }
   | { type: 'error'; message: string };
 
 export const packPlan = ({ height, streetEdge, water, ...rest }: CityPlan): PackedPlan => ({
