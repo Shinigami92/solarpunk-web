@@ -693,13 +693,14 @@ export class Pen {
 
   /**
    * Smooth surface through a grid of points. Columns run to the right and rows upwards as seen
-   * from the outside.
+   * from the outside. `flip` splits the cells along their other diagonal.
    */
   grid(
     rows: number,
     columns: number,
     point: (row: number, column: number) => Spot,
     ao?: (row: number, column: number) => number,
+    flip = false,
   ): void {
     const p: Spot[] = [];
     for (let i = 0; i <= rows; i++) for (let j = 0; j <= columns; j++) p.push(point(i, j));
@@ -759,8 +760,9 @@ export class Pen {
     for (let i = 0; i < rows; i++) {
       for (let j = 0; j < columns; j++) {
         const a = first + i * w + j;
-        if (!same(get(i, j), get(i, j + 1))) this.out.triangle(a, a + 1, a + w + 1);
-        if (!same(get(i + 1, j), get(i + 1, j + 1))) this.out.triangle(a, a + w + 1, a + w);
+        if (!same(get(i, j), get(i, j + 1))) this.out.triangle(a, a + 1, flip ? a + w : a + w + 1);
+        if (!same(get(i + 1, j), get(i + 1, j + 1)))
+          this.out.triangle(flip ? a + 1 : a, a + w + 1, a + w);
       }
     }
   }

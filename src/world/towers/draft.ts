@@ -98,7 +98,7 @@ export class Draft {
 
   /**
    * Smooth surface over a grid. `at` writes x, y, z, u, v and occlusion. The front faces the side
-   * of (direction of i) x (direction of j).
+   * of (direction of i) x (direction of j). `flip` splits the cells along their other diagonal.
    */
   grid(
     across: number,
@@ -106,6 +106,7 @@ export class Draft {
     closed: boolean,
     at: (i: number, j: number, p: Float64Array) => void,
     tint?: (i: number, j: number) => Tint,
+    flip = false,
   ): void {
     const stride = across + 1;
     const total = stride * (rows + 1) * 6;
@@ -176,6 +177,12 @@ export class Draft {
         const b = a + 1;
         const c = b + stride;
         const d = a + stride;
+        if (flip) {
+          if (this.solid(cell(i, j), cell(i + 1, j), cell(i, j + 1))) this.out.triangle(a, b, d);
+          if (this.solid(cell(i + 1, j), cell(i + 1, j + 1), cell(i, j + 1)))
+            this.out.triangle(b, c, d);
+          continue;
+        }
         if (this.solid(cell(i, j), cell(i + 1, j), cell(i + 1, j + 1))) this.out.triangle(a, b, c);
         if (this.solid(cell(i, j), cell(i + 1, j + 1), cell(i, j + 1))) this.out.triangle(a, c, d);
       }
@@ -360,7 +367,10 @@ export class Draft {
     });
   }
 
-  /** Thin curved sheet that is visible from both sides. */
+  /**
+   * Thin curved sheet that is visible from both sides. Its edge stays open, gets a `rim`, or runs
+   * out to nothing where it is `sharp`.
+   */
   sheet(
     across: number,
     rows: number,
@@ -368,13 +378,16 @@ export class Draft {
     at: (i: number, j: number, p: Float64Array) => void,
     front: () => void,
     back: () => void,
+    border: 'open' | 'rim' | 'sharp' = 'open',
   ): void {
     front();
     this.grid(across, rows, false, at);
     back();
     const q = new Float64Array(6);
-    this.grid(across, rows, false, (i, j, p) => {
+    const near = this.lod === 0;
+    const behind = (i: number, j: number, p: Float64Array): void => {
       at(across - i, j, p);
+      if (near && border === 'sharp' && (i % across === 0 || j % rows === 0)) return;
       // Moves the back away from the front along the local normal.
       const e = 0.5;
       at(across - i + (i === across ? e : -e), j, q);
@@ -393,7 +406,20 @@ export class Draft {
       p[0] = p[0]! - (nx / l) * thickness;
       p[1] = p[1]! - (ny / l) * thickness;
       p[2] = p[2]! - (nz / l) * thickness;
-    });
+    };
+    // Both sides need the same diagonals, or they would cut through each other where they twist.
+    this.grid(across, rows, false, behind, undefined, true);
+    if (!near || border !== 'rim') return;
+    const edge = (steps: number, place: (k: number) => readonly [i: number, j: number]): void =>
+      this.grid(steps, 1, false, (k, side, p) => {
+        const [i, j] = place(k);
+        if (side) at(i, j, p);
+        else behind(across - i, j, p);
+      });
+    edge(across, (k) => [k, 0]);
+    edge(across, (k) => [across - k, rows]);
+    edge(rows, (k) => [0, rows - k]);
+    edge(rows, (k) => [across, k]);
   }
 
   /** Upright box with an optional turn. */

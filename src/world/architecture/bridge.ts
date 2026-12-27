@@ -112,7 +112,7 @@ export function buildBridge(out: SurfaceBuilder, bridge: Bridge, lod: 0 | 1 | 2 
           [w + 0.1, -0.06],
           [w + 0.06, 0.22],
           [w - 0.04, 0.3],
-          [w - 0.14, 0.2],
+          [w - 0.14, 0.1],
         ]
       : [
           [0, -b],
@@ -139,6 +139,23 @@ export function buildBridge(out: SurfaceBuilder, bridge: Bridge, lod: 0 | 1 | 2 
         },
         (i) => (i === 0 ? 0.35 : i === 1 ? 0.45 : i === 2 ? 0.7 : 1),
       );
+      if (lod === 0) {
+        // Closes both ends, which show from the water where the bank is low.
+        for (const [j, facing] of [
+          [0, -1],
+          [columns, 1],
+        ] as const) {
+          const rim = parts[j]!.slice(0, -1);
+          const [first, ...others] = [[0, 0] as const, ...rim].map(([o, y]) =>
+            pen.v(s(j), level(j) + y, o, facing, 0, 0, o, y, 0.5),
+          ) as [number, ...number[]];
+          for (let i = 1; i < others.length; i++) {
+            const [a, b] = [others[i - 1]!, others[i]!];
+            if (facing < 0) pen.out.triangle(first, a, b);
+            else pen.out.triangle(first, b, a);
+          }
+        }
+      }
       // Half of the deck. Wide bridges have a timber walk on each side of the road.
       const walk = grand && lod < 2 ? half - 2.6 : 0;
       use(pen, paint(grand && lod > 1 ? 'paving' : 'timber', [1, 0.95, 0.9], 0.5), 0.95, 0.3);
@@ -207,6 +224,11 @@ function drawParapet(
   if (!grand) return;
   use(pen, paint('glass', [1, 1, 1], 0.1), 0.95);
   pen.grid(1, columns, (i, j): Spot => [s(j), level(j) + 0.1 + 0.84 * i, o]);
+  // The same panes as seen from the deck
+  pen.grid(1, columns, (i, j): Spot => {
+    const k = columns - j;
+    return [s(k), level(k) + 0.1 + 0.84 * i, o - 0.01];
+  });
 }
 
 /**

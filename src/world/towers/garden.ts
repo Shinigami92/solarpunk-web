@@ -190,7 +190,20 @@ export function garden(d: Draft, design: Design, terrace: Terrace, rng: Random):
   // Paving in the middle, planting along the edge
   if (d.lod < 2) {
     d.use('ceramic', palette.shell, 0.15, 0.4);
-    d.ledge(outline, y + (slab > 0 ? 0.24 : 0.28), around, true, lip - 0.35, lip);
+    const ledge = y + (slab > 0 ? 0.24 : 0.28);
+    d.ledge(outline, ledge, around, true, lip - 0.35, lip);
+    if (d.lod === 0) {
+      // Its inner side shows wherever no bed stands in front of it.
+      const n = around.length;
+      d.grid(n, 1, true, (i, j, p) => {
+        const at = locate(outline, around[(n - i) % n]!, lip - 0.35, s);
+        p[0] = at.x;
+        p[1] = j ? ledge : y;
+        p[2] = at.z;
+        p[3] = i;
+        p[4] = p[1]! - y;
+      });
+    }
     d.use(rng.chance(0.55) ? 'timber' : 'paving', [1.1, 0.98, 0.82], 0.3, rng.next(), 0.95);
     d.cap(outline, y, around, true, lip - 0.3);
     d.use('lightline', palette.glow, 0, 0.75);

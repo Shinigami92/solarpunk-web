@@ -210,25 +210,22 @@ export function planter(d: Draft, rng: Random, seed: number): void {
 
 function wheel(d: Draft, x: number, y: number, z: number, r: number): void {
   d.use('iron', [0.35, 0.36, 0.38], 0.1);
-  d.tube(hoop(x, y, z, r, d.by(16, 7, 4, 4), [1, 0, 0], [0, 1, 0]), 0.021, 3);
+  pole(d, hoop(x, y, z, r, d.by(16, 7, 4, 4), [1, 0, 0], [0, 1, 0]), 0.021, 3, [0, 0, 1]);
   if (d.lod > 0) return;
   brass(d);
   for (let k = 0; k < 4; k++) {
     const a = (k / 4) * Math.PI + x;
-    const c = Math.cos(a) * r;
-    const s = Math.sin(a) * r;
-    d.quad(
-      [x - c, y - s, z + 0.002],
-      [x - c, y - s + 0.01, z],
-      [x + c, y + s + 0.01, z],
-      [x + c, y + s, z],
-    );
-    d.quad(
-      [x + c, y + s, z - 0.002],
-      [x + c, y + s + 0.01, z],
-      [x - c, y - s + 0.01, z],
-      [x - c, y - s, z],
-    );
+    const c = Math.cos(a);
+    const s = Math.sin(a);
+    // A flat spoke that shows on both sides
+    for (const side of [1, -1]) {
+      const p = (along: number, across: number): Vec3 => [
+        x + c * along * r - s * across * side * 0.005,
+        y + s * along * r + c * across * side * 0.005,
+        z + side * 0.0003,
+      ];
+      d.quad(p(-1, -1), p(1, -1), p(1, 1), p(-1, 1));
+    }
   }
 }
 
@@ -380,6 +377,7 @@ function chair(d: Draft, z: number, turn: number, tint: Vec3): void {
     },
     () => d.use('ceramic', tint, 0.08),
     () => d.use('ceramic', tint, 0.08),
+    'rim',
   );
   if (d.lod > 0) return;
   brass(d);
@@ -416,7 +414,10 @@ export function parasol(
   d.use('fabric', tint, 0.1, seed);
   lathe(d, x, z, top, n, { shape });
   d.use('fabric', tint, 0.1, seed, 0.75);
-  lathe(d, x, z, top.map(([o, h]) => [o, h - 0.012] as const).toReversed(), n, {
+  // The lining meets the cloth at the rim.
+  lathe(d, x, z, top.map(([o, h], i) => [o, i ? h - 0.012 : h] as const).toReversed(), n, {
+    // It follows the same creases, or it would show through the cloth.
+    flip: true,
     shape: (a, t) => shape(a, 1 - t),
   });
 }
@@ -629,6 +630,7 @@ export function spinner(d: Draft, rng: Random, seed: number, size: number): void
       },
       paint,
       paint,
+      'rim',
     );
   }
   if (d.lod > 0) return;
@@ -827,6 +829,8 @@ export function bed(d: Draft, rng: Random, seed: number): void {
         0.055,
         d.by(8, 3, 3, 3),
       );
+  if (d.lod === 0)
+    for (const x of [-hx, hx]) for (const z of [-hz, hz]) disc(d, x, h + 0.07, z, 0.055, 8);
   const top = h - 0.06;
   if (seed > 0.55) {
     // Beans climb over arches of brass.

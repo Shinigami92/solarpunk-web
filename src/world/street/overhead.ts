@@ -71,9 +71,10 @@ export function garland(d: Draft, rng: Random, seed: number, right: number, left
     for (const side of [1, -1]) {
       const a = d.vertex(x - w, y - 0.01, z + side * 0.004, 0, 0, side, 0, 0);
       const b = d.vertex(x + w, y - 0.01, z + side * 0.004, 0, 0, side, w * 2, 0);
-      const c = d.vertex(x + w * 0.8, y - h * 0.55, z + blow * 0.5, 0, 0, side, w * 1.8, h * 0.55);
-      const e = d.vertex(x, y - h, z + blow, 0, 0, side, w, h);
-      const f = d.vertex(x - w * 0.8, y - h * 0.55, z + blow * 0.5, 0, 0, side, 0, h * 0.55);
+      const middle = z + blow * 0.5 + side * 0.004;
+      const c = d.vertex(x + w * 0.8, y - h * 0.55, middle, 0, 0, side, w * 1.8, h * 0.55);
+      const e = d.vertex(x, y - h, z + blow + side * 0.004, 0, 0, side, w, h);
+      const f = d.vertex(x - w * 0.8, y - h * 0.55, middle, 0, 0, side, 0, h * 0.55);
       for (const [p, q, r] of [
         [a, f, c],
         [a, c, b],

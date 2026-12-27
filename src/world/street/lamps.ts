@@ -151,6 +151,8 @@ export function buildLamp(out: SurfaceBuilder, lamp: Lamp, lod: 0 | 1 | 2 | 3): 
     });
   d.use('ceramic', STEM, 0.1);
   leaf(0.03, 0.09, 1.14, true);
+  // The shade is wider than the light, so its underside shows around it.
+  if (lod === 0) leaf(0.02, 0.08, 1.14, false);
   d.use('emissive', GLOW, 0, 0.75);
   leaf(0.005, -0.05, 1, false);
 }

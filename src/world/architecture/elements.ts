@@ -813,10 +813,12 @@ export function drawCanopy(
     const [x, o] = superArc(t, 2.4);
     return [s + x * half * (0.55 + 0.45 * r), y + 0.16 * r * r - 0.1 * x * x + lift, depth * o * r];
   };
+  const rows = lod === 0 ? 3 : 1;
   use(pen, glass, 0.95);
-  pen.grid(lod === 0 ? 3 : 1, columns, (i, j) => point(j / columns, 1 - i / (lod === 0 ? 3 : 1)));
+  pen.grid(rows, columns, (i, j) => point(j / columns, 1 - i / rows));
   use(pen, glass, 0.55);
-  pen.grid(1, columns, (i, j) => point(j / columns, i, -0.02));
+  // The underside is flat, so it has to hang lower at the wall to stay below the curved top.
+  pen.grid(1, columns, (i, j) => point(j / columns, i, i ? -0.02 : -0.1), undefined, true);
   if (lod > 0) return;
   use(pen, metal, 0.9);
   for (const t of [0.25, 0.5, 0.75]) {
@@ -850,16 +852,34 @@ export function drawAwning(
     const b = s0 + ((s1 - s0) * (i + 1)) / count;
     const m = (a + b) / 2;
     const cloth = paint('fabric', colors[i % 2]!, 0.4);
-    const rows = lod === 0 ? 3 : 1;
+    const rows = lod === 0 ? 2 : 1;
     use(pen, cloth, 1);
     pen.grid(rows, 1, (r, c): Spot => {
       const t = 1 - r / rows;
       return [c ? b : a, drop(t), 0.05 + depth * t];
     });
-    pen.quad([a, h - 0.12, e], [m, h - 0.18, e], [m, h, e], [a, h, e]);
-    pen.quad([m, h - 0.18, e], [b, h - 0.12, e], [b, h, e], [m, h, e]);
+    // The edge hangs freely, so people below the awning see its back.
+    const hem = [
+      [a, h - 0.12],
+      [m, h - 0.18],
+      [b, h - 0.12],
+      [b, h],
+      [a, h],
+    ] as const;
+    for (const side of lod === 0 ? [1, -1] : [1]) {
+      const o = side > 0 ? e : e - 0.004;
+      const [first, ...rest] = hem.map(([s, v]) => pen.v(s, v, o, 0, 0, side, s, v));
+      for (let k = 1; k < rest.length; k++) {
+        const [p, q] = side > 0 ? [k - 1, k] : [k, k - 1];
+        pen.out.triangle(first!, rest[p]!, rest[q]!);
+      }
+    }
+    // The lining hangs right below.
     use(pen, cloth, 0.55);
-    pen.quad([a, y - 0.02, 0.05], [b, y - 0.02, 0.05], [b, h - 0.01, e], [a, h - 0.01, e]);
+    pen.grid(rows, 1, (r, c): Spot => {
+      const t = r / rows;
+      return [c ? b : a, drop(t) - 0.02, 0.05 + depth * t];
+    });
   }
 }
 
@@ -1021,7 +1041,12 @@ export function drawLouvres(
     use(pen, SOLAR, 1, 0.4);
     pen.quad([s0, low, e], [s1, low, e], [s1, high, o], [s0, high, o]);
     use(pen, metal, 0.5, 0.4);
-    pen.quad([s1, low, e], [s0, low, e], [s0, high, o], [s1, high, o]);
+    pen.quad(
+      [s1, low, e - 0.004],
+      [s0, low, e - 0.004],
+      [s0, high, o - 0.004],
+      [s1, high, o - 0.004],
+    );
   }
   use(pen, metal, 0.9, 0.4);
   const reach = 0.1 + 0.16 * fins;

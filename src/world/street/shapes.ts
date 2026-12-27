@@ -22,7 +22,7 @@ export const line =
   (ax: number, az: number, bx: number, bz: number): Path =>
   (t) => [ax + (bx - ax) * t, az + (bz - az) * t];
 
-/** Flat convex polygon that faces the given direction. */
+/** Flat polygon that faces the given direction. Its outline may have dents. */
 export function face(d: Draft, points: readonly Vec3[], nx: number, ny: number, nz: number): void {
   let x = 0;
   let y = 0;
@@ -40,9 +40,33 @@ export function face(d: Draft, points: readonly Vec3[], nx: number, ny: number, 
   for (const [px, py, pz] of points) {
     d.vertex(px, py, pz, nx, ny, nz, lying ? px : px * nz - pz * nx, lying ? pz : py);
   }
-  for (let i = 1; i < points.length - 1; i++) {
-    if (front) d.out.triangle(first, first + i, first + i + 1);
-    else d.out.triangle(first, first + i + 1, first + i);
+  // Counter-clockwise as seen from the front
+  const rest = points.map((_, i) => (front ? i : points.length - 1 - i));
+  const turn = (a: Vec3, b: Vec3, c: Vec3): number => {
+    const ux = b[0] - a[0];
+    const uy = b[1] - a[1];
+    const uz = b[2] - a[2];
+    const wx = c[0] - a[0];
+    const wy = c[1] - a[1];
+    const wz = c[2] - a[2];
+    return (uy * wz - uz * wy) * nx + (uz * wx - ux * wz) * ny + (ux * wy - uy * wx) * nz;
+  };
+  while (rest.length > 2) {
+    // Cuts off a corner that no other point lies in.
+    const at = (k: number): Vec3 => points[rest[k % rest.length]!]!;
+    let k = 1;
+    for (let i = 1; i <= rest.length; i++) {
+      const [a, b, c] = [at(i - 1), at(i), at(i + 1)];
+      if (turn(a, b, c) < 1e-9) continue;
+      const inside = (p: Vec3): boolean =>
+        turn(a, b, p) > 1e-9 && turn(b, c, p) > 1e-9 && turn(c, a, p) > 1e-9;
+      if (rest.some((n) => inside(points[n]!))) continue;
+      k = i % rest.length;
+      break;
+    }
+    const near = (step: number): number => first + rest[(k + step + rest.length) % rest.length]!;
+    d.out.triangle(near(-1), near(0), near(1));
+    rest.splice(k, 1);
   }
 }
 
@@ -139,11 +163,14 @@ export function lathe(
   {
     sharp = false,
     plain = false,
+    flip = false,
     shape = () => 1,
   }: {
     sharp?: boolean;
     /** Small pieces are cast in one, so they show no joints between panels. */
     plain?: boolean;
+    /** Splits the cells along their other diagonal. */
+    flip?: boolean;
     shape?: (angle: number, t: number) => number;
   } = {},
 ): void {
@@ -155,7 +182,7 @@ export function lathe(
         run[j - 1]! + Math.hypot(part[j]![0] - part[j - 1]![0], part[j]![1] - part[j - 1]![1]),
       );
     }
-    d.grid(sides, part.length - 1, true, (i, j, p) => {
+    const at = (i: number, j: number, p: Float64Array): void => {
       const a = -((i % sides) / sides) * TAU;
       const r = part[j]![0] * shape(a, part.length > 1 ? j / (part.length - 1) : 0);
       p[0] = x + Math.cos(a) * r;
@@ -163,7 +190,8 @@ export function lathe(
       p[2] = z + Math.sin(a) * r;
       p[3] = plain ? 0.15 + (i / sides) * 0.9 : (i / sides) * TAU * wide;
       p[4] = run[j]!;
-    });
+    };
+    d.grid(sides, part.length - 1, true, at, undefined, flip);
   };
   if (!sharp) return draw(profile, 0);
   let from = 0;
@@ -187,6 +215,8 @@ export function pole(
   normal: Vec3 = [1, 0, 0],
 ): void {
   const rows = points.length - 1;
+  const [head, tail] = [points[0]!, points[rows]!];
+  const loop = Math.hypot(head[0] - tail[0], head[1] - tail[1], head[2] - tail[2]) < 1e-4;
   const run = [0];
   for (let j = 1; j <= rows; j++) {
     const a = points[j - 1]!;
@@ -195,8 +225,8 @@ export function pole(
   }
   d.grid(sides, rows, true, (i, j, p) => {
     const c = points[j]!;
-    const a = points[Math.max(0, j - 1)]!;
-    const b = points[Math.min(rows, j + 1)]!;
+    const a = points[j > 0 ? j - 1 : loop ? rows - 1 : 0]!;
+    const b = points[j < rows ? j + 1 : loop ? 1 : rows]!;
     const tx = b[0] - a[0];
     const ty = b[1] - a[1];
     const tz = b[2] - a[2];
@@ -404,6 +434,7 @@ export function drawLeaf(
     },
     front,
     back,
+    'sharp',
   );
 }
 

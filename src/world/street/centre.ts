@@ -1372,6 +1372,7 @@ export function stall(d: Draft, rng: Random, seed: number): void {
     },
     cloth,
     cloth,
+    'rim',
   );
   d.sheet(
     d.by(40, 8, 1, 1),
@@ -1388,6 +1389,7 @@ export function stall(d: Draft, rng: Random, seed: number): void {
     },
     cloth,
     cloth,
+    'rim',
   );
   // Counter that swings forward in the middle
   const steps = d.by(10, 3, 1, 1);
@@ -1424,6 +1426,15 @@ export function stall(d: Draft, rng: Random, seed: number): void {
     d.quad(p(-hx, 0, hz), p(hx, 0, hz), p(hx, 0.15, hz), p(-hx, 0.15, hz));
     d.quad(p(hx, 0, -hz), p(-hx, 0, -hz), p(-hx, 0.15, -hz), p(hx, 0.15, -hz));
     d.quad(p(-hx, 0, -hz), p(-hx, 0, hz), p(-hx, 0.15, hz), p(-hx, 0.15, -hz));
+    if (d.lod === 0) {
+      // The bottom shows behind the leaning crate, and the inside of its walls above the goods.
+      d.quad(p(hx, 0, -hz), p(hx, 0, hz), p(-hx, 0, hz), p(-hx, 0, -hz));
+      const [ix, iz] = [hx - 0.012, hz - 0.012];
+      d.quad(p(ix, 0.06, -iz), p(ix, 0.06, iz), p(hx, 0.15, hz), p(hx, 0.15, -hz));
+      d.quad(p(ix, 0.06, iz), p(-ix, 0.06, iz), p(-hx, 0.15, hz), p(hx, 0.15, hz));
+      d.quad(p(-ix, 0.06, -iz), p(ix, 0.06, -iz), p(hx, 0.15, -hz), p(-hx, 0.15, -hz));
+      d.quad(p(-ix, 0.06, iz), p(-ix, 0.06, -iz), p(-hx, 0.15, -hz), p(-hx, 0.15, hz));
+    }
     const goods =
       trade === 0 ? rng.pick(fruit) : trade === 2 ? ([0.8, 0.5, 0.26] as const) : rng.pick(fruit);
     d.use('ceramic', goods, 0.1, rng.next());
@@ -1480,7 +1491,17 @@ export function stall(d: Draft, rng: Random, seed: number): void {
         r,
         d.by(7, 3, 3, 3),
       );
-      if (d.lod === 0) disc(d, 0.6, 0.9, z, 0.01, 3);
+      if (d.lod > 0) continue;
+      for (const [x, side] of [
+        [0.35, -1],
+        [0.93, 1],
+      ] as const) {
+        const end = Array.from({ length: 7 }, (_, i): Vec3 => {
+          const a = (i / 7) * TAU;
+          return [x, 0.92 + r + Math.sin(a) * r, z + Math.cos(a) * r];
+        });
+        face(d, end, side, 0, 0);
+      }
     }
   }
   // Goods in stock behind the counter
@@ -1842,6 +1863,7 @@ export function deck(d: Draft, rng: Random, seed: number): void {
       },
       () => shell(d),
       () => shell(d),
+      'rim',
     );
     d.use('fabric', tint, 0.1, 0.3 + side * 0.1);
     d.sheet(
@@ -1858,6 +1880,7 @@ export function deck(d: Draft, rng: Random, seed: number): void {
       },
       () => d.use('fabric', tint, 0.1, 0.3 + side * 0.1),
       () => d.use('fabric', tint, 0.1, 0.3 + side * 0.1),
+      'rim',
     );
     shell(d);
     d.block(0.75, h, z, 0.05, h + 0.36, 0.2);

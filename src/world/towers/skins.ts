@@ -54,7 +54,17 @@ export interface Ribs {
   proud: (i: number, y: number) => number;
   /** Points across the rib: 4 is a rounded bar, 3 a ridge, 2 a flat strip. */
   points?: number;
+  /** Heights between which the rib stands free, so that its back shows. */
+  free?: readonly (readonly [from: number, to: number])[];
 }
+
+/** Heights at which nothing stands behind the skin: the open gardens and the crown. */
+const openings = ({ height, terraces }: Design): [from: number, to: number][] => [
+  ...terraces
+    .filter((terrace) => terrace.core)
+    .map(({ y, headroom }): [number, number] => [y, y + headroom]),
+  [height, Infinity],
+];
 
 /** Bars that follow the facade from bottom to top. */
 export function ribs(d: Draft, r: Ribs): void {
@@ -67,7 +77,7 @@ export function ribs(d: Draft, r: Ribs): void {
     let proud = 0;
     let q = 0;
     let length = 0;
-    d.grid(points - 1, rows, false, (k, j, p) => {
+    const at = (k: number, j: number, p: Float64Array): void => {
       const y = r.heights[j]!;
       if (row !== j) {
         row = j;
@@ -78,15 +88,26 @@ export function ribs(d: Draft, r: Ribs): void {
       }
       const t = (k / (points - 1)) * 2 - 1;
       const outer = points === 2 ? true : Math.abs(t) < 0.9;
-      const at = locate(plans[j]!, q, outer ? proud : -0.15, s);
+      const edge = locate(plans[j]!, q, outer ? proud : -0.15, s);
       const side = points === 4 ? (outer ? t * 2.1 : t) * half : t * half;
-      p[0] = at.x + at.nz * side;
+      p[0] = edge.x + edge.nz * side;
       p[1] = y;
-      p[2] = at.z - at.nx * side;
+      p[2] = edge.z - edge.nx * side;
       p[3] = side;
       p[4] = length;
       p[5] = outer ? 1 : 0.6;
-    });
+    };
+    d.grid(points - 1, rows, false, at);
+    if (d.lod > 0) continue;
+    for (const [low, high] of r.free ?? []) {
+      const first = Math.max(
+        0,
+        r.heights.findLastIndex((y) => y <= low),
+      );
+      const end = r.heights.findIndex((y) => y >= high);
+      const count = (end < 0 ? rows : end) - first;
+      if (count > 0) d.grid(1, count, false, (k, j, p) => at(k ? 0 : points - 1, first + j, p));
+    }
   }
 }
 
@@ -492,6 +513,7 @@ export function structure(d: Draft, design: Design): void {
           (every > 1 ? every * 0.8 : 1) *
           (y > top - 0.1 ? 0.3 : 1),
         proud: (_, y) => (y < BASE ? 0.15 : 0.85 + (y > height ? ((y - height) / extra) * 1.3 : 0)),
+        free: openings(design),
       });
     }
     d.use('lightline', palette.glow, 0, 0.85);
@@ -636,6 +658,7 @@ function bones(d: Draft, design: Design): void {
     },
     // Their feet dive into the beam above the arcade.
     proud: (_, y) => (y < BASE ? 0.15 : 0.95 - 0.25 * ((y - BASE) / lift)),
+    free: openings(design),
   });
   // A ring holds the tips together.
   const tip = plan(end);
