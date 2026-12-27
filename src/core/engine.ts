@@ -130,9 +130,12 @@ export async function createGame(
       sound.audio.land(speed / 20);
     },
     splash: () => {
-      rig.cut();
+      const { x, z } = player.position;
+      motion.spark(x, 0.15, z, 0xd8f4ff, 1.1);
       sound.audio.splash();
     },
+    stroke: () => sound.audio.stroke(),
+    rescue: () => rig.cut(),
     jump: () => sound.audio.jump(),
     gust: () => {
       const { x, y, z } = player.position;

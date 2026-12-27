@@ -1,7 +1,7 @@
 import type { PerspectiveCamera } from 'three/webgpu';
 import { CONFIG } from '../config.ts';
 import { clamp, lerp } from '../world/random.ts';
-import type { Player } from './player.ts';
+import type { Mode, Player } from './player.ts';
 
 /** Turns the player's movement into a camera that has weight. */
 export class CameraRig {
@@ -55,7 +55,8 @@ export class CameraRig {
     if (!Number.isFinite(this.smoothY) || Math.abs(y - this.smoothY) > 1.2) this.smoothY = y;
     this.smoothY = lerp(this.smoothY, y, 1 - Math.exp(-follow * delta));
 
-    const eye = mode === 'ride' ? 1.72 : mode === 'glide' ? 1.45 : CONFIG.camera.eyeHeight;
+    const eyes: Partial<Record<Mode, number>> = { ride: 1.72, glide: 1.45, swim: 1.62 };
+    const eye = eyes[mode] ?? CONFIG.camera.eyeHeight;
     this.height = lerp(this.height, eye, 1 - Math.exp(-9 * delta));
     this.dipSpeed += (-this.dip * 190 - this.dipSpeed * 20) * delta;
     this.dip = clamp(this.dip + this.dipSpeed * delta, -0.35, 0.1);

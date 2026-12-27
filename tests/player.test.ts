@@ -134,14 +134,11 @@ describe('player', () => {
     expect(highest(1)).toBeLessThan(22);
   });
 
-  it('returns to dry land after falling into the river', () => {
+  it('returns to the last safe place after falling out of the world', () => {
     const player = spawn(-160, 0);
     const safe = { ...player.safe };
-    player.position.x = -205;
-    player.position.y = -1;
-    player.position.z = 180;
-    physics.surround(-205, 180);
-    physics.place(-205, -1, 180);
+    player.position.y = -45;
+    physics.place(-160, -45, 0);
     for (let i = 0; i < 10; i++) player.step(STEP, intent(), 0, 0);
     expect(Math.hypot(player.position.x - safe.x, player.position.z - safe.z)).toBeLessThan(1);
     expect(player.position.y).toBeGreaterThan(0);

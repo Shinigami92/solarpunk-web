@@ -3,19 +3,24 @@ import { clamp, lerp } from '../world/random.ts';
 import type { Intent } from './input.ts';
 import { BODY, type Physics } from './physics.ts';
 
-export type Mode = 'walk' | 'ride' | 'glide' | 'climb' | 'lift';
+export type Mode = 'walk' | 'ride' | 'glide' | 'climb' | 'lift' | 'swim';
 
 export interface PlayerEvents {
   jump(): void;
   land(speed: number): void;
   step(): void;
+  /** Falls into the water. */
   splash(): void;
+  stroke(): void;
+  /** Is put back, after falling out of the world. */
+  rescue(): void;
   gust(): void;
   mode(mode: Mode): void;
 }
 
-const { walk, ride, glide } = CONFIG;
-const WATER_DEPTH = -0.75;
+const { walk, ride, glide, swim } = CONFIG;
+/** The ground ends here. */
+const EDGE = 1272;
 
 const distance3 = (
   a: { x: number; y: number; z: number },
@@ -57,8 +62,23 @@ export class Player {
   private airTime = 0;
   private stride = 0;
   private safeTimer = 0;
+  private swimTime = 0;
+  /** True in the water and while climbing out of it. */
+  private dripping = false;
   private speed = 0;
-  private climb = { time: 0, x: 0, y: 0, z: 0, fromX: 0, fromY: 0, fromZ: 0 };
+  private climb = {
+    time: 0,
+    duration: 1,
+    x: 0,
+    y: 0,
+    z: 0,
+    fromX: 0,
+    fromY: 0,
+    fromZ: 0,
+    /** Way back from the wall at first, to get around an edge that sticks out. */
+    backX: 0,
+    backZ: 0,
+  };
 
   constructor(physics: Physics, events: Partial<PlayerEvents> = {}) {
     this.physics = physics;
@@ -78,6 +98,7 @@ export class Player {
     this.airTime = 0;
     this.gustTime = 0;
     this.gustReady = true;
+    this.dripping = false;
     this.setMode('walk');
   }
 
@@ -169,11 +190,12 @@ export class Player {
     if (intent.bicycle) this.toggleBicycle(yaw);
     if (this.mode === 'ride') this.stepRide(delta, intent, yaw);
     else if (this.mode === 'glide') this.stepGlide(delta, intent, yaw, pitch);
+    else if (this.mode === 'swim') this.stepSwim(delta, intent, yaw);
     else this.stepWalk(delta, intent, yaw);
     // Reaching the top of a trellis starts a climb in the middle of the step.
     if (this.isClimbing()) return;
 
-    this.physics.setSnap(this.velocity.y <= 0 && this.mode !== 'glide');
+    this.physics.setSnap(this.velocity.y <= 0 && this.mode !== 'glide' && this.mode !== 'swim');
     const { velocity } = this;
     // Pressing down hard would keep the body from getting over low edges.
     if (this.grounded && this.mode !== 'glide') velocity.y = Math.max(velocity.y, -0.5);
@@ -203,6 +225,26 @@ export class Player {
   }
 
   private updateGround(delta: number, fall: number): void {
+    if (this.mode === 'swim') {
+      this.grounded = false;
+      this.airTime = 0;
+      this.sinceGround = Infinity;
+      this.stride += this.groundSpeed * delta;
+      if (this.stride > 2.6) {
+        this.stride = 0;
+        this.events.stroke?.();
+      }
+      // The bed rises towards a flat shore.
+      if (!this.physics.grounded || (this.position.y < swim.end && !this.rises())) return;
+      this.setMode('walk');
+    } else if (
+      this.position.y < swim.start &&
+      this.velocity.y <= 0 &&
+      !(this.physics.grounded && this.mode === 'walk' && this.rises())
+    ) {
+      this.startSwim();
+    }
+    if (this.mode === 'swim') return;
     const wasGrounded = this.grounded;
     this.grounded = this.physics.grounded && fall <= 0.01;
     if (this.grounded) {
@@ -211,6 +253,8 @@ export class Player {
       this.sinceGround = 0;
       this.airTime = 0;
       this.gustReady = true;
+      // Whoever stands in the water may climb out as well.
+      this.dripping = this.position.y < 0.1;
       this.stride += this.groundSpeed * delta;
       if (this.mode === 'walk' && this.stride > 2.1 + this.groundSpeed * 0.08) {
         this.stride = 0;
@@ -234,7 +278,9 @@ export class Player {
 
   private stepWalk(delta: number, intent: Intent, yaw: number): void {
     const { velocity } = this;
-    const speed = intent.sprint ? walk.sprint : walk.speed;
+    // Wading is slower the deeper the water is.
+    const wade = 1 - 0.5 * clamp(-this.position.y / 1.1, 0, 1);
+    const speed = (intent.sprint ? walk.sprint : walk.speed) * wade;
     const sin = Math.sin(yaw);
     const cos = Math.cos(yaw);
     const wantX = (intent.moveX * cos - intent.moveZ * sin) * speed;
@@ -259,7 +305,12 @@ export class Player {
       this.sinceGround = 0;
       return;
     }
-    if (intent.moveZ !== 0 && this.ladder(x, y, z, yaw) && !(this.grounded && intent.moveZ < 0)) {
+    const wet = this.dripping && intent.moveZ > 0 && this.bank(yaw);
+    if (this.dripping && intent.moveZ > 0 && this.leaves(yaw)) return;
+    if (
+      wet ||
+      (intent.moveZ !== 0 && this.ladder(x, y, z, yaw) && !(this.grounded && intent.moveZ < 0))
+    ) {
       velocity.y = intent.moveZ * (intent.sprint ? 4.6 : 3.4);
       velocity.x *= 0.4;
       velocity.z *= 0.4;
@@ -276,6 +327,122 @@ export class Player {
     // Releasing the button early gives a shorter jump.
     const gravity = velocity.y > 0 && !intent.jumpHeld ? walk.gravity * 1.9 : walk.gravity;
     velocity.y = Math.max(-50, velocity.y - gravity * delta);
+  }
+
+  private startSwim(): void {
+    const { velocity } = this;
+    if (velocity.y < -2.5) this.events.splash?.();
+    // The water stops a fall at once, so that the view stays above it.
+    velocity.y = Math.max(velocity.y, -4);
+    this.swimTime = this.stride = this.speed = 0;
+    this.dripping = false;
+    this.setMode('swim');
+  }
+
+  private stepSwim(delta: number, intent: Intent, yaw: number): void {
+    const { velocity, position } = this;
+    this.sinceJump = Infinity;
+    this.heading = yaw;
+    this.lean = lerp(this.lean, 0, 1 - Math.exp(-5 * delta));
+    const leave = intent.moveZ > 0 && this.bank(yaw);
+    if (intent.moveZ > 0 && this.leaves(yaw)) return;
+    if (leave || this.updraft(position.x, position.y, position.z) > 6) {
+      this.dripping = leave;
+      velocity.y = swim.climb;
+      this.setMode('walk');
+      return;
+    }
+    this.swimTime += delta;
+    const speed = intent.sprint ? swim.sprint : swim.speed;
+    const sin = Math.sin(yaw);
+    const cos = Math.cos(yaw);
+    let wantX = (intent.moveX * cos - intent.moveZ * sin) * speed;
+    let wantZ = (-intent.moveX * sin - intent.moveZ * cos) * speed;
+    const out = Math.max(Math.abs(position.x), Math.abs(position.z)) - swim.limit;
+    if (out > 0) {
+      const push = (clamp(out / 25, 0, 1) * 6) / Math.hypot(position.x, position.z);
+      wantX -= position.x * push;
+      wantZ -= position.z * push;
+    }
+    const dx = wantX - velocity.x;
+    const dz = wantZ - velocity.z;
+    const share = Math.min(1, (swim.acceleration * delta) / (Math.hypot(dx, dz) || 1));
+    velocity.x += dx * share;
+    velocity.z += dz * share;
+    const level = swim.float + Math.sin(this.swimTime * 1.7) * 0.04;
+    const rise = clamp((level - position.y) * 4, -2, 2.4);
+    velocity.y = lerp(velocity.y, rise, 1 - Math.exp(-10 * delta));
+  }
+
+  /** Whether the bed gets higher in the direction of the view. */
+  private rises(): boolean {
+    const { x, y, z } = this.position;
+    const dx = -Math.sin(this.heading);
+    const dz = -Math.cos(this.heading);
+    return this.physics.ray(x, y + 0.3, z, dx, 0, dz, BODY.radius + 0.7) !== null;
+  }
+
+  /** Leaves the water when a wall is ahead, or a shore below an edge that is in the way. */
+  private leaves(yaw: number): boolean {
+    const { x, y, z } = this.position;
+    const covered = (): boolean =>
+      this.rises() && this.physics.ray(x, y + 1, z, 0, 1, 0, 1.2) !== null;
+    return (this.bank(yaw) || covered()) && this.tryLeave(yaw);
+  }
+
+  /** Pulls the player out of the water onto the quay or the bank. */
+  private tryLeave(yaw: number): boolean {
+    const { x, y, z } = this.position;
+    const { physics } = this;
+    const dx = -Math.sin(yaw);
+    const dz = -Math.cos(yaw);
+    const top = y + swim.highest + 0.5;
+    const level = (ahead: number): number | null => {
+      const down = physics.ray(x + dx * ahead, top, z + dz * ahead, 0, -1, 0, swim.highest);
+      return down === null ? null : top - down;
+    };
+    // Edges of quays stick out a little.
+    const backX = -dx * 0.6;
+    const backZ = -dz * 0.6;
+    for (let ahead = 0.5; ahead < 3.2; ahead += 0.3) {
+      const ledge = level(ahead);
+      const behind = level(ahead + 0.35);
+      if (ledge === null || behind === null || ledge - y < 0.5) continue;
+      if (Math.abs(behind - ledge) > 0.3) continue;
+      const free = ledge - y + BODY.height;
+      if (physics.ray(x + backX, y + 1, z + backZ, 0, 1, 0, free) !== null) return false;
+      this.climb = {
+        time: 0,
+        duration: walk.climbTime + (ledge - y) * 0.16,
+        x: x + dx * ahead,
+        y: ledge + 0.04,
+        z: z + dz * ahead,
+        fromX: x,
+        fromY: y,
+        fromZ: z,
+        backX,
+        backZ,
+      };
+      this.setMode('climb');
+      return true;
+    }
+    return false;
+  }
+
+  /** Whether a steep bank or a wall is right ahead. */
+  private bank(yaw: number): boolean {
+    const { x, y, z } = this.position;
+    const dx = -Math.sin(yaw);
+    const dz = -Math.cos(yaw);
+    const reach = BODY.radius + 0.4;
+    const ahead = (up: number, far: number): number | null =>
+      this.physics.ray(x, y + up, z, dx, 0, dz, far);
+    if (ahead(1.1, reach) !== null) return true;
+    const low = ahead(0.3, reach);
+    if (low === null) return false;
+    // On a gentle slope the second ray would get much further.
+    const above = ahead(0.5, reach + 0.3);
+    return above !== null && above - low < 0.17;
   }
 
   private startGlide(yaw: number): void {
@@ -392,6 +559,9 @@ export class Player {
     if (ledge - y < 0.5 || ledge - y > walk.climb) return;
     this.climb = {
       time: 0,
+      duration: walk.climbTime,
+      backX: 0,
+      backZ: 0,
       x: x + dx * ahead,
       y: ledge + 0.04,
       z: z + dz * ahead,
@@ -405,12 +575,13 @@ export class Player {
   private stepClimb(delta: number): void {
     const { climb, position, velocity } = this;
     climb.time += delta;
-    const t = Math.min(1, climb.time / walk.climbTime);
+    const t = Math.min(1, climb.time / climb.duration);
     const up = 1 - (1 - Math.min(1, t * 1.5)) ** 2;
     const over = clamp((t - 0.45) / 0.55, 0, 1);
-    position.x = lerp(climb.fromX, climb.x, over);
+    const back = Math.min(1, t * 5) * (1 - over);
+    position.x = lerp(climb.fromX, climb.x, over) + climb.backX * back;
     position.y = lerp(climb.fromY, climb.y, up);
-    position.z = lerp(climb.fromZ, climb.z, over);
+    position.z = lerp(climb.fromZ, climb.z, over) + climb.backZ * back;
     this.physics.place(position.x, position.y, position.z);
     if (t < 1) return;
     velocity.x *= 0.5;
@@ -421,7 +592,7 @@ export class Player {
     this.setMode('walk');
   }
 
-  /** Remembers dry ground and returns there from deep water or from below the world. */
+  /** Remembers dry ground and returns there from outside of the world. */
   private keepSafe(delta: number): void {
     const { position, safe } = this;
     this.safeTimer += delta;
@@ -431,10 +602,13 @@ export class Player {
       safe.y = position.y;
       safe.z = position.z;
     }
-    const lost = !Number.isFinite(position.x + position.y + position.z) || position.y < -40;
-    if (lost || position.y < WATER_DEPTH) {
+    const lost =
+      !Number.isFinite(position.x + position.y + position.z) ||
+      position.y < -40 ||
+      (this.mode === 'swim' && Math.max(Math.abs(position.x), Math.abs(position.z)) > EDGE);
+    if (lost) {
       const { x, y, z } = safe;
-      this.events.splash?.();
+      this.events.rescue?.();
       this.teleport(x, y + 0.1, z);
     }
   }

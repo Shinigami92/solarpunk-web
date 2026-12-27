@@ -55,11 +55,11 @@ interface Slab {
   length: number;
 }
 
-const slab = ({ x, y, z, angle, slope, width, length }: Slab): ColliderDesc => {
+const slab = ({ x, y, z, angle, slope, width, length }: Slab, half = 0.25): ColliderDesc => {
   const pitch = Math.atan(slope) / 2;
   const turn = -angle / 2;
-  return ColliderDesc.cuboid(length / 2, 0.25, width / 2)
-    .setTranslation(x, y - 0.25, z)
+  return ColliderDesc.cuboid(length / 2, half, width / 2)
+    .setTranslation(x, y - half, z)
     .setRotation({
       x: Math.sin(turn) * Math.sin(pitch),
       y: Math.sin(turn) * Math.cos(pitch),
@@ -215,7 +215,8 @@ export class Physics {
     forEachDeck(plan, cx, cz, (deck) => result.push(slab(deck)));
     for (const quay of plan.quays) {
       if (chunkIndex(quay.x) !== cx || chunkIndex(quay.z) !== cz) continue;
-      result.push(...quaySlabs(quay).map(slab));
+      // Down to the bed, so that nobody swims into the wall.
+      result.push(...quaySlabs(quay).map((strip) => slab(strip, 2)));
     }
     return result;
   }

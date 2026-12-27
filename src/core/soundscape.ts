@@ -118,7 +118,7 @@ export class Soundscape {
     state.z = z;
     state.yaw = yaw;
     state.pitch = pitch;
-    state.mode = player.mode === 'lift' ? 'walk' : player.mode;
+    state.mode = player.mode === 'lift' || player.mode === 'swim' ? 'walk' : player.mode;
     state.speed =
       player.mode === 'lift' || player.grounded
         ? player.groundSpeed

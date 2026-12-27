@@ -23,6 +23,21 @@ export const CONFIG = {
     climb: 2.2,
     climbTime: 0.34,
   },
+  swim: {
+    speed: 2.7,
+    sprint: 4.4,
+    acceleration: 9,
+    /** Height of the feet while the body floats, and heights where swimming starts and ends. */
+    float: -1.32,
+    start: -1.15,
+    end: -1.05,
+    /** Speed at which the player climbs a bank or a quay wall out of the water. */
+    climb: 3,
+    /** Highest edge that can be reached from the water, measured from the feet. */
+    highest: 6.5,
+    /** Distance from the middle of the world at which a current turns swimmers back. */
+    limit: 1060,
+  },
   ride: { speed: 10, sprint: 15, acceleration: 6, brake: 14, drag: 0.35, turn: 2.6, hop: 5.2 },
   glide: {
     launch: 9,

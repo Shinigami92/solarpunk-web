@@ -266,6 +266,11 @@ export class AudioEngine {
     this.effect('splash', 0.42, 0.3);
   }
 
+  /** Arms and legs of a swimmer. */
+  stroke(): void {
+    this.effect('splash', 0.09, 0.25, 0.82);
+  }
+
   glideStart(): void {
     this.effect('cloth-open', 0.3, 0.2);
   }
