@@ -37,7 +37,7 @@ export async function createLabCity(
     terrain: createTerrainMaterial({ surfaces, fields, awake, dusk }),
     structures: surfaces.createSurfaceMaterial({ awake, dusk }),
   });
-  scene.add(city.group, new LampLight(city.plan.lamps, fields, awake, dusk));
+  scene.add(city.group, new LampLight(city.plan, fields, awake, dusk));
   let plants: PlantField | undefined;
   if (!query.has('noplants')) {
     plants = new PlantField(await createPlantLibrary(renderer, { awake }));

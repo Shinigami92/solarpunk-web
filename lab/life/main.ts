@@ -43,6 +43,7 @@ const pipeline = new Pipeline(renderer, scene, camera, prepass, atmosphere, {
   occlusion: true,
   shafts: false,
   bloom: city !== undefined && !query.has('noglow'),
+  sharedDepth: true,
   effectScale: 0.5,
 });
 
