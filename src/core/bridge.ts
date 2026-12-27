@@ -88,6 +88,12 @@ export type MapPainter = (
   sharp: boolean,
 ) => void;
 
+/** A place on the map that the player can travel to. */
+export interface VisitedPlace extends Destination {
+  x: number;
+  z: number;
+}
+
 export interface Destination {
   id: string;
   name: string;
@@ -115,6 +121,8 @@ export interface GameCommands {
   apply(settings: Settings): void;
   /** The city as the player knows it at this moment. */
   openMap(): MapPainter;
+  /** Stone flowers that bloom. The player can go back to them at any time. */
+  visited(): VisitedPlace[];
   travelTo(id: string): void;
   hasSave(): boolean;
   /** Deletes the progress. The page has to be loaded again afterwards. */

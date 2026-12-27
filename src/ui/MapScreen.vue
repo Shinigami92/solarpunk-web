@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { useDevicePixelRatio, useElementSize, useEventListener } from '@vueuse/core';
-import { computed, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue';
-import type { Destination, GameHandle, MapView } from '../core/bridge.ts';
+import { computed, onBeforeUnmount, ref, shallowRef, useTemplateRef, watch } from 'vue';
+import type { Destination, GameHandle, MapView, VisitedPlace } from '../core/bridge.ts';
 import { clampView } from '../core/map.ts';
 
 const props = defineProps<{ game: GameHandle; destinations: Destination[] }>();
-defineEmits<{ close: []; travel: [id: string] }>();
+const emit = defineEmits<{ close: []; travel: [id: string] }>();
 
 const canvas = useTemplateRef<HTMLCanvasElement>('canvas');
 const { width } = useElementSize(canvas);
@@ -13,6 +13,10 @@ const { pixelRatio } = useDevicePixelRatio();
 const size = computed(() => Math.min(2400, Math.round(width.value * pixelRatio.value)));
 const view = ref<MapView>({ x: 0, z: 0, zoom: 1 });
 const paint = props.game.openMap();
+const visited = props.game.visited();
+/** Place under the pointer that the player can travel to. */
+const aim = shallowRef<VisitedPlace>();
+let dragged = 0;
 
 let frame = 0;
 let settle = 0;
@@ -67,9 +71,29 @@ useEventListener(
 );
 useEventListener(canvas, 'pointerdown', (event) => {
   canvas.value?.setPointerCapture(event.pointerId);
+  dragged = 0;
+});
+
+function placeAt({ clientX, clientY }: MouseEvent): VisitedPlace | undefined {
+  const box = canvas.value?.getBoundingClientRect();
+  if (!box) return undefined;
+  const { x, z, zoom } = view.value;
+  const step = metres(zoom);
+  const px = x + (clientX - box.left - box.width / 2) * step;
+  const pz = z + (clientY - box.top - box.height / 2) * step;
+  const away = (place: VisitedPlace): number => Math.hypot(place.x - px, place.z - pz) / step;
+  const near = visited.filter((place) => away(place) < 14);
+  return near.toSorted((a, b) => away(a) - away(b))[0];
+}
+
+useEventListener(canvas, 'click', (event) => {
+  const place = placeAt(event);
+  if (place && dragged < 6) emit('travel', place.id);
 });
 useEventListener(canvas, 'pointermove', (event) => {
+  aim.value = placeAt(event);
   if (event.buttons !== 1) return;
+  dragged += Math.abs(event.movementX) + Math.abs(event.movementY);
   const { x, z, zoom } = view.value;
   const step = metres(zoom);
   view.value = clampView({ x: x - event.movementX * step, z: z - event.movementY * step, zoom });
@@ -88,7 +112,7 @@ useEventListener(window, 'keydown', ({ key, metaKey, ctrlKey }) => {
       ref="canvas"
       :width="size"
       :height="size"
-      :class="{ zoomed: view.zoom > 1 }"
+      :class="{ zoomed: view.zoom > 1, aimed: aim }"
       aria-label="Map of the city"
       role="img"
     />
@@ -112,6 +136,9 @@ useEventListener(window, 'keydown', ({ key, metaKey, ctrlKey }) => {
           five sites. The pale blocks are skyscrapers with a lift.
         </p>
         <p>Scroll or pinch to zoom, drag to move.</p>
+        <p v-if="visited.length > 0" class="aim">
+          {{ aim ? `Travel to this flower, ${aim.name}` : 'Click a green dot to travel there.' }}
+        </p>
       </template>
       <button type="button" autofocus @click="$emit('close')">Back to the city</button>
     </aside>

@@ -9,6 +9,7 @@ import { City } from '../world/city.ts';
 import { Director } from '../gameplay/director.ts';
 import { BLOOM_RADIUS, createGoals } from '../gameplay/goals.ts';
 import { Progress, type Ability } from '../gameplay/state.ts';
+import { arrivalAt } from '../gameplay/travel.ts';
 import { Atmosphere } from '../rendering/atmosphere.ts';
 import { BloomTexture } from '../rendering/bloom-texture.ts';
 import { Gear } from '../rendering/gear.ts';
@@ -67,11 +68,15 @@ const SITE_LIGHT: Record<SiteId, number> = {
 
 const ABILITY_TEXT: Record<Ability, string> = {
   sense: 'Press Q to see seeds nearby, even through walls.',
-  updrafts: 'Golden ribbons of warm air rise over every flower you woke. Circle in them to climb.',
+  updrafts:
+    'It leads the others, and one after another they start on the hills. Golden ribbons of warm air rise over your flowers: circle in them to climb.',
   vines: 'Vines cover the houses that are awake. Walk against any of their walls to climb it.',
   lifts: 'Fountains in the canals lift you up to the roofs.',
   tram: 'Use any tram stop to travel between the districts.',
 };
+
+/** Start of the ids of stone flowers as destinations. */
+const FLOWER = 'flower-';
 
 export interface GameOptions {
   debug: boolean;
@@ -658,7 +663,26 @@ export async function createGame(
       rig.reducedMotion = reducedMotion;
     },
     openMap: () => createMapPainter(city.plan, director, input.yaw),
+    visited: () =>
+      goals.hearts
+        .filter((heart) => director.progress.hearts.has(heart.id))
+        .map(({ id, x, z, district }) => ({
+          id: `${FLOWER}${id}`,
+          name: DISTRICTS.find((d) => d.id === district)?.name ?? '',
+          x,
+          z,
+        })),
     travelTo(id) {
+      const heart = id.startsWith(FLOWER) && goals.hearts[Number(id.slice(FLOWER.length))];
+      if (heart) {
+        if (!director.progress.hearts.has(heart.id)) return;
+        const { x, y, z, yaw } = arrivalAt(city.plan, heart);
+        player.teleport(x, y, z);
+        input.yaw = yaw;
+        input.pitch = 0;
+        rig.cut();
+        return;
+      }
       const stop = DISTRICTS.find((district) => district.id === id);
       if (!stop || !director.progress.has('tram')) return;
       const x = stop.x + stop.square * 0.6 + 2;

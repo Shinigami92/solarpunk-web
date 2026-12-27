@@ -89,9 +89,17 @@ function openMap(stops: Destination[]): void {
   phase.value = 'map';
 }
 
+const veiled = ref(false);
+
+/** A short veil of light instead of a hard cut. */
 function travel(id: string): void {
-  game.value?.travelTo(id);
-  play();
+  if (veiled.value) return;
+  veiled.value = true;
+  window.setTimeout(() => {
+    game.value?.travelTo(id);
+    play();
+    window.setTimeout(() => (veiled.value = false), 200);
+  }, 240);
 }
 
 useGamepadMenu(
@@ -131,6 +139,9 @@ function reload(): void {
     @action="reload"
   />
   <Hud v-if="phase === 'playing' && game" :game="game" :state="hud" />
+  <Transition name="veil">
+    <div v-if="veiled" class="veil" />
+  </Transition>
   <ToastList v-if="game" :game="game" />
   <DebugOverlay v-if="debug && stats" :stats="stats" />
 </template>

@@ -303,6 +303,28 @@ kbd {
 .screen--map canvas.zoomed:active {
   cursor: grabbing;
 }
+.screen--map canvas.aimed {
+  cursor: pointer;
+}
+.screen--map .aim {
+  color: var(--mint);
+}
+.veil {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  background: #f4fff6;
+}
+.veil-enter-active {
+  transition: opacity 0.22s ease-in;
+}
+.veil-leave-active {
+  transition: opacity 1.1s ease-out;
+}
+.veil-enter-from,
+.veil-leave-to {
+  opacity: 0;
+}
 .screen--map aside {
   display: grid;
   gap: 0.8rem;
