@@ -1,0 +1,200 @@
+import { beforeAll, describe, expect, it } from 'vitest';
+import { Actors, SLOTS } from '../src/world/life/actors.ts';
+import { buildAirLoops, buildDroneLanes, buildFlocks } from '../src/world/life/air.ts';
+import { Crowd } from '../src/world/life/crowd.ts';
+import { bakeClips, step, STRIDE } from '../src/world/life/poses.ts';
+import { emptySample, sampleRoute, type Route } from '../src/world/life/routes.ts';
+import { Bikes, Boats } from '../src/world/life/traffic.ts';
+import { mustWait, sampleTrack, Trams } from '../src/world/life/tram.ts';
+import { createPlan, type CityPlan } from '../src/world/plan/plan.ts';
+
+const FAR = { x: 9999, y: 0, z: 9999 };
+const FRAME = 1 / 60;
+let plan: CityPlan;
+
+beforeAll(() => {
+  plan = createPlan();
+}, 60_000);
+
+/** Share of the points of all routes for which something is true. */
+function share(
+  routes: Iterable<Route>,
+  test: (x: number, y: number, z: number) => boolean,
+): number {
+  let hits = 0;
+  let total = 0;
+  for (const { x, y, z } of routes) {
+    for (let i = 0; i < x.length; i++) {
+      total++;
+      if (test(x[i]!, y[i]!, z[i]!)) hits++;
+    }
+  }
+  return hits / total;
+}
+
+describe('poses', () => {
+  it('keeps a foot in place while it stands on the ground', () => {
+    // The body moves one stride per cycle, so a standing foot has to move back just as fast.
+    for (let p = 0.12; p < 0.42; p += 0.02) {
+      const a = step(p);
+      const b = step(p + 0.01);
+      expect(b.at[2] - a.at[2]).toBeCloseTo(-STRIDE * 0.01, 2);
+    }
+  });
+
+  it('bakes finite numbers', () => {
+    expect(bakeClips().every(Number.isFinite)).toBe(true);
+  });
+});
+
+describe('actors', () => {
+  it('hands out every slot once and takes them back', () => {
+    const actors = new Actors();
+    const look = { outfit: 0, skin: 0, hair: 0, palette: 0, wears: 0, scale: 1, width: 1 };
+    const slots = Array.from({ length: SLOTS }, () => actors.add(look));
+    expect(new Set(slots).size).toBe(SLOTS);
+    expect(actors.add(look)).toBe(-1);
+    for (const slot of slots) actors.remove(slot);
+    expect(actors.available).toBe(SLOTS);
+    expect(actors.end).toBe(0);
+  });
+});
+
+describe('crowd', () => {
+  it('is the same after every start', () => {
+    const places = (): string =>
+      new Crowd(plan, new Actors(), 0.3).residents
+        .map(({ x, z }) => `${x.toFixed(2)} ${z.toFixed(2)}`)
+        .join();
+    expect(places()).toBe(places());
+  });
+
+  it('walks on streets and never in the water', () => {
+    const { residents } = new Crowd(plan, new Actors(), 1);
+    const routes = new Set(residents.flatMap(({ route }) => route ?? []));
+    expect(routes.size).toBeGreaterThan(100);
+    expect(share(routes, (x, _, z) => plan.streetEdge.sample(x, z) > 0.3)).toBeLessThan(0.005);
+    expect(share(routes, (x, y, z) => plan.water.edge.sample(x, z) < 0 && y < 1)).toBeLessThan(
+      0.0005,
+    );
+  });
+
+  it('is at least three times as large where the city blooms', () => {
+    const count = (bloom: number): number => {
+      const crowd = new Crowd(plan, new Actors(), 1);
+      for (let i = 0; i < 40; i++) {
+        crowd.update({ x: 0, y: 2, z: 0 }, FAR, FRAME, () => bloom);
+      }
+      return crowd.near.length;
+    };
+    const calm = count(0);
+    expect(calm).toBeGreaterThan(30);
+    expect(count(1)).toBeGreaterThan(calm * 3);
+  });
+
+  it('gives way to the player', () => {
+    const crowd = new Crowd(plan, new Actors(), 1);
+    const camera = { x: 0, y: 2, z: 0 };
+    crowd.update(camera, FAR, FRAME, () => 1);
+    for (let i = 0; i < 20; i++) crowd.update(camera, FAR, FRAME, () => 1);
+    const walker = crowd.near.find(({ role, still }) => role === 'walk' && still < 0.01)!;
+    const { route, at, reverse } = walker;
+    const ahead = sampleRoute(route!, at + (reverse ? -4 : 4), emptySample());
+    const player = { x: ahead.x, y: ahead.y, z: ahead.z };
+    let nearest = Infinity;
+    for (let i = 0; i < 60 * 12; i++) {
+      crowd.update(camera, player, FRAME, () => 1);
+      nearest = Math.min(nearest, Math.hypot(walker.x - player.x, walker.z - player.z));
+    }
+    expect(nearest).toBeLessThan(3);
+    expect(nearest).toBeGreaterThan(0.55);
+  });
+});
+
+describe('trams', () => {
+  it('run along both lines and stop at stations', () => {
+    const sim = new Trams(plan);
+    expect(sim.tracks).toHaveLength(2);
+    expect(sim.trams.length).toBeGreaterThanOrEqual(2);
+    const stopped = new Set<number>();
+    for (let i = 0; i < 60 * 240; i++) {
+      sim.update(FRAME, FAR);
+      sim.trams.forEach(({ speed }, t) => speed < 0.01 && stopped.add(t));
+    }
+    expect(stopped.size).toBe(sim.trams.length);
+  });
+
+  it('brake for the player', () => {
+    const sim = new Trams(plan);
+    const tram = sim.trams[0]!;
+    for (let i = 0; i < 60 * 60 && tram.speed < 5; i++) sim.update(FRAME, FAR);
+    expect(tram.speed).toBeGreaterThan(4);
+    const pose = { x: 0, y: 0, z: 0, dx: 0, dz: 0 };
+    const place = tram.at + tram.direction * 32;
+    const { x, y, z } = sampleTrack(tram.track, place, tram.direction, pose);
+    for (let i = 0; i < 60 * 15; i++) sim.update(FRAME, { x, y, z });
+    expect(tram.speed).toBeLessThan(0.1);
+    // The front is still before the player.
+    expect((place - tram.at) * tram.direction).toBeGreaterThan(1);
+  });
+
+  it('make people wait who are about to cross', () => {
+    const tram = { x: 0, z: 0, angle: 0, length: 9, width: 2.5, speed: 6 };
+    expect(mustWait([tram], 2.2, 12, -1, 0)).toBe(true);
+    expect(mustWait([tram], 2.2, 12, 1, 0)).toBe(false);
+    expect(mustWait([tram], 2.2, -12, -1, 0)).toBe(false);
+    expect(mustWait([tram], 0.5, 12, -1, 0)).toBe(false);
+  });
+});
+
+describe('traffic', () => {
+  it('keeps bicycles on streets', () => {
+    const { bikes } = new Bikes(plan, new Actors(), 38);
+    expect(bikes).toHaveLength(38);
+    const routes = new Set(bikes.map(({ route }) => route));
+    expect(share(routes, (x, _, z) => plan.streetEdge.sample(x, z) > 0)).toBeLessThan(0.01);
+  });
+
+  it('keeps boats on the water', () => {
+    const { boats } = new Boats(plan, new Actors(), 1);
+    expect(boats.length).toBeGreaterThanOrEqual(15);
+    for (const { route, kind } of boats) {
+      const beam = kind === 'ferry' ? 1.4 : 0.6;
+      expect(share([route], (x, _, z) => plan.water.edge.sample(x, z) > -beam)).toBe(0);
+    }
+  });
+
+  it('gives slots back when nobody is near', () => {
+    const actors = new Actors();
+    const bikes = new Bikes(plan, actors, 38);
+    const boats = new Boats(plan, actors, 1);
+    const { x, z } = bikes.bikes[0]!;
+    bikes.update({ x, y: 2, z }, FAR, FRAME, []);
+    boats.update({ x, y: 2, z }, FRAME);
+    expect(actors.available).toBeLessThan(SLOTS);
+    bikes.update(FAR, FAR, FRAME, []);
+    boats.update(FAR, FRAME);
+    expect(actors.available).toBe(SLOTS);
+  });
+});
+
+describe('sky', () => {
+  it('leads airships around towers', () => {
+    const towers = plan.lots.filter(({ roof, floors }) => roof === 'tower' && floors > 0);
+    for (const loop of buildAirLoops(plan)) {
+      for (const { x, y, z, floors, width, depth } of towers) {
+        if (y + floors * 3.4 < loop.y[0]! - 12) continue;
+        const radius = Math.min(width, depth) / 2;
+        expect(share([loop], (a, _, b) => Math.hypot(a - x, b - z) < radius + 12)).toBe(0);
+      }
+    }
+  });
+
+  it('finds lanes for drones and open sky for birds', () => {
+    expect(buildDroneLanes(plan, 130).length).toBeGreaterThanOrEqual(60);
+    for (const { radius, y } of buildFlocks(plan, 6)) {
+      expect(radius).toBeGreaterThanOrEqual(20);
+      expect(y).toBeGreaterThan(20);
+    }
+  });
+});

@@ -124,6 +124,17 @@ export class Player {
     this.teleport(position.x, position.y, position.z);
   }
 
+  /** Moves the player along with a tram or an airship. */
+  shift(x: number, y: number, z: number): void {
+    for (const point of [this.position, this.previous]) {
+      point.x += x;
+      point.y += y;
+      point.z += z;
+    }
+    const { position } = this;
+    this.physics.place(position.x, position.y, position.z);
+  }
+
   get groundSpeed(): number {
     return Math.hypot(this.velocity.x, this.velocity.z);
   }

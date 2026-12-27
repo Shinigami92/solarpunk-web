@@ -15,6 +15,8 @@ import { GoalView } from '../rendering/goal-view.ts';
 import { QUALITY, ResolutionGuard } from '../rendering/quality.ts';
 import { Motion } from '../rendering/motion.ts';
 import { useStillObjects } from '../rendering/still.ts';
+import { CityLife } from '../rendering/life/index.ts';
+import { Movers } from '../player/movers.ts';
 import { createPrepass, Pipeline } from '../rendering/pipeline.ts';
 import { Effects } from '../rendering/effects.ts';
 import { SkyLife } from '../rendering/sky-life.ts';
@@ -230,6 +232,18 @@ export async function createGame(
   const gear = new Gear();
   const motion = new Motion();
   scene.add(sky.group, effects.group, gear.group, motion.group, createSpaceElevator(atmosphere));
+  const life = new CityLife(renderer, city.plan, {
+    awake: (place) => bloom.at(place),
+    dusk: atmosphere.dusk,
+    amount: preset.life,
+  });
+  const movers = new Movers(physics, life.vehicles);
+  // Every tram has three sections. The one in the middle carries the sound.
+  sound.follow(life.vehicles.filter(({ kind }, i) => kind === 'tram' && i % 3 === 1));
+  /** Trams start to run when their site is restored. */
+  let power = director.progress.sites.has('tram') ? 1 : 0;
+  let passenger = false;
+  scene.add(life.group);
   const prepass = createPrepass(scene, camera);
   const water = createWater(atmosphere, { steps: 26, depth: prepass.depth as never, awake });
   scene.add(view.group, water);
@@ -353,6 +367,15 @@ export async function createGame(
     last = now;
     frames++;
     worstFrame = Math.max(worstFrame, delta);
+
+    const step = running ? Math.min(delta / 1000, 0.1) : 0;
+    if (director.progress.sites.has('tram')) power = Math.min(1, power + step / 6);
+    life.update(camera, player.position, step, power, (x, z) => director.bloom.at(x, z));
+    if (running) input.yaw += movers.update(player);
+    if (movers.riding === 'airship' && !passenger) {
+      passenger = true;
+      toast('Passenger of a sky whale', 'It circles above the city. Enjoy the view.', true);
+    }
 
     const { steps, alpha } = stepper.advance(running ? delta / 1000 : 0);
     for (let i = 0; i < steps; i++) {
@@ -479,6 +502,7 @@ export async function createGame(
         rig.cut();
       },
       release: () => sky.release(),
+      vehicles: life.vehicles,
       audio: sound.audio,
     });
     window.debugGame = debug;
@@ -524,6 +548,7 @@ export async function createGame(
       pipeline.dispose();
       lamps.dispose();
       plants.dispose();
+      life.dispose();
       grass.dispose();
       surfaces.dispose();
       atmosphere.dispose();

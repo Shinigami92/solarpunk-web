@@ -1,0 +1,474 @@
+import { foliage } from './foliage.ts';
+import {
+  Fn,
+  If,
+  abs,
+  cameraPosition,
+  float,
+  floor,
+  fract,
+  fwidth,
+  max,
+  min,
+  mix,
+  positionGeometry,
+  positionViewDirection,
+  normalView,
+  positionWorld,
+  select,
+  sin,
+  smoothstep,
+  step,
+  varying,
+  vec2,
+  vec3,
+  attribute,
+} from 'three/tsl';
+import {
+  BufferAttribute,
+  BufferGeometry,
+  Group,
+  Mesh,
+  MeshStandardNodeMaterial,
+  type Node,
+} from 'three/webgpu';
+import {
+  sampleTrack,
+  SECTION,
+  SECTIONS,
+  TRAM_WIDTH,
+  Trams,
+  type Track,
+  type TramPose,
+} from '../../world/life/tram.ts';
+import { lerp, smoothstep as smooth } from '../../world/random.ts';
+import { Moving, movingPosition, ownValues } from './moving.ts';
+import type { Vehicle } from './index.ts';
+import { Weave, type WeaveMesh } from './weave.ts';
+
+type F = Node<'float'>;
+type V3 = Node<'vec3'>;
+
+const HALF = TRAM_WIDTH / 2;
+const BOTTOM = 0.13;
+const TOP = 3.28;
+const KIND = { shell: 0, dark: 1, garden: 2, lamp: 3 } as const;
+const TAU = Math.PI * 2;
+
+const kind = (value: number) => (): number[] => [value];
+
+/** Outline of the tram: a rounded box that leans in towards the roof. */
+function outline(s: number, shrink: number): [number, number] {
+  const a = s * TAU;
+  const pow = (v: number): number => Math.sign(v) * Math.abs(v) ** 0.42;
+  const y = pow(Math.sin(a));
+  const x = pow(Math.cos(a)) * (1 - 0.1 * smooth(0.1, 1, y) - 0.05 * smooth(-0.3, -1, y));
+  return [x * HALF * shrink, (BOTTOM + TOP) / 2 + (y * (TOP - BOTTOM)) / 2];
+}
+
+function buildSection(cab: boolean): WeaveMesh {
+  const w = new Weave([['kind', 1]]);
+  const back = -SECTION / 2 + 0.22;
+  const front = cab ? SECTION / 2 - 2.1 : SECTION / 2 - 0.22;
+  const rows = cab ? 22 : 6;
+  w.grid(
+    rows,
+    56,
+    (t, s) => {
+      const body = cab ? 0.3 : 1;
+      if (t <= body) {
+        const [x, y] = outline(s, 1);
+        return [x, y, lerp(back, front, t / body)];
+      }
+      // The nose narrows in a long curve. It reaches farther at the bottom than at the roof.
+      const a = ((t - body) / (1 - body)) * (Math.PI / 2);
+      const shrink = Math.max(0.0001, Math.max(0, Math.cos(a)) ** 0.62);
+      const [x, y] = outline(s, 1);
+      const middle = 1.35;
+      const height = middle + (y - middle) * shrink;
+      const high = Math.max(0, (height - BOTTOM) / (TOP - BOTTOM));
+      const reach = 2.25 - 0.95 * high ** 1.5;
+      return [x * Math.max(0, Math.cos(a)) ** 0.5, height, front + Math.sin(a) * reach];
+    },
+    kind(KIND.shell),
+    { closed: true, flip: false },
+  );
+  // Folding joints between the sections.
+  for (const z of cab ? [-1] : [-1, 1]) {
+    w.grid(
+      7,
+      40,
+      (t, s) => {
+        const [x, y] = outline(s, 0.93 - (Math.round(t * 7) % 2) * 0.03);
+        const high = 1.8 + (y - 1.8) * 0.94;
+        return [x, high, z * (SECTION / 2 - 0.24 + t * 0.28)];
+      },
+      kind(KIND.dark),
+      { closed: true, flip: z < 0 },
+    );
+  }
+  // Wheels hide behind a skirt that ends above the street.
+  for (const z of cab ? [-2.3, 1.5] : [-2.4, 2.4]) {
+    w.block([0, 0.14, z], [0.98, 0.14, 0.95], kind(KIND.dark), 2, 0.3);
+  }
+  // A garden with solar cells around it on the roof.
+  const span = cab ? 2.2 : 3.6;
+  const middle = cab ? -1.5 : 0;
+  w.block([0, TOP + 0.03, middle], [0.78, 0.12, span + 0.2], kind(KIND.dark), 2, 0.35);
+  const bushes = cab ? 24 : 38;
+  for (let i = 0; i < bushes; i++) {
+    const u = (i + 0.5) / bushes;
+    const bump = 0.13 + 0.09 * Math.sin(i * 2.4) + 0.04 * Math.sin(i * 5.1);
+    w.block(
+      [0.52 * Math.sin(i * 3.7), TOP + 0.12, middle + lerp(-span, span, u)],
+      [0.24 + bump * 0.7, bump, 0.26 + bump * 0.6],
+      kind(KIND.garden),
+      3,
+      0.9,
+    );
+  }
+  if (cab) {
+    // The sun on the nose hides where the hull comes together.
+    w.block([0, 1.35, front + 2], [0.13, 0.13, 0.05], kind(KIND.lamp), 4, 1);
+    for (const x of [-1, 1]) {
+      w.block([x * 0.68, 0.84, SECTION / 2 - 0.24], [0.19, 0.045, 0.2], kind(KIND.lamp), 3, 0.7);
+    }
+  }
+  return w.build();
+}
+
+/** What is behind the windows: seats, people, a lit ceiling and the windows of the other side. */
+const cabin = Fn(([place, ray, dusk, seed]: [V3, V3, F, F]): V3 => {
+  const d = ray.toVar();
+  const side = select(d.x.greaterThan(0), float(1), float(-1)).toVar();
+  const far = float(1.12);
+  const toWall = side.mul(far).sub(place.x).div(d.x).abs().toVar();
+  const toCeiling = select(
+    d.y.greaterThan(0.001),
+    float(2.96).sub(place.y).div(max(d.y, 0.001)),
+    float(99),
+  ).toVar();
+  const toFloor = select(
+    d.y.lessThan(-0.001),
+    float(0.62).sub(place.y).div(min(d.y, -0.001)),
+    float(99),
+  ).toVar();
+  const t = min(toWall, min(toCeiling, toFloor)).toVar();
+  const hit = place.add(d.mul(t)).toVar();
+  const light = mix(float(0.4), 1.15, dusk);
+  const warm = vec3(1, 0.79, 0.52);
+  // Blurred houses below a bright sky.
+  const street = sin(hit.z.mul(0.9).add(seed.mul(5)))
+    .mul(0.12)
+    .add(sin(hit.z.mul(2.3)).mul(0.06));
+  const sky = smoothstep(1.55, 2.25, hit.y.add(street));
+  const outside = mix(
+    mix(vec3(0.3, 0.27, 0.22), vec3(0.6, 0.72, 0.8), sky),
+    mix(vec3(0.09, 0.05, 0.03), vec3(0.02, 0.035, 0.085), sky),
+    dusk,
+  );
+  const wall = mix(vec3(0.62, 0.52, 0.4), vec3(0.4, 0.22, 0.12), step(hit.y, 1.1));
+  const frame = step(0.045, fract(hit.z.div(1.55)).sub(0.5).abs().sub(0.5).negate().mul(1.55));
+  const open = step(1.2, hit.y).mul(step(hit.y, 2.62)).mul(frame);
+  const color = mix(wall.mul(light).mul(warm), outside, open).toVar();
+  If(toCeiling.equal(t), () => {
+    const strip = smoothstep(0.16, 0.12, hit.x.abs().sub(0.55).abs());
+    color.assign(mix(vec3(0.62, 0.55, 0.44).mul(light), warm.mul(mix(float(1.1), 5, dusk)), strip));
+  });
+  If(toFloor.equal(t), () => {
+    color.assign(vec3(0.16, 0.13, 0.1).mul(light));
+  });
+  // Two rows of seats with some passengers stand in the way.
+  for (const x of [0.62, -0.62]) {
+    const s = float(x).sub(place.x).div(d.x).toVar();
+    const p = place.add(d.mul(s)).toVar();
+    const cell = p.z.div(1.55).add(0.25).toVar();
+    const id = floor(cell);
+    const local = vec2(fract(cell).sub(0.5).mul(1.55), p.y).toVar();
+    const seat = max(abs(local.x).sub(0.27), abs(local.y.sub(1.02)).sub(0.34)).sub(0.09);
+    const who = fract(
+      sin(
+        id
+          .mul(12.99)
+          .add(seed.mul(7.7))
+          .add(x * 31),
+      ).mul(43758.5),
+    ).toVar();
+    // People are flat, so whoever looks along the rows must not see them.
+    const across = abs(d.x).greaterThan(0.5);
+    const head = vec2(local.x.sub(0.02), local.y.sub(1.94)).length().sub(0.115);
+    const body = vec2(local.x, max(abs(local.y.sub(1.52)).sub(0.14), 0))
+      .length()
+      .sub(0.2);
+    const inside = s.greaterThan(0).and(s.lessThan(t));
+    const cloth = vec3(fract(who.mul(17.3)), fract(who.mul(41.7)).mul(0.7), fract(who.mul(73.1)))
+      .mul(0.5)
+      .add(vec3(0.14, 0.1, 0.08));
+    If(inside.and(across).and(who.greaterThan(0.45)).and(head.lessThan(0)), () => {
+      const round = float(1).sub(head.add(0.115).div(0.115).pow(2)).max(0).sqrt();
+      color.assign(vec3(0.24, 0.13, 0.08).mul(light).mul(round.mul(0.9).add(0.35)));
+    });
+    If(inside.and(across).and(who.greaterThan(0.45)).and(body.lessThan(0)), () => {
+      const round = float(1).sub(body.add(0.2).div(0.2).pow(2)).max(0).sqrt();
+      color.assign(cloth.mul(light).mul(warm).mul(round.mul(0.7).add(0.25)));
+    });
+    If(inside.and(seat.lessThan(0)), () => {
+      const padding = smoothstep(0.6, 1.5, p.y).mul(0.7).add(0.15);
+      color.assign(vec3(0.07, 0.2, 0.19).mul(light).mul(padding));
+    });
+  }
+  return color;
+});
+
+function createMaterial(dusk: Node<'float'>): MeshStandardNodeMaterial {
+  const material = new MeshStandardNodeMaterial();
+  material.positionNode = movingPosition();
+  const p = varying(positionGeometry);
+  const part = varying(attribute<'float'>('kind', 'float'));
+  // View ray in the space of the section.
+  const rows = [0, 1, 2].map((i) => attribute<'vec4'>(`now${i}`, 'vec4').xyz);
+  const axisX = varying(vec3(rows[0]!.x, rows[1]!.x, rows[2]!.x));
+  const axisY = varying(vec3(rows[0]!.y, rows[1]!.y, rows[2]!.y));
+  const axisZ = varying(vec3(rows[0]!.z, rows[1]!.z, rows[2]!.z));
+  const away = positionWorld.sub(cameraPosition).normalize();
+  const ray = vec3(axisX.dot(away), axisY.dot(away), axisZ.dot(away));
+  const is = (value: number) => part.sub(value).abs().lessThan(0.5);
+  const soft = max(fwidth(p.y), 0.002);
+  const band = (from: number | F, to: number | F): F => {
+    const start = float(from as number) as unknown as F;
+    const end = float(to as number) as unknown as F;
+    return smoothstep(start.sub(soft), start.add(soft), p.y).mul(
+      smoothstep(end.add(soft), end.sub(soft), p.y),
+    ) as unknown as F;
+  };
+  const cabFront = ownValues.x;
+  const nose = smoothstep(2.5, 3.6, p.z).mul(cabFront);
+  // The windows swing up behind the nose, like a wave.
+  const low = mix(float(1.18), 1.36, nose);
+  const high = mix(float(2.72), 2.62, nose);
+  const pillar = smoothstep(0.045, 0.03, fract(p.z.div(3.1).add(0.5)).sub(0.5).abs().mul(3.1)).mul(
+    nose.oneMinus(),
+  );
+  const glass = band(low, high)
+    .mul(pillar.oneMinus())
+    .mul(select(is(KIND.shell), float(1), float(0)));
+  const isGlass = glass.greaterThan(0.5);
+  const roof = smoothstep(3.02, 3.06, p.y);
+  const cells = smoothstep(0.03, 0.05, fract(p.z.mul(2.6)).sub(0.5).abs().mul(-1).add(0.5)).mul(
+    smoothstep(0.03, 0.05, fract(p.x.mul(2.6)).sub(0.5).abs().mul(-1).add(0.5)),
+  );
+  const line = band(1.045, 1.085).add(band(2.83, 2.86));
+  const swoop = float(0.62).add(sin(p.z.mul(0.55).add(0.8)).mul(0.2));
+  const door = smoothstep(0.02, 0.008, p.z.sub(-0.4).abs().sub(0.72).abs())
+    .mul(band(0.42, 2.8))
+    .mul(select(p.x.abs().greaterThan(0.9), float(1), float(0)));
+  const accent = mix(vec3(0.05, 0.3, 0.3), vec3(0.62, 0.22, 0.09), ownValues.y);
+
+  material.colorNode = Fn(() => {
+    const color = vec3(0.78, 0.76, 0.7).toVar();
+    color.assign(mix(color, accent, smoothstep(swoop.add(soft), swoop.sub(soft), p.y)));
+    color.assign(mix(color, vec3(0.55, 0.36, 0.16), band(swoop, swoop.add(0.035))));
+    color.assign(mix(color, mix(vec3(0.3, 0.34, 0.34), vec3(0.012, 0.05, 0.085), cells), roof));
+    color.assign(mix(color, vec3(0.08), door.mul(0.8)));
+    color.assign(select(isGlass, vec3(0.012, 0.022, 0.024), color));
+    color.assign(select(is(KIND.dark), vec3(0.035, 0.036, 0.038), color));
+    const plants = foliage(p as unknown as V3, 15, vec3(0.95, 0.5, 0.62) as unknown as V3, 1);
+    color.assign(select(is(KIND.garden), plants as never, color));
+    return color;
+  })();
+  material.roughnessNode = select(
+    is(KIND.garden),
+    float(0.9),
+    select(isGlass, float(0.06), mix(float(0.27), 0.14, roof)),
+  ) as never;
+  material.metalnessNode = float(0) as never;
+  material.emissiveNode = Fn(() => {
+    const glow = vec3(0).toVar();
+    If(isGlass, () => {
+      const facing = positionViewDirection.dot(normalView).clamp();
+      glow.assign(
+        (cabin as unknown as (a: V3, b: V3, c: F, d: F) => V3)(
+          p as unknown as V3,
+          ray as unknown as V3,
+          dusk as unknown as F,
+          ownValues.z as unknown as F,
+        )
+          .mul(mix(float(0.25), 0.82, facing))
+          .mul(vec3(0.86, 1, 0.97)),
+      );
+    });
+    const shell = select(is(KIND.shell), float(1), float(0));
+    glow.addAssign(
+      vec3(1, 0.8, 0.5)
+        .mul(line.mul(shell))
+        .mul(mix(float(0.35), 4.2, dusk)),
+    );
+    const lamp = select(is(KIND.lamp), float(1), float(0));
+    glow.addAssign(
+      mix(vec3(1, 0.16, 0.07), vec3(1, 0.93, 0.8), ownValues.w)
+        .mul(lamp)
+        .mul(mix(float(1.2), 7, dusk)),
+    );
+    return glow;
+  })();
+  return material;
+}
+
+/** Four rails with a slim line of light between them. */
+function buildRails(tracks: readonly Track[]): BufferGeometry {
+  const position: number[] = [];
+  const index: number[] = [];
+  const pose: TramPose = { x: 0, y: 0, z: 0, dx: 1, dz: 0 };
+  for (const track of tracks) {
+    for (const direction of [1, -1]) {
+      for (const [offset, half] of [
+        [-0.72, 0.035],
+        [0.72, 0.035],
+      ] as const) {
+        let before = -1;
+        for (let at = 0; at <= track.length; at += 2) {
+          sampleTrack(track, at, direction, pose);
+          const first = position.length / 3;
+          for (const side of [-1, 1]) {
+            const shift = offset + side * half;
+            position.push(pose.x - pose.dz * shift, pose.y + 0.05, pose.z + pose.dx * shift);
+          }
+          if (before >= 0) {
+            const [a, b, c, d] = [before, before + 1, first, first + 1];
+            index.push(a, c, b, b, c, d);
+          }
+          before = first;
+        }
+      }
+    }
+  }
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new BufferAttribute(new Float32Array(position), 3));
+  geometry.setAttribute(
+    'normal',
+    new BufferAttribute(
+      new Float32Array(position.length).map((_, i) => (i % 3 === 1 ? 1 : 0)),
+      3,
+    ),
+  );
+  geometry.setIndex(index);
+  return geometry;
+}
+
+/** Draws the trams and their rails. */
+export class TramView {
+  readonly group = new Group();
+  readonly sim: Trams;
+  readonly vehicles: Vehicle[];
+  private readonly cabs: Moving;
+  private readonly middles: Moving;
+  private readonly rails: Mesh;
+  private readonly from: TramPose = { x: 0, y: 0, z: 0, dx: 1, dz: 0 };
+  private readonly to: TramPose = { x: 0, y: 0, z: 0, dx: 1, dz: 0 };
+
+  constructor(sim: Trams, dusk: Node<'float'>) {
+    this.sim = sim;
+    const material = createMaterial(dusk);
+    const count = sim.trams.length;
+    this.cabs = new Moving(buildSection(true), material, count * 2, 'tram-cabs');
+    this.middles = new Moving(
+      buildSection(false),
+      material,
+      Math.max(1, count * (SECTIONS - 2)),
+      'tram-middles',
+    );
+    this.rails = new Mesh(
+      buildRails(sim.tracks),
+      new MeshStandardNodeMaterial({ color: 0x4c4a48, roughness: 0.42, metalness: 0.7 }),
+    );
+    this.rails.name = 'tram-rails';
+    this.rails.receiveShadow = true;
+    this.group.add(this.cabs.mesh, this.middles.mesh, this.rails);
+    // One entry per section, so that the boxes follow the bends.
+    this.vehicles = sim.trams.flatMap(() =>
+      Array.from({ length: SECTIONS }, () => ({
+        kind: 'tram',
+        x: 0,
+        y: 0,
+        z: 0,
+        angle: 0,
+        length: SECTION,
+        width: TRAM_WIDTH,
+        speed: 0,
+      })),
+    );
+  }
+
+  update(delta: number, player: { x: number; y: number; z: number }): void {
+    this.sim.update(delta, player);
+    this.cabs.begin();
+    this.middles.begin();
+    const { from, to } = this;
+    this.sim.trams.forEach((tram, t) => {
+      for (let i = 0; i < SECTIONS; i++) {
+        // Section 0 is the first one in the direction +1 of the track, whatever way it runs.
+        const ahead = tram.at + (SECTIONS / 2 - i) * SECTION;
+        const { direction } = tram;
+        sampleTrack(tram.track, ahead, direction, from);
+        sampleTrack(tram.track, ahead - SECTION, direction, to);
+        const dx = from.x - to.x;
+        const dy = from.y - to.y;
+        const dz = from.z - to.z;
+        const flat = Math.hypot(dx, dz);
+        const x = (from.x + to.x) / 2;
+        const y = (from.y + to.y) / 2;
+        const z = (from.z + to.z) / 2;
+        const yaw = Math.atan2(dx, dz);
+        const pitch = -Math.atan2(dy, flat);
+        const paint = t % 2;
+        if (i === 0) {
+          this.cabs.put(t * 2, x, y, z, yaw, pitch, 0, 1, 1, paint, t + 0.1, direction > 0 ? 1 : 0);
+        } else if (i === SECTIONS - 1) {
+          this.cabs.put(
+            t * 2 + 1,
+            x,
+            y,
+            z,
+            yaw + Math.PI,
+            -pitch,
+            0,
+            1,
+            1,
+            paint,
+            t + 0.5,
+            direction > 0 ? 0 : 1,
+          );
+        } else {
+          this.middles.put(
+            t * (SECTIONS - 2) + i - 1,
+            x,
+            y,
+            z,
+            yaw,
+            pitch,
+            0,
+            1,
+            0,
+            paint,
+            t + 0.8,
+            0,
+          );
+        }
+        const vehicle = this.vehicles[t * SECTIONS + i]!;
+        vehicle.x = x;
+        vehicle.y = y;
+        vehicle.z = z;
+        vehicle.angle = direction > 0 ? yaw : yaw + Math.PI;
+        vehicle.speed = tram.speed;
+      }
+    });
+    this.cabs.end();
+    this.middles.end();
+  }
+
+  dispose(): void {
+    this.cabs.dispose();
+    this.middles.dispose();
+    this.rails.geometry.dispose();
+  }
+}

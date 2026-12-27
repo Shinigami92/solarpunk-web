@@ -1,4 +1,5 @@
 import { bone, GRIP, JOINT } from '../../world/life/poses.ts';
+import { WEAR, type Outfit } from '../../world/life/people.ts';
 import { clamp, lerp, smoothstep } from '../../world/random.ts';
 import { spline, Weave, type P3, type WeaveMesh } from './weave.ts';
 
@@ -15,25 +16,6 @@ export const REGION = {
   straw: 8,
   pale: 9,
 } as const;
-
-/** Things that only some people have. The number is a bit in the instance. */
-export const WEAR = {
-  short: 1,
-  bob: 2,
-  bun: 3,
-  curls: 4,
-  straw: 5,
-  hood: 6,
-  cape: 7,
-  scarf: 8,
-  pack: 9,
-  basket: 10,
-  parasol: 11,
-  apron: 12,
-} as const;
-
-export const OUTFITS = ['tunic', 'robe', 'jacket'] as const;
-export type Outfit = (typeof OUTFITS)[number];
 
 /** Bones and weights of a vertex: three bones, weights of the second and third, looseness. */
 type Skin = readonly [number, number, number, number, number, number];
@@ -60,16 +42,23 @@ const trunk = ([, y]: P3): Skin => [B.hips, B.chest, B.chest, smoothstep(0.98, 1
 /** Cloth below the hips follows both thighs, so that legs never cut through it. */
 function skirt([x, y]: P3, loose: number): Skin {
   if (y > 1) return [B.hips, B.chest, B.chest, smoothstep(0.98, 1.2, y), 0, loose * 0.1];
-  const follow = smoothstep(0.98, 0.62, y) * 0.86;
   const left = smoothstep(-0.12, 0.12, x);
-  return [
-    B.hips,
-    bone('thighL'),
-    bone('thighR'),
-    follow * left,
-    follow * (1 - left),
-    loose * smoothstep(0.95, 0.4, y),
-  ];
+  const sway = loose * smoothstep(0.95, 0.4, y);
+  if (y < 0.55) {
+    // The lower part of long dresses also follows the shins, which matters for sitting.
+    const low = smoothstep(0.55, 0.15, y) * smoothstep(0.01, 0.11, Math.abs(x)) * 0.62;
+    const rest = 1 - low;
+    return [
+      x > 0 ? bone('shinL') : bone('shinR'),
+      bone('thighL'),
+      bone('thighR'),
+      rest * left,
+      rest * (1 - left),
+      sway,
+    ];
+  }
+  const follow = smoothstep(0.99, 0.72, y);
+  return [B.hips, bone('thighL'), bone('thighR'), follow * left, follow * (1 - left), sway];
 }
 
 const mirrored = (p: readonly [number, number, number], side: number): P3 => [
@@ -120,7 +109,7 @@ function headPoint(t: number, s: number, grow = 0, stretch = 0): P3 {
   if (d > 0 && grow === 0) {
     // A soft face: nose, eye sockets, cheeks, lips and chin.
     const ridge = smoothstep(1.645, 1.592, y) * smoothstep(1.578, 1.59, y);
-    z += 0.018 * ridge * Math.exp(-((x / 0.0115) ** 2));
+    z += 0.017 * ridge * Math.exp(-((x / 0.0135) ** 2));
     z += 0.005 * bump(x, y, 0, 1.645, 0.02, 0.02);
     z -= 0.0065 * bump(Math.abs(x), y, 0.031, 1.627, 0.016, 0.013);
     z += 0.004 * bump(Math.abs(x), y, 0.035, 1.585, 0.02, 0.018);
@@ -147,18 +136,33 @@ function hair(w: Weave, detail: number, style: HairStyle): void {
   const { wear, region, front, side, back, thick, rough } = style;
   const rows = [22, 8, 4][detail]!;
   const sides = [28, 10, 6][detail]!;
-  const bottom = Math.min(side, back) - 0.02;
   w.grid(
     rows,
     sides,
     (t, s) => {
-      const y = lerp(1.752, bottom, t ** 1.15);
-      // Rows of the head by height.
+      const a = s * TAU;
+      const c = Math.cos(a);
+      const d = Math.sin(a);
+      const parting = 0.012 * Math.cos(a + 0.6);
+      const line =
+        d > 0
+          ? lerp(side, front + parting, smoothstep(0.35, 0.8, d))
+          : lerp(side, back, smoothstep(0, 0.7, -d));
+      // The upper half of the head is a dome, below that the outline of the head counts. The last
+      // row always runs along the hairline.
+      const dome = 0.5;
+      const most = line > 1.62 ? Math.acos((line - 1.62) / 0.132) : Math.PI / 2;
+      const polar = Math.min(1, t / dome) * most;
+      const y =
+        t < dome || line > 1.62
+          ? 1.62 + 0.132 * Math.cos(polar)
+          : lerp(1.62, line, (t - dome) / (1 - dome));
+      const last = line > 1.62 ? smoothstep(dome, dome * 0.8, t) : smoothstep(1, 0.86, t);
       let k = 0;
-      while (k < HEAD.length - 2 && HEAD[k + 1]![0]! > y) k++;
+      while (k < HEAD.length - 2 && HEAD[k + 1]![0]! > Math.min(y, 1.62)) k++;
       const from = HEAD[k]!;
       const to = HEAD[k + 1]!;
-      const f = clamp((from[0]! - y) / (from[0]! - to[0]! || 1), 0, 1);
+      const f = clamp((from[0]! - Math.min(y, 1.62)) / (from[0]! - to[0]! || 1), 0, 1);
       const [, rx, rf, rb, cz] = from.map((v, i) => lerp(v, to[i]!, f)) as [
         number,
         number,
@@ -166,38 +170,24 @@ function hair(w: Weave, detail: number, style: HairStyle): void {
         number,
         number,
       ];
-      const a = s * TAU;
-      const c = Math.cos(a);
-      const d = Math.sin(a);
-      const parting = 0.012 * Math.cos(a * 1 + 0.6);
-      const line =
-        d > 0
-          ? lerp(side, front + parting, smoothstep(0.35, 0.8, d))
-          : lerp(side, back, smoothstep(0, 0.7, -d));
-      const on = smoothstep(line - 0.004, line + 0.022, y);
       const strand = Math.sin(a * 13 + y * 60) * 0.5 + Math.sin(a * 29 - y * 95) * 0.5;
       const lump = Math.sin(a * 5 + y * 50) * Math.cos(y * 70 + a * 3);
       const grow = lerp(
-        -0.012,
+        -0.009,
         thick * (0.9 + 0.25 * smoothstep(1.62, 1.74, y)) + rough * (strand * 0.35 + lump * 0.65),
-        on,
+        Math.sqrt(last),
       );
-      const crown = smoothstep(0, 0.1, t);
+      const up = Math.cos(polar);
+      const out = Math.sin(polar);
       // Below the head long hair falls down along the neck.
-      const width = Math.max(rx, y < 1.6 ? 0.066 : 0);
-      const depth = d > 0 ? Math.max(rf, y < 1.6 ? 0.05 : 0) : Math.max(rb, y < 1.6 ? 0.078 : 0);
-      return [
-        c * (width * crown + grow * crown),
-        y + grow * (1 - crown) + thick * 0.3,
-        cz + d * (depth * crown + grow * crown),
-      ];
+      const low = smoothstep(1.62, 1.56, y);
+      const width = Math.max(rx, 0.069 * low);
+      const depth = d > 0 ? Math.max(rf, 0.05 * low) : Math.max(rb, 0.082 * low);
+      return [c * (width + grow) * out, y + grow * up, cz + d * (depth + grow) * out];
     },
     (p, t, s) => {
       const low = smoothstep(1.5, 1.4, p[1]);
-      return [B.head, B.chest, B.chest, low * 0.5, 0, region, wear, 0, 0]
-        .flatMap((v, i) => (i === 2 ? [v, low * 0.35] : [v]))
-        .slice(0, 8)
-        .concat([s, t]);
+      return [B.head, B.chest, B.chest, low * 0.35, low * 0.5, 0, region, wear, s, t];
     },
     { closed: true },
   );
@@ -240,15 +230,15 @@ function lathe(
 }
 
 const SHOULDERS = [
-  [1.478, 0.054, 0.052, 0.06, -0.012],
-  [1.455, 0.075, 0.062, 0.07, -0.012],
-  [1.43, 0.118, 0.076, 0.082, -0.012],
-  [1.402, 0.163, 0.088, 0.093, -0.01],
-  [1.36, 0.186, 0.099, 0.1, -0.007],
-  [1.3, 0.182, 0.111, 0.1, -0.004],
-  [1.22, 0.166, 0.113, 0.094, -0.002],
-  [1.12, 0.146, 0.102, 0.086, 0],
-  [1.05, 0.142, 0.098, 0.088, 0],
+  [1.478, 0.053, 0.051, 0.059, -0.012],
+  [1.457, 0.068, 0.06, 0.068, -0.012],
+  [1.44, 0.103, 0.071, 0.079, -0.012],
+  [1.42, 0.144, 0.082, 0.088, -0.011],
+  [1.38, 0.17, 0.095, 0.098, -0.008],
+  [1.31, 0.17, 0.109, 0.1, -0.004],
+  [1.22, 0.159, 0.112, 0.094, -0.002],
+  [1.12, 0.143, 0.101, 0.086, 0],
+  [1.05, 0.14, 0.098, 0.088, 0],
 ] as const;
 
 const TOPS: Record<Outfit, { keys: readonly (readonly number[])[]; hem: number; fold: number }> = {
@@ -261,7 +251,7 @@ const TOPS: Record<Outfit, { keys: readonly (readonly number[])[]; hem: number; 
       [0.57, 0.246, 0.19, 0.2, 0],
     ],
     hem: 0.92,
-    fold: 0.05,
+    fold: 0.085,
   },
   robe: {
     keys: [
@@ -273,7 +263,7 @@ const TOPS: Record<Outfit, { keys: readonly (readonly number[])[]; hem: number; 
       [0.13, 0.272, 0.236, 0.25, 0],
     ],
     hem: 1.36,
-    fold: 0.075,
+    fold: 0.11,
   },
   jacket: {
     keys: [
@@ -283,7 +273,7 @@ const TOPS: Record<Outfit, { keys: readonly (readonly number[])[]; hem: number; 
       [0.8, 0.186, 0.138, 0.146, 0],
     ],
     hem: 0.69,
-    fold: 0.02,
+    fold: 0.03,
   },
 };
 
@@ -305,15 +295,15 @@ function arms(w: Weave, detail: number, outfit: Outfit): void {
       'handL',
     ];
     const bones = names.map(bone) as [number, number, number];
-    const shoulder = mirrored(JOINT.shoulder, side);
     const elbow = mirrored(JOINT.elbow, side);
     const wrist = mirrored(JOINT.wrist, side);
-    const start: P3 = [0.128 * side, 1.405, -0.01];
+    const start: P3 = [0.105 * side, 1.372, -0.01];
+    const top: P3 = [0.166 * side, 1.366, -0.01];
     const path = (t: number): P3 =>
       t < 0.12
-        ? between(start, shoulder, t / 0.12)
+        ? between(start, top, t / 0.12)
         : t < 0.54
-          ? between(shoulder, elbow, (t - 0.12) / 0.42)
+          ? between(top, elbow, (t - 0.12) / 0.42)
           : between(elbow, wrist, (t - 0.54) / 0.46);
     const frame = (t: number, rx: number, rz: number): { c: P3; u: P3; w: P3 } => {
       const a = path(Math.max(0, t - 0.09));
@@ -351,7 +341,7 @@ function arms(w: Weave, detail: number, outfit: Outfit): void {
       (t) => {
         const at = lerp(0, detail === 2 ? 1 : end, t);
         const r = spline(
-          [[0.058], [0.064], [0.057], [0.05], [lerp(0.047, cuff, 0.4)], [cuff]],
+          [[0.034], [0.05], [0.0505], [0.048], [lerp(0.046, cuff, 0.4)], [cuff]],
           t,
         )[0]!;
         const drop = outfit === 'robe' ? smoothstep(0.55, 1, t) * 0.03 : 0;
@@ -360,7 +350,7 @@ function arms(w: Weave, detail: number, outfit: Outfit): void {
       },
       (p, t, s) =>
         dress(
-          outfit === 'jacket' ? REGION.main : REGION.main,
+          REGION.main,
           () => {
             const k = skin(lerp(0, end, t), 0.07);
             const chest = smoothstep(0.1, 0, t);
@@ -375,7 +365,7 @@ function arms(w: Weave, detail: number, outfit: Outfit): void {
     // Hand with relaxed fingers and a thumb.
     const down = unit([wrist[0] - elbow[0], wrist[1] - elbow[1], wrist[2] - elbow[2]]);
     const hand = rigid(bones[2]);
-    const reach = 0.158;
+    const reach = 0.15;
     w.tube(
       detail === 0 ? 10 : 3,
       detail === 0 ? 12 : 5,
@@ -447,8 +437,8 @@ function legs(w: Weave, detail: number, outfit: Outfit): void {
           t < 0.52 ? between(from, knee, t / 0.52) : between(knee, ankle, (t - 0.52) / 0.48);
         const [r, f] = spline(
           [
-            [0.086, 0.098],
-            [0.082, 0.092],
+            [0.079, 0.084],
+            [0.076, 0.083],
             [0.068, 0.076],
             [0.058 + wide * 0.6, 0.063 + wide * 0.6],
             [0.056 + wide, 0.062 + wide],
@@ -518,9 +508,16 @@ function head(w: Weave, detail: number): void {
       // More rows and columns where the face is.
       const turn =
         detail === 0
-          ? s - (Math.sin((s - 0.25) * 2 * TAU) * 0.045 + Math.sin((s - 0.25) * TAU) * 0.075)
+          ? s - (Math.sin((s - 0.25) * 2 * TAU) * 0.036 + Math.sin((s - 0.25) * TAU) * 0.058)
           : s;
-      return headPoint(t, turn);
+      const [x, y, z] = headPoint(t, turn);
+      // The skull is a little smaller where hair covers it, so that it never looks through.
+      const covered = Math.min(
+        1,
+        smoothstep(1.58, 1.65, y) * smoothstep(0.045, -0.01, z) + smoothstep(1.695, 1.725, y),
+      );
+      const k = 1 - 0.09 * covered;
+      return [x * k, 1.62 + (y - 1.62) * (y > 1.62 ? k : 1), -0.005 + (z + 0.005) * k];
     },
     (p, t, s) => dress(REGION.face, () => inHead)(p, t, s),
     { closed: true },
@@ -655,7 +652,8 @@ function extras(w: Weave, detail: number, outfit: Outfit): void {
     [16, 6, 3][detail]!,
     [30, 10, 5][detail]!,
     (t, s) => {
-      const a = lerp(0.36, 1.14, s) * TAU;
+      const open = lerp(0.36, 0.515, smoothstep(0.12, 0.42, t));
+      const a = lerp(open, 1.5 - open, s) * TAU;
       const [y, rx, rz] = spline(
         [
           [1.47, 0.066, 0.07],
@@ -884,7 +882,6 @@ export function buildFigure(outfit: Outfit, detail: 0 | 1 | 2): WeaveMesh {
         return [Math.cos(a) * r[0], y, Math.sin(a) * r[1]];
       },
       dress(REGION.second, (p) => (p[1] > 1 ? trunk(p) : skirt(p, 0.6)), 0.68, WEAR.apron),
-      { flip: true },
     );
   }
   arms(w, detail, outfit);

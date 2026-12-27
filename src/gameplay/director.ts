@@ -426,7 +426,7 @@ export class Director {
     this.save(this.progress.position?.[3] ?? 0);
   }
 
-  private finish(site: SiteId): void {
+  finish(site: SiteId): void {
     if (!this.progress.restore(site)) return;
     const { x, z } = siteOf(site);
     this.bloom.add(x, z, 150, 7);

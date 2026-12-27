@@ -104,6 +104,13 @@ export class Weave {
         nx /= l;
         ny /= l;
         nz /= l;
+        if (nx * nx + ny * ny + nz * nz < 0.5 && i > 0) {
+          // Rows that lie on top of each other have no direction. They continue the row before.
+          const last = this.normals.length - side * 3;
+          nx = this.normals[last]!;
+          ny = this.normals[last + 1]!;
+          nz = this.normals[last + 2]!;
+        }
         const point = at(i, j);
         this.points.push(...point);
         this.normals.push(nx, ny, nz);

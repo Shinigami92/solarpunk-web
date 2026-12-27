@@ -10,6 +10,8 @@ export interface Quality {
   grass: number;
   /** Factor for the distances at which plants lose detail. */
   plants: number;
+  /** Share of the people, animals and vehicles. */
+  life: number;
 }
 
 export const QUALITY: Record<Settings['quality'], Quality> = {
@@ -20,6 +22,7 @@ export const QUALITY: Record<Settings['quality'], Quality> = {
     textureSize: 1024,
     grass: 1,
     plants: 1,
+    life: 1,
   },
   medium: {
     pixels: 1920 * 1080,
@@ -28,6 +31,7 @@ export const QUALITY: Record<Settings['quality'], Quality> = {
     textureSize: 1024,
     grass: 0.65,
     plants: 0.75,
+    life: 0.7,
   },
   low: {
     pixels: 1280 * 720,
@@ -36,6 +40,7 @@ export const QUALITY: Record<Settings['quality'], Quality> = {
     textureSize: 512,
     grass: 0.35,
     plants: 0.5,
+    life: 0.4,
   },
 };
 

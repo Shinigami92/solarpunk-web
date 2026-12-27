@@ -1,3 +1,5 @@
+import type { SiteId } from '../world/plan/layout.ts';
+import type { Vehicle } from '../rendering/life/index.ts';
 import type { AudioEngine } from '../audio/engine.ts';
 import type { Input } from '../player/input.ts';
 import type { Director } from '../gameplay/director.ts';
@@ -47,6 +49,7 @@ export interface DebugHost {
   dusk(value: number): void;
   cut(): void;
   release(): void;
+  vehicles: readonly Vehicle[];
   audio: AudioEngine;
 }
 
@@ -115,6 +118,10 @@ export function createDebugApi(host: DebugHost) {
     audio: host.audio,
     /** Lets the lanterns of the finale rise. */
     lanterns: () => host.release(),
+    /** Trams, airships, boats and bicycles. */
+    vehicles: () => host.vehicles,
+    /** Restores a site without its puzzle. */
+    solve: (site: SiteId) => director.finish(site),
     /** Lets an area bloom at once, for pictures. */
     bloom: (x: number, z: number, radius: number) => director.bloom.add(x, z, radius, 0),
     progress: () => ({

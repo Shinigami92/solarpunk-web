@@ -192,6 +192,22 @@ export class Physics {
     return result;
   }
 
+  /** Adds something that moves, such as a tram. */
+  addMover(desc: ColliderDesc): Collider {
+    return this.world.createCollider(desc);
+  }
+
+  /** Makes new positions of moving colliders known. */
+  refresh(): void {
+    this.world.step();
+  }
+
+  /** The collider right below the feet. */
+  under(x: number, y: number, z: number): Collider | undefined {
+    const ray = new Ray({ x, y: y + 0.5, z }, { x: 0, y: -1, z: 0 });
+    return this.world.castRay(ray, 1, true, undefined, undefined, this.body)?.collider;
+  }
+
   /** Puts the feet at a position without checking for collisions. */
   place(x: number, y: number, z: number): void {
     this.target.x = x;

@@ -1,0 +1,529 @@
+import type { CityPlan, PlannedStreet } from '../plan/plan.ts';
+import { DISTRICTS, SITES, START } from '../plan/layout.ts';
+import { districtAt } from '../plan/streets.ts';
+import { clamp, hash, Random, smoothstep } from '../random.ts';
+import type { Actors, Look } from './actors.ts';
+import { createLook, has, type Role } from './people.ts';
+import { FreeSpace } from './places.ts';
+import { clip, STRIDE } from './poses.ts';
+import { emptySample, RoutePlanner, sampleRoute, type Route } from './routes.ts';
+import { type Hazard, mustWait } from './tram.ts';
+
+/** People closer than this are animated. */
+const ACTIVE = 188;
+const KEEP = 200;
+/** Share of the people who are out before their block blooms. */
+const DORMANT = 0.27;
+
+export interface Resident {
+  role: Role;
+  look: Look;
+  /** People with a low rank are out even while the city sleeps. */
+  rank: number;
+  route: Route | undefined;
+  reverse: boolean;
+  speed: number;
+  /** Distance to the side of the route that this person keeps. */
+  lane: number;
+  /** Position along the route, valid at `seen`. */
+  at: number;
+  seen: number;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  slot: number;
+  /** Phase of the steps, so that the feet fit to the way. */
+  step: number;
+  /** 0 walking, 1 standing. */
+  still: number;
+  aside: number;
+  head: number;
+  wave: number;
+  waved: number;
+  pause: number;
+  /** Grows from 0 to 1 when somebody appears. */
+  shown: number;
+  seed: number;
+}
+
+export interface Point {
+  x: number;
+  y: number;
+  z: number;
+}
+
+const turnTo = (from: number, to: number): number => {
+  const turn = to - from;
+  return turn - Math.round(turn / (Math.PI * 2)) * Math.PI * 2;
+};
+
+const WAVE_TIME = 2.6;
+/** Distance between a chair and the middle of the table. */
+const CHAIR = 0.7;
+
+/** Where people live, walk and rest. Only those near the player are simulated in detail. */
+export class Crowd {
+  readonly residents: Resident[] = [];
+  /** Trams that people wait for. */
+  hazards: readonly Hazard[] = [];
+  private readonly active: Resident[] = [];
+  private readonly actors: Actors;
+  private readonly plan: CityPlan;
+  private readonly sample = emptySample();
+  private time = 0;
+  private next = 0;
+
+  constructor(
+    plan: CityPlan,
+    actors: Actors,
+    amount: number,
+    free = new FreeSpace(plan),
+    planner = new RoutePlanner(plan),
+  ) {
+    this.plan = plan;
+    this.actors = actors;
+    const rng = new Random(8801);
+    const streets = pickStreets(plan, rng);
+    this.addWalkers(rng, streets, planner, Math.round(1900 * amount));
+    this.addGroups(rng, streets, free, Math.round(210 * amount));
+    this.addSitting(rng, amount);
+    this.addGardeners(rng, streets, free, Math.round(150 * amount));
+  }
+
+  private add(rng: Random, role: Role, place: Partial<Resident>): Resident {
+    const resident: Resident = {
+      role,
+      look: createLook(rng, role),
+      rank: rng.next(),
+      route: undefined,
+      reverse: false,
+      speed: 0,
+      lane: 0,
+      at: 0,
+      seen: 0,
+      x: 0,
+      y: 0,
+      z: 0,
+      yaw: 0,
+      slot: -1,
+      step: rng.next(),
+      still: role === 'walk' ? 0 : 1,
+      aside: 0,
+      head: 0,
+      wave: 0,
+      waved: -100,
+      pause: 0,
+      shown: 1,
+      seed: rng.next(),
+      ...place,
+    };
+    this.residents.push(resident);
+    return resident;
+  }
+
+  private addWalkers(
+    rng: Random,
+    streets: readonly StreetPlace[],
+    planner: RoutePlanner,
+    count: number,
+  ): void {
+    const perRoute = 5;
+    for (let made = 0, tries = 0; made < count && tries < count; tries++) {
+      const { street, at } = rng.pick(streets);
+      // Avenues have pavements next to the tracks, narrow lanes are shared.
+      const spread = rng.range(0, 1);
+      const route = planner.loop(rng, street, at, rng.range(150, 330), (half) =>
+        half > 6 ? 4.7 + spread * 1.5 : half > 3 ? 1.2 + spread * 1.3 : 0.6 + spread * 0.5,
+      );
+      if (!route) continue;
+      for (let i = 0; i < perRoute; i++, made++) {
+        const walker = this.add(rng, 'walk', {
+          route,
+          reverse: rng.chance(0.4),
+          lane: rng.range(-0.35, 0.35),
+          at: ((i + rng.range(0, 0.7)) / perRoute) * route.length,
+        });
+        const { scale, wears } = walker.look;
+        walker.speed = rng.range(1.05, 1.42) * (scale < 0.85 ? 0.92 : 1);
+        this.locate(walker);
+        // Friends walk side by side.
+        if (wears % 7 === 0 && i < perRoute - 1) {
+          const friend = this.add(rng, 'walk', {
+            route,
+            reverse: walker.reverse,
+            speed: walker.speed,
+            lane: walker.lane + (walker.lane > 0 ? -0.72 : 0.72),
+            at: walker.at,
+            rank: walker.rank,
+          });
+          this.locate(friend);
+          made++;
+        }
+      }
+    }
+  }
+
+  private addGroups(
+    rng: Random,
+    streets: readonly StreetPlace[],
+    free: FreeSpace,
+    count: number,
+  ): void {
+    const { height, streetEdge } = this.plan;
+    for (let made = 0, tries = 0; made < count && tries < count * 40; tries++) {
+      const inSquare = rng.chance(0.42);
+      let x: number;
+      let z: number;
+      if (inSquare) {
+        const { x: cx, z: cz, square } = rng.pick(DISTRICTS);
+        const angle = rng.range(0, Math.PI * 2);
+        const r = Math.sqrt(rng.range(0.02, 1)) * (square - 5.5);
+        x = cx + Math.cos(angle) * r;
+        z = cz + Math.sin(angle) * r;
+      } else {
+        const place = rng.pick(streets);
+        const { width } = this.plan.streets[place.street]!;
+        const shift = (width / 2 - 1) * (rng.chance(0.5) ? 1 : -1);
+        x = place.x - place.dz * shift;
+        z = place.z + place.dx * shift;
+      }
+      const size = rng.int(1, 4);
+      const radius = size === 1 ? 0 : 0.42 + size * 0.09;
+      if (!free.isFree(x, z, radius + 0.35) || free.slope(x, z) > 0.16) continue;
+      if (inSquare && streetEdge.sample(x, z) < 1 && streetEdge.sample(x, z) > -2) continue;
+      free.take(x, z, radius + 1.1);
+      made++;
+      const turn = rng.range(0, Math.PI * 2);
+      const rank = rng.next();
+      for (let i = 0; i < size; i++) {
+        const angle = turn + (i / size) * Math.PI * 2 + rng.range(-0.2, 0.2);
+        const px = x + Math.cos(angle) * radius;
+        const pz = z + Math.sin(angle) * radius;
+        this.add(rng, size === 1 ? 'stand' : 'talk', {
+          x: px,
+          z: pz,
+          y: height.sample(px, pz),
+          yaw: size === 1 ? turn : Math.atan2(x - px, z - pz) + rng.range(-0.15, 0.15),
+          rank: rank * 0.8 + rng.next() * 0.2,
+          // The members of a group take turns in talking.
+          step: i / size,
+          seed: rank,
+        });
+      }
+    }
+  }
+
+  /** People sit on benches and at the tables of cafes. */
+  private addSitting(rng: Random, amount: number): void {
+    for (const { kind, x, y, z, angle, seed } of this.plan.furniture) {
+      if (kind !== 'bench' && kind !== 'cafe') continue;
+      const c = Math.cos(angle);
+      const s = Math.sin(angle);
+      const rank = rng.next();
+      const people = rng.pick(kind === 'cafe' ? [0, 1, 2, 2] : [0, 1, 1, 2, 2]);
+      const swap = rng.chance(0.5);
+      for (let i = 0; i < people; i++) {
+        // `front` and `along` are the axes of the furniture.
+        const other = (i === 0) === swap ? 1 : -1;
+        const front = kind === 'cafe' ? 0 : 0.06;
+        const along =
+          kind === 'cafe' ? other * CHAIR : people === 1 ? rng.range(-0.5, 0.5) : other * 0.42;
+        const yaw = kind === 'cafe' ? Math.atan2(s * other, -c * other) : Math.atan2(c, s);
+        const turn = people === 2 && kind === 'bench' ? other * 0.22 : rng.range(-0.1, 0.1);
+        if (!rng.chance(amount)) continue;
+        this.add(rng, 'sit', {
+          x: x + c * front - s * along,
+          z: z + s * front + c * along,
+          y,
+          yaw: yaw + turn,
+          rank: rank * 0.9 + 0.1 * rng.next(),
+          seed,
+        });
+      }
+    }
+  }
+
+  private addGardeners(
+    rng: Random,
+    streets: readonly StreetPlace[],
+    free: FreeSpace,
+    count: number,
+  ): void {
+    const { height, streetEdge, streets: all } = this.plan;
+    for (let made = 0, tries = 0; made < count && tries < count * 40; tries++) {
+      const place = rng.pick(streets);
+      const side = rng.chance(0.5) ? 1 : -1;
+      const shift = (all[place.street]!.width / 2 + 0.5) * side;
+      const x = place.x - place.dz * shift;
+      const z = place.z + place.dx * shift;
+      const edge = streetEdge.sample(x, z);
+      if (edge < 0.2 || !free.isFree(x, z, 0.6) || free.slope(x, z) > 0.2) continue;
+      free.take(x, z, 1.4);
+      made++;
+      this.add(rng, 'tend', {
+        x,
+        z,
+        y: height.sample(x, z),
+        // Away from the street, towards the plants.
+        yaw: Math.atan2(-place.dz * side, place.dx * side) + rng.range(-0.5, 0.5),
+      });
+    }
+  }
+
+  /** Moves a person along the route to where they are now. */
+  private locate(r: Resident): void {
+    if (!r.route) return;
+    r.at += (this.time - r.seen) * r.speed * (r.reverse ? -1 : 1);
+    r.at -= Math.floor(r.at / r.route.length) * r.route.length;
+    r.seen = this.time;
+    const s = sampleRoute(r.route, r.at, this.sample);
+    r.x = s.x;
+    r.y = s.y;
+    r.z = s.z;
+    r.yaw = r.reverse ? Math.atan2(-s.dx, -s.dz) : Math.atan2(s.dx, s.dz);
+  }
+
+  /** People that are animated now. */
+  get near(): readonly Resident[] {
+    return this.active;
+  }
+
+  update(
+    camera: Point,
+    player: Point,
+    delta: number,
+    bloomAt: (x: number, z: number) => number,
+  ): void {
+    this.time += delta;
+    const { residents, active } = this;
+    // Everybody else is looked at a few times per second.
+    const share = Math.ceil(residents.length / (this.time < 1 ? 1 : 14));
+    for (let i = 0; i < share; i++) {
+      this.next = (this.next + 1) % residents.length;
+      const r = residents[this.next]!;
+      if (r.slot >= 0) continue;
+      this.locate(r);
+      const distance = Math.hypot(r.x - camera.x, r.z - camera.z);
+      if (distance > ACTIVE || this.actors.available < 90) continue;
+      const bloom = bloomAt(r.x, r.z);
+      if (r.rank > DORMANT + (1 - DORMANT) * smoothstep(0.1, 0.75, bloom)) continue;
+      r.slot = this.actors.add(r.look);
+      if (r.slot < 0) continue;
+      // Nobody pops up right in front of the player.
+      r.shown = distance < 110 && this.time > 2 ? 0 : 1;
+      r.aside = 0;
+      r.pause = 0;
+      r.still = r.role === 'walk' ? 0 : 1;
+      active.push(r);
+    }
+    for (let i = active.length - 1; i >= 0; i--) {
+      const r = active[i]!;
+      const distance = Math.hypot(r.x - camera.x, r.z - camera.z);
+      if (distance > KEEP) {
+        this.actors.remove(r.slot);
+        r.slot = -1;
+        r.seen = this.time;
+        active[i] = active.at(-1)!;
+        active.pop();
+        continue;
+      }
+      this.move(r, distance, player, delta, bloomAt);
+    }
+  }
+
+  private move(
+    r: Resident,
+    distance: number,
+    player: Point,
+    delta: number,
+    bloomAt: (x: number, z: number) => number,
+  ): void {
+    const { actors } = this;
+    if (r.shown < 1) {
+      r.shown = Math.min(1, r.shown + delta * 1.4);
+      const t = 1 - r.shown;
+      actors.scale(r.slot, r.look.scale * (1 - t * t * t));
+    }
+    const dx = player.x - r.x;
+    const dz = player.z - r.z;
+    const gap = distance < 40 && Math.abs(player.y - r.y) < 3 ? Math.hypot(dx, dz) : 100;
+    const fx = Math.sin(r.yaw);
+    const fz = Math.cos(r.yaw);
+    const ahead = dx * fx + dz * fz;
+    const across = dx * fz - dz * fx;
+
+    let speed = 0;
+    if (r.role === 'walk' && r.route) speed = this.walk(r, gap, ahead, across, distance, delta);
+
+    // Look at the player who passes by, as far as the neck allows.
+    let look = 0;
+    if (gap < 6 && r.role !== 'tend') {
+      const angle = turnTo(r.yaw, Math.atan2(dx, dz));
+      if (Math.abs(angle) < 1.9) look = clamp(angle, -1.05, 1.05);
+    }
+    r.head += (look - r.head) * Math.min(1, delta * 4.5);
+
+    if (r.wave > 0) r.wave -= delta;
+    else if (
+      gap > 2 &&
+      gap < 13 &&
+      ahead > gap * 0.25 &&
+      this.time - r.waved > 24 &&
+      r.role !== 'tend' &&
+      !has(r.look, 'parasol')
+    ) {
+      r.waved = this.time - (hash(r.seed * 1e6, this.time) / 4294967296) * 10;
+      if (r.seed < 0.5 && bloomAt(r.x, r.z) > 0.45) r.wave = WAVE_TIME;
+    }
+    this.pose(r, speed);
+  }
+
+  /** Walks on, avoids others and stops when somebody is in the way. Returns the speed. */
+  private walk(
+    r: Resident,
+    gap: number,
+    ahead: number,
+    across: number,
+    distance: number,
+    delta: number,
+  ): number {
+    const route = r.route!;
+    let aside = 0;
+    let stop = false;
+    if (gap < 3.4 && ahead > -0.3) {
+      const away = across > 0 ? -1 : 1;
+      aside = away * clamp(1.25 - Math.abs(across), 0, 1.1);
+      if (gap < 1.35 && ahead > 0.15) stop = true;
+    }
+    if (distance < 45) {
+      const fx = Math.sin(r.yaw);
+      const fz = Math.cos(r.yaw);
+      for (const other of this.active) {
+        if (other === r) continue;
+        const ox = other.x - r.x;
+        const oz = other.z - r.z;
+        if (ox > 1.9 || ox < -1.9 || oz > 1.9 || oz < -1.9) continue;
+        const front = ox * fx + oz * fz;
+        if (front < 0.1) continue;
+        const beside = ox * fz - oz * fx;
+        const room = 0.62 - Math.abs(beside);
+        if (room <= 0) continue;
+        aside += (beside > 0.02 ? -1 : 1) * room;
+      }
+    }
+    // Look for a moment, then find a way around.
+    if (stop && r.pause < 2.6) r.pause += delta;
+    else if (!stop) r.pause = Math.max(0, r.pause - delta * 0.5);
+    const halt =
+      (stop && r.pause < 2.6) ||
+      (distance < 70 && mustWait(this.hazards, r.x, r.z, Math.sin(r.yaw), Math.cos(r.yaw)));
+    r.still += ((halt ? 1 : 0) - r.still) * Math.min(1, delta * 6);
+    r.aside += (clamp(aside, -1.3, 1.3) - r.aside) * Math.min(1, delta * (aside === 0 ? 1.1 : 3));
+
+    const speed = r.speed * (1 - r.still);
+    const sign = r.reverse ? -1 : 1;
+    r.at += speed * delta * sign;
+    r.at -= Math.floor(r.at / route.length) * route.length;
+    r.seen = this.time;
+    const s = sampleRoute(route, r.at, this.sample);
+    const lane = r.lane + r.aside * sign;
+    const beforeX = r.x;
+    const beforeZ = r.z;
+    r.x = s.x + s.dz * lane;
+    r.z = s.z - s.dx * lane;
+    r.y =
+      Math.abs(lane) > 0.5 && s.y - this.plan.height.sample(s.x, s.z) < 0.03
+        ? this.plan.height.sample(r.x, r.z)
+        : s.y;
+    const way = r.reverse ? Math.atan2(-s.dx, -s.dz) : Math.atan2(s.dx, s.dz);
+    const real = Math.hypot(r.x - beforeX, r.z - beforeZ);
+    // Turn into the real direction of the way when stepping aside.
+    const goal =
+      real > 0.002 && real < 0.5
+        ? way + clamp(turnTo(way, Math.atan2(r.x - beforeX, r.z - beforeZ)), -0.6, 0.6)
+        : way;
+    r.yaw += turnTo(r.yaw, goal) * Math.min(1, delta * 7);
+    r.step += (real < 0.5 ? real : speed * delta) / (STRIDE * r.look.scale);
+    return speed;
+  }
+
+  private pose(r: Resident, speed: number): void {
+    const { actors, time } = this;
+    actors.place(r.slot, r.x, r.y, r.z, r.yaw);
+    const slow = time * 0.115 + r.seed * 7;
+    if (r.role === 'walk') {
+      actors.animate(r.slot, WALK, r.step, IDLE, slow, speed > 0 ? r.still : 1);
+    } else if (r.role === 'talk') {
+      // Everybody in the group has a turn in talking.
+      const turn = (time * 0.09 + r.seed * 11 + r.step) % 1;
+      const speaking = smoothstep(0.02, 0.07, turn) * smoothstep(0.5, 0.42, turn);
+      actors.animate(r.slot, LISTEN, slow, TALK, time * 0.16 + r.seed * 3, speaking);
+    } else if (r.role === 'sit') {
+      actors.animate(r.slot, SIT, slow, SIT, slow, 0);
+    } else if (r.role === 'tend') {
+      actors.animate(r.slot, TEND, time * 0.19 + r.seed * 9, TEND, slow, 0);
+    } else {
+      actors.animate(r.slot, r.seed < 0.5 ? LOOK : IDLE, slow, IDLE, slow, 0);
+    }
+    const t = r.wave > 0 ? r.wave / WAVE_TIME : 0;
+    const waving = smoothstep(0, 0.16, t) * smoothstep(1, 0.84, t);
+    const parasol = has(r.look, 'parasol');
+    actors.gesture(
+      r.slot,
+      r.head,
+      parasol ? PARASOL : WAVE,
+      parasol ? 1 : waving,
+      has(r.look, 'basket') ? 1 : 0,
+    );
+  }
+}
+
+const WALK = clip('walk');
+const IDLE = clip('idle');
+const TALK = clip('talk');
+const LISTEN = clip('listen');
+const SIT = clip('sit');
+const TEND = clip('tend');
+const LOOK = clip('look');
+const WAVE = clip('wave');
+const PARASOL = clip('parasol');
+
+/** A place on the middle line of a street. */
+export interface StreetPlace {
+  street: number;
+  at: number;
+  x: number;
+  z: number;
+  dx: number;
+  dz: number;
+}
+
+/** Many places on streets. Lively quarters, squares and the banks of the canals get most of them. */
+export function pickStreets(plan: CityPlan, rng: Random): StreetPlace[] {
+  const centres = [
+    ...DISTRICTS.map(({ x, z }) => ({ x, z, weight: 2.6 })),
+    ...SITES.map(({ x, z }) => ({ x, z, weight: 1.4 })),
+    { x: START.x, z: START.z, weight: 2.4 },
+  ];
+  const result: StreetPlace[] = [];
+  plan.streets.forEach((street: PlannedStreet, index) => {
+    const { line, bridge, kind } = street;
+    for (let i = 2; i < line.x.length - 2; i++) {
+      if (bridge[i] || bridge[i - 1] || bridge[i + 1]) continue;
+      const x = line.x[i]!;
+      const z = line.z[i]!;
+      let weight =
+        districtAt(x, z).density * (kind === 'promenade' ? 1.5 : kind === 'avenue' ? 1.7 : 1);
+      for (const c of centres) {
+        weight += c.weight * Math.exp(-((x - c.x) ** 2 + (z - c.z) ** 2) / 11000);
+      }
+      if (rng.next() * 3.4 > weight) continue;
+      const dx = line.x[i + 1]! - line.x[i - 1]!;
+      const dz = line.z[i + 1]! - line.z[i - 1]!;
+      const l = Math.hypot(dx, dz) || 1;
+      result.push({ street: index, at: line.at[i]!, x, z, dx: dx / l, dz: dz / l });
+    }
+  });
+  return result;
+}

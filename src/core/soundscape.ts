@@ -2,6 +2,7 @@ import { AudioEngine, type AudioState, type ControlKind, type Surface } from '..
 import type { SourceHandle } from '../audio/engine.ts';
 import type { Control, Director } from '../gameplay/director.ts';
 import type { Mode, Player } from '../player/player.ts';
+import type { Vehicle } from '../rendering/life/index.ts';
 import { windStrength } from '../rendering/wind.ts';
 import { SITES } from '../world/plan/layout.ts';
 import type { CityPlan } from '../world/plan/plan.ts';
@@ -43,6 +44,7 @@ export class Soundscape {
     openness: 0.6,
   };
   private readonly sources: { handle: SourceHandle; level: () => number }[] = [];
+  private readonly moving: { handle: SourceHandle; vehicle: Vehicle }[] = [];
   private slow = SLOW_INTERVAL;
   private mode: Mode = 'walk';
 
@@ -70,6 +72,14 @@ export class Soundscape {
     }
     for (const { x, z } of director.lifts) {
       add('fountain', x, z, 1, () => (director.progress.has('lifts') ? 0.8 : 0));
+    }
+  }
+
+  /** Gives sound to things that move. The level follows their speed. */
+  follow(vehicles: readonly Vehicle[]): void {
+    for (const vehicle of vehicles) {
+      const handle = this.audio.addSource('tram', vehicle.x, vehicle.y, vehicle.z);
+      this.moving.push({ handle, vehicle });
     }
   }
 
@@ -140,6 +150,10 @@ export class Soundscape {
       }
       state.openness = clamp(1 - walls / 9 + state.height / 60, 0, 1);
       for (const { handle, level } of this.sources) handle.setLevel(level());
+    }
+    for (const { handle, vehicle } of this.moving) {
+      handle.move(vehicle.x, vehicle.y + 1, vehicle.z);
+      handle.setLevel(clamp(vehicle.speed / 8, 0, 1));
     }
     audio.update(state, delta);
   }
