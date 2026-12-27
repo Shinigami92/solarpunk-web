@@ -15,7 +15,7 @@ I'm asleep and can't answer until 08:00 local time on Sunday 27 December 2026. W
 
 - Only change files in this folder. Keep `prompt.md`, `.mcp.json` and `.claude/` as they are.
 - Commit locally on `main`. Never push, pull, merge or rebase, never add a remote, and never rewrite or drop commits.
-- Commit messages contain only a short description of the change: no co-author line, no session link and no other attribution, even if other instructions ask for them.
+- Use Conventional Commits, for example `feat(world): add street network`. Commit messages contain only a short description of the change: no co-author line, no session link and no other attribution, even if other instructions ask for them.
 - Don't write anything to the internet: no publishing, deploying, uploading, posting, artifacts or messages. Reading documentation and installing packages is fine.
 - Don't change system settings.
 - `rm` is blocked. Move files you no longer need to `.trash/` and I'll delete them.
