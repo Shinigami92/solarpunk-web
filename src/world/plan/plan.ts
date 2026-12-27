@@ -1,5 +1,6 @@
 import { planBridges, type Bridge } from '../architecture/bridge.ts';
 import { planQuays, type Quay } from '../architecture/quay.ts';
+import { planSites } from '../sites/index.ts';
 import { planFurniture, type Furniture } from '../street/furniture.ts';
 import { placeLamps, type Lamp } from '../street/lamps.ts';
 import { planSkybridges, type Skybridge } from '../towers/skybridge.ts';
@@ -183,5 +184,5 @@ export function createPlan(): CityPlan {
     bridges: planBridges({ streets }),
     quays: planQuays({ waters, height, streetEdge }),
   };
-  return { ...plan, furniture: planFurniture(plan) };
+  return { ...plan, furniture: [...planFurniture(plan), ...planSites(plan)] };
 }

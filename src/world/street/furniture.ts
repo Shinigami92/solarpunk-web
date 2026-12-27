@@ -2,6 +2,7 @@ import type { Volume } from '../towers/volumes.ts';
 import type { CityPlan } from '../plan/plan.ts';
 import { hash, Random } from '../random.ts';
 import type { SurfaceBuilder } from '../surface.ts';
+import { buildSite, shapeSite, SITE_KINDS } from '../sites/index.ts';
 import { Draft } from '../towers/draft.ts';
 import {
   amphitheatre,
@@ -37,7 +38,10 @@ export interface Furniture {
   seed: number;
   /** Radius, height or scale, depending on the kind. */
   size?: number;
-  /** Only for the paving of a square: where it starts and which streets run through. */
+  /**
+   * Only for the paving of a square: where it starts and which streets run through. Terraces of
+   * puzzles keep their outline here.
+   */
   inner?: number;
   cuts?: number[][];
 }
@@ -48,6 +52,8 @@ export function planFurniture(plan: Omit<CityPlan, 'furniture'>): Furniture[] {
 }
 
 type Builder = (d: Draft, rng: Random, seed: number, size: number, item: Furniture) => void;
+
+const site: Builder = (d, rng, _seed, _size, item) => buildSite(d, rng, item);
 
 const BUILDERS: Record<KindName, Builder> = {
   floor: (d, _rng, seed, size, { inner = 0, cuts = [] }) =>
@@ -74,6 +80,12 @@ const BUILDERS: Record<KindName, Builder> = {
   beehives,
   pergola,
   deck,
+  solarsite: site,
+  windsite: site,
+  gardensite: site,
+  watersite: site,
+  tramsite: site,
+  plot: () => {},
 };
 
 /** Kinds that are large enough to be seen from far away. */
@@ -84,6 +96,7 @@ const FAR: ReadonlySet<string> = new Set<KindName>([
   'orrery',
   'canopy',
   'greenhouse',
+  ...SITE_KINDS,
 ]);
 
 export function buildFurniture(out: SurfaceBuilder, item: Furniture, lod: 0 | 1 | 2 | 3): void {
@@ -97,7 +110,14 @@ export function buildFurniture(out: SurfaceBuilder, item: Furniture, lod: 0 | 1 
 
 type Shaper = (boxes: Boxes, size: number, item: Furniture) => void;
 
+const shape: Shaper = (boxes, _size, item) => shapeSite(boxes, item);
+
 const SHAPES: Partial<Record<KindName, Shaper>> = {
+  solarsite: shape,
+  windsite: shape,
+  gardensite: shape,
+  watersite: shape,
+  tramsite: shape,
   solartree: (b, h) => {
     const great = h >= GREAT;
     const base = great ? 2.6 : 1.7;
@@ -185,9 +205,9 @@ const SHAPES: Partial<Record<KindName, Shaper>> = {
 
 /** Boxes that stop the player. Flat ones can be stood on. */
 export function furnitureVolumes(item: Furniture): Volume[] {
-  const shape = SHAPES[item.kind as KindName];
-  if (!shape) return [];
+  const fill = SHAPES[item.kind as KindName];
+  if (!fill) return [];
   const boxes = new Boxes(item.x, item.y, item.z, item.angle);
-  shape(boxes, item.size ?? 1, item);
+  fill(boxes, item.size ?? 1, item);
   return boxes.list;
 }

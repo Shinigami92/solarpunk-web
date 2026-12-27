@@ -34,6 +34,13 @@ export const KINDS = {
   beehives: { hx: 0.5, hz: 1.7, rise: 0.3 },
   pergola: { hx: 1.4, hz: 2.9, rise: 0.4 },
   deck: { hx: 1.9, hz: 2.3, rise: 0.5 },
+  // The terraces of the puzzles. Pieces of ground below them keep plants and people away.
+  solarsite: { hx: 0, hz: 0, rise: 0.3 },
+  windsite: { hx: 0, hz: 0, rise: 0.3 },
+  gardensite: { hx: 0, hz: 0, rise: 0.3 },
+  watersite: { hx: 0, hz: 0, rise: 0.3 },
+  tramsite: { hx: 0, hz: 0, rise: 0.3 },
+  plot: { hx: 4, hz: 4, rise: 0.3 },
 } as const satisfies Record<string, Kind>;
 
 export type KindName = keyof typeof KINDS;

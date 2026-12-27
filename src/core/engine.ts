@@ -182,7 +182,13 @@ export async function createGame(
     district: (_, name) => toast(name),
     districtBloomed: (id) => {
       sound.audio.bloomFull();
-      toast(DISTRICTS.find((d) => d.id === id)!.name, 'The whole district is in bloom.', true);
+      const place = DISTRICTS.find((d) => d.id === id)!;
+      atmosphere.pulse.send(place.x, place.z, 0xffa3d8, place.reach * 1.4, 7, 1.1);
+      window.setTimeout(
+        () => atmosphere.pulse.send(place.x, place.z, 0xffd27a, place.reach * 1.4, 7, 1.1),
+        1400,
+      );
+      toast(place.name, 'The whole district is in bloom.', true);
     },
     sense: (seeds) => {
       sound.audio.sense();
