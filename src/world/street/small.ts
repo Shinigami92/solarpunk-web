@@ -21,6 +21,7 @@ import {
   type Path,
   type Profile,
 } from './shapes.ts';
+import { ARM, armsOf } from './signs.ts';
 
 /** Glazes and dyes that return everywhere: teal, coral, sun, sky and plum. */
 export const ACCENTS: readonly Vec3[] = [
@@ -654,13 +655,19 @@ export function spinner(d: Draft, rng: Random, seed: number, size: number): void
 }
 
 /** A twisted blade with a line of light and wooden arms that point the way. */
-export function post(d: Draft, rng: Random, seed: number): void {
+export function post(
+  d: Draft,
+  rng: Random,
+  seed: number,
+  _size: number,
+  { x: px, z: pz, angle: turned }: { x: number; z: number; angle: number },
+): void {
   if (d.lod === 2) {
     shell(d);
     d.block(0, -0.2, 0, 0.05, 2.6, 0.16);
     return;
   }
-  const h = 2.75;
+  const h = 2.98;
   const sides = d.by(14, 6, 4, 4);
   const rows = d.by(9, 3, 1, 1);
   const frame = (t: number): [turn: number, wide: number, deep: number] => [
@@ -683,7 +690,19 @@ export function post(d: Draft, rng: Random, seed: number): void {
   });
   if (d.lod > 0) {
     wood(d);
-    d.block(0.1, 1.9, 0.2, 0.02, 2.1, 0.4);
+    for (const { angle, height } of armsOf(px, pz)) {
+      const middle = (ARM.back + ARM.tip) / 2;
+      const a = angle - turned;
+      d.block(
+        Math.cos(a) * middle + ARM.side,
+        height - ARM.half,
+        Math.sin(a) * middle,
+        (ARM.tip - ARM.back) / 2,
+        height + ARM.half,
+        ARM.thick,
+        a,
+      );
+    }
     return;
   }
   coolLine(d, seed);
@@ -696,29 +715,27 @@ export function post(d: Draft, rng: Random, seed: number): void {
     });
     d.tube(points, 0.008, 4);
   }
-  const arms = rng.int(2, 3);
-  for (let k = 0; k < arms; k++) {
-    const y = 2.46 - k * 0.24;
-    const a = rng.range(-0.5, 0.5) + (k % 2 ? Math.PI : 0) + Math.PI / 2;
+  for (const { angle, height: y } of armsOf(px, pz)) {
+    const a = angle - turned;
     const c = Math.cos(a);
     const s = Math.sin(a);
     const p = (along: number, up: number, off: number): Vec3 => [
-      c * along - s * off + 0.02,
+      c * along - s * off + ARM.side,
       y + up,
       s * along + c * off,
     ];
     const outline = [
-      [-0.12, -0.075],
-      [0.5, -0.075],
-      [0.61, 0],
-      [0.5, 0.075],
-      [-0.12, 0.075],
+      [ARM.back, -ARM.half],
+      [ARM.neck, -ARM.half],
+      [ARM.tip, 0],
+      [ARM.neck, ARM.half],
+      [ARM.back, ARM.half],
     ] as const;
     boards(d, rng.next());
     for (const side of [1, -1])
       face(
         d,
-        outline.map(([q, up]) => p(q, up, side * 0.085)),
+        outline.map(([q, up]) => p(q, up, side * ARM.thick)),
         -s * side,
         0,
         c * side,
@@ -727,10 +744,10 @@ export function post(d: Draft, rng: Random, seed: number): void {
       const m = outline[e]!;
       const n = outline[(e + 1) % outline.length]!;
       d.quad(
-        p(m[0], m[1], 0.085),
-        p(m[0], m[1], -0.085),
-        p(n[0], n[1], -0.085),
-        p(n[0], n[1], 0.085),
+        p(m[0], m[1], ARM.thick),
+        p(m[0], m[1], -ARM.thick),
+        p(n[0], n[1], -ARM.thick),
+        p(n[0], n[1], ARM.thick),
       );
     }
     glow(d);
@@ -738,7 +755,11 @@ export function post(d: Draft, rng: Random, seed: number): void {
       face(
         d,
         [0, 1, 2, 3, 4, 5].map((q) =>
-          p(0.4 + Math.cos((q / 6) * TAU) * 0.026, Math.sin((q / 6) * TAU) * 0.026, side * 0.088),
+          p(
+            ARM.neck + 0.06 + Math.cos((q / 6) * TAU) * 0.026,
+            Math.sin((q / 6) * TAU) * 0.026,
+            side * (ARM.thick + 0.003),
+          ),
         ),
         -s * side,
         0,

@@ -37,6 +37,7 @@ import {
   createTerrainMaterial,
 } from '../rendering/terrain.ts';
 import { createWater } from '../rendering/water.ts';
+import { createSignTexts } from '../rendering/sign-text.ts';
 import { HillTurbines } from '../rendering/turbines.ts';
 import { updateWind } from '../rendering/wind.ts';
 import { DISTRICTS, SITES, START, type SiteId } from '../world/plan/layout.ts';
@@ -312,7 +313,7 @@ export async function createGame(
     physics.setTrunks(key, trunksOf(placements));
   };
   const lamps = new LampLight(city.plan, fields, awake, atmosphere.dusk);
-  scene.add(plants.group, grass.group, lamps);
+  scene.add(plants.group, grass.group, lamps, createSignTexts(city.plan.furniture));
   camera.layers.enable(GRASS_LAYER);
   camera.layers.enable(NEAR_LAYER);
   const view = new GoalView(director);
