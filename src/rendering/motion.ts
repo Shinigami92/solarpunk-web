@@ -37,6 +37,7 @@ export class Motion {
   private readonly streaks: Mesh;
   private readonly sparks: Spark[];
   private next = 0;
+  private gustTime = 0;
 
   constructor() {
     this.streaks = this.createStreaks();
@@ -119,13 +120,19 @@ export class Motion {
     spark.mesh.visible = true;
   }
 
+  /** Air rushes past at once when a gust lifts the glider. */
+  gust(): void {
+    this.gustTime = 1.1;
+  }
+
   update(player: Player, delta: number, calm: boolean): void {
     const { velocity, mode } = player;
     const speed = Math.hypot(velocity.x, velocity.y, velocity.z);
     const from = mode === 'glide' ? 13 : 11;
-    const wanted =
-      calm || (mode !== 'glide' && mode !== 'ride') ? 0 : clamp((speed - from) / 12, 0, 1);
-    this.strength.value += (wanted - this.strength.value) * (1 - Math.exp(-4 * delta));
+    this.gustTime = Math.max(0, this.gustTime - delta);
+    const fast = this.gustTime > 0 ? 1 : clamp((speed - from) / 12, 0, 1);
+    const wanted = calm || (mode !== 'glide' && mode !== 'ride') ? 0 : fast;
+    this.strength.value += (wanted - this.strength.value) * (1 - Math.exp(-6 * delta));
     this.streaks.visible = this.strength.value > 0.01;
     if (speed > 1) this.velocity.value.set(velocity.x, velocity.y, velocity.z);
     for (const spark of this.sparks) {

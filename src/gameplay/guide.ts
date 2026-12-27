@@ -62,7 +62,7 @@ export function objective(state: GuideState): Objective | undefined {
   if (state.glided < 3) {
     return {
       title: 'Fly into the city',
-      text: 'Jump from a roof or a hill and press Space again in the air. Look down for speed.',
+      text: 'Press Space twice. Where the city is awake, a gust lifts you up. Look down for speed.',
     };
   }
   if (state.lifts === 0) {

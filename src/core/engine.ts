@@ -103,6 +103,11 @@ export async function createGame(
       sound.audio.splash();
     },
     jump: () => sound.audio.jump(),
+    gust: () => {
+      const { x, y, z } = player.position;
+      motion.spark(x, y + 0.5, z, 0xc9ffd9, 1.4);
+      motion.gust();
+    },
     step: () => sound.step(player),
     mode: (mode) => sound.changeMode(mode),
   });

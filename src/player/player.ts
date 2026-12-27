@@ -10,6 +10,7 @@ export interface PlayerEvents {
   land(speed: number): void;
   step(): void;
   splash(): void;
+  gust(): void;
   mode(mode: Mode): void;
 }
 
@@ -32,6 +33,9 @@ export class Player {
   private route: readonly { x: number; y: number; z: number }[] = [];
   private routeTime = 0;
   private sinceBoost = Infinity;
+  /** One gust per jump. It is ready again after touching the ground. */
+  private gustReady = true;
+  private gustTime = 0;
   private routeDuration = 1;
   grounded = false;
   /** Sideways tilt from cycling or gliding, for the camera and the bicycle. */
@@ -39,6 +43,8 @@ export class Player {
   heading = 0;
   /** Rising air at the current place, in metres per second. */
   updraft: (x: number, y: number, z: number) => number = () => 0;
+  /** How awake the city is here, 0 to 1. Awake ground gives the glider a gust at the start. */
+  awake: (x: number, z: number) => number = () => 0;
   /** True where a trellis or an overgrown wall can be climbed. */
   ladder: (x: number, y: number, z: number, yaw: number) => boolean = () => false;
 
@@ -68,6 +74,8 @@ export class Player {
     this.velocity.x = this.velocity.y = this.velocity.z = 0;
     this.speed = 0;
     this.airTime = 0;
+    this.gustTime = 0;
+    this.gustReady = true;
     this.setMode('walk');
   }
 
@@ -187,6 +195,7 @@ export class Player {
       if (this.mode === 'glide') this.setMode('walk');
       this.sinceGround = 0;
       this.airTime = 0;
+      this.gustReady = true;
       this.stride += this.groundSpeed * delta;
       if (this.mode === 'walk' && this.stride > 2.1 + this.groundSpeed * 0.08) {
         this.stride = 0;
@@ -260,6 +269,13 @@ export class Player {
     this.speed = clamp(Math.max(this.groundSpeed, glide.launch), glide.min, glide.max);
     velocity.y = Math.max(velocity.y, -3);
     this.sinceJump = Infinity;
+    this.gustTime = 0;
+    if (this.gustReady && this.awake(this.position.x, this.position.z) > 0.35) {
+      this.gustTime = glide.gust.time;
+      this.speed = Math.max(this.speed, glide.gust.speed);
+      this.events.gust?.();
+    }
+    this.gustReady = false;
     this.setMode('glide');
   }
 
@@ -293,7 +309,8 @@ export class Player {
     const response = 1 - Math.exp(-6 * delta);
     velocity.x = lerp(velocity.x, -Math.sin(this.heading) * flat, response);
     velocity.z = lerp(velocity.z, -Math.cos(this.heading) * flat, response);
-    velocity.y = lerp(velocity.y, rise, response);
+    this.gustTime = Math.max(0, this.gustTime - delta);
+    velocity.y = lerp(velocity.y, this.gustTime > 0 ? glide.gust.rise : rise, response);
   }
 
   private toggleBicycle(yaw: number): void {

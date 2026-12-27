@@ -13,12 +13,12 @@ The two top priorities of this project are stunning visuals and a loop that is f
 
 ## Moving
 
-| Way     | Feel                                                                     | Available                                    |
-| ------- | ------------------------------------------------------------------------ | -------------------------------------------- |
-| On foot | quick, forgiving: coyote time, jump buffer, climbing over low edges      | from the start                               |
-| Bicycle | momentum, leaning, fast downhill, can be called at any time              | from the start                               |
-| Glider  | dive for speed, pull up for height, rides warm air above blooming blocks | from the start, updrafts after the wind site |
-| Tram    | rest, look, travel between districts                                     | after the tram site                          |
+| Way     | Feel                                                                                                  | Available                                    |
+| ------- | ----------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| On foot | quick, forgiving: coyote time, jump buffer, climbing over low edges                                   | from the start                               |
+| Bicycle | momentum, leaning, fast downhill, can be called at any time                                           | from the start                               |
+| Glider  | dive for speed, pull up for height, a gust lifts it from awake ground, warm air above blooming blocks | from the start, updrafts after the wind site |
+| Tram    | rest, look, travel between districts                                                                  | after the tram site                          |
 
 ## Seeds and blooming
 

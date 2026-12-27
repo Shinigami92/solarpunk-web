@@ -33,6 +33,8 @@ export const CONFIG = {
     drag: 0.012,
     sink: 1.1,
     turn: 1.9,
+    /** Upward speed, seconds and forward speed of the gust over blooming ground. */
+    gust: { rise: 14.5, time: 1.15, speed: 15 },
   },
   stats: { updatesPerSecond: 4 },
 } as const;

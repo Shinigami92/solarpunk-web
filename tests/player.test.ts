@@ -97,6 +97,26 @@ describe('player', () => {
     expect(Math.hypot(player.position.x - x, player.position.z - z)).toBeGreaterThan(150);
   });
 
+  it('is lifted once by a gust where the city is awake', () => {
+    const highest = (awake: number): number => {
+      const player = spawn(-120, 560);
+      player.awake = () => awake;
+      const ground = player.position.y;
+      let top = 0;
+      let time = 0;
+      for (; time < 12; time += STEP) {
+        // Closing and opening the glider again in the air must not give a second gust.
+        const jump = [0.3, 0.7, 2.6, 2.8].some((at) => Math.abs(time - at) < STEP / 2);
+        player.step(STEP, intent({ jump, jumpHeld: true, moveZ: 1 }), Math.PI / 2, 0);
+        top = Math.max(top, player.position.y - ground);
+      }
+      return top;
+    };
+    expect(highest(0)).toBeLessThan(4);
+    expect(highest(1)).toBeGreaterThan(12);
+    expect(highest(1)).toBeLessThan(22);
+  });
+
   it('returns to dry land after falling into the river', () => {
     const player = spawn(-160, 0);
     const safe = { ...player.safe };

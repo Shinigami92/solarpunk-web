@@ -113,6 +113,7 @@ export class Director {
       trellis(x, y, z) ||
       (this.progress.has('vines') && this.bloom.at(x, z) > 0.3 && wall(x, y, z, yaw) !== undefined);
     player.updraft = (x, y, z) => this.updraftAt(x, y, z);
+    player.awake = (x, z) => this.bloom.at(x, z);
   }
 
   /** Restores a saved game. Returns true when there was one. */
