@@ -33,7 +33,8 @@ onMounted(() => {
       <template v-else>
         <h2>Your city</h2>
         <p>
-          Green dots bloom already. White dots wait for a seed, and orange ones mark the five sites.
+          Green dots bloom already. White dots wait for a seed, and the large golden ones mark the
+          five sites. The pale blocks are skyscrapers with a lift.
         </p>
       </template>
       <button type="button" autofocus @click="$emit('close')">Back to the city</button>

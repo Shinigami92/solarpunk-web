@@ -4,7 +4,7 @@ import type { CityPlan } from '../world/plan/plan.ts';
 
 const VIEW = HALF + 30;
 
-/** Paints the city. Dormant blocks are pale, blooming ones get their colours back. */
+/** Paints the city like a glowing model. Dormant blocks are grey, blooming ones get colours. */
 export function drawMap(
   context: CanvasRenderingContext2D,
   size: number,
@@ -23,13 +23,13 @@ export function drawMap(
       const bloom = director.bloom.at(x, z);
       const light =
         1 + (plan.height.sample(x - 5, z - 5) - plan.height.sample(x + 5, z + 5)) * 0.045;
-      const pale = [222, 209, 182];
-      const lush = [142, 184, 116];
+      const pale = [30, 52, 54];
+      const lush = [44, 112, 78];
       const street = plan.streetEdge.sample(x, z) < 0.5;
       for (let c = 0; c < 3; c++) {
         let value = pale[c]! + (lush[c]! - pale[c]!) * bloom;
-        if (street) value = [250, 241, 219][c]!;
-        else if (h < 0) value = [137, 186, 190][c]!;
+        if (street) value = (bloom > 0.4 ? [150, 190, 168] : [84, 108, 106])[c]!;
+        else if (h < 0) value = [34, 96, 122][c]!;
         else value *= light;
         image.data[(py * size + px) * 4 + c] = value;
       }
@@ -43,7 +43,10 @@ export function drawMap(
     context.save();
     context.translate(at(lot.x), at(lot.z));
     context.rotate(lot.facing);
-    context.fillStyle = director.bloom.at(lot.x, lot.z) > 0.4 ? '#c96f45' : '#a99a82';
+    const awake = director.bloom.at(lot.x, lot.z) > 0.4;
+    // Skyscrapers stand out, because they are landmarks and carry the lifts.
+    if (lot.roof === 'tower') context.fillStyle = awake ? '#b9ffe2' : '#8fb3ad';
+    else context.fillStyle = awake ? '#e8b56e' : '#5b7674';
     const depth = lot.depth * scale;
     const width = lot.width * scale;
     context.fillRect(-depth / 2, -width / 2, depth, width);
@@ -51,7 +54,7 @@ export function drawMap(
   }
 
   const { goals, progress, player } = director.forMap();
-  const dot = (x: number, z: number, radius: number, fill: string, stroke = '#2c3a2f'): void => {
+  const dot = (x: number, z: number, radius: number, fill: string, stroke = '#0c2224'): void => {
     context.beginPath();
     context.arc(at(x), at(z), radius, 0, Math.PI * 2);
     context.fillStyle = fill;
@@ -61,18 +64,18 @@ export function drawMap(
     context.stroke();
   };
   for (const { id, x, z } of goals.hearts) {
-    if (progress.hearts.has(id)) dot(x, z, 3.5, '#3f7350', '#f6ead0');
-    else dot(x, z, 3, '#f6ead0');
+    if (progress.hearts.has(id)) dot(x, z, 3.5, '#4fe0a0');
+    else dot(x, z, 3.5, '#fffdf6');
   }
-  for (const { id, x, z } of SITES) dot(x, z, 8, progress.sites.has(id) ? '#3f7350' : '#e2982f');
+  for (const { id, x, z } of SITES) dot(x, z, 8, progress.sites.has(id) ? '#4fe0a0' : '#ffc04d');
 
   context.textAlign = 'center';
   context.lineWidth = 4;
   context.lineJoin = 'round';
-  context.strokeStyle = '#f6ead0';
-  context.fillStyle = '#2c3a2f';
+  context.strokeStyle = 'rgb(9 24 26 / 80%)';
+  context.fillStyle = '#fffdf6';
   for (const { name, id, x, z, reach } of DISTRICTS) {
-    context.font = "600 15px 'Iowan Old Style', Palatino, Georgia, serif";
+    context.font = "600 15px 'Avenir Next', 'Century Gothic', 'Segoe UI', sans-serif";
     const label = `${name} ${Math.round(progress.bloom(id) * 100)} %`;
     const y = at(z) - reach * scale * 0.42;
     context.strokeText(label, at(x), y);
@@ -88,7 +91,7 @@ export function drawMap(
   context.lineTo(0, 4);
   context.lineTo(-7, 8);
   context.closePath();
-  context.fillStyle = '#c8452f';
+  context.fillStyle = '#ff7a59';
   context.strokeStyle = '#fff';
   context.lineWidth = 2;
   context.fill();

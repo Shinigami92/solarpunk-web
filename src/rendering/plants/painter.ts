@@ -546,17 +546,24 @@ const PAINT: Partial<Record<LayerName, (p: Painter) => void>> = {
       lean: 0.6,
       fill: 14,
     });
-    for (let i = 0; i < 17; i++) {
-      const a = rng.range(0, Math.PI * 2);
-      const r = Math.sqrt(rng.next()) * 0.24;
-      p.flower(
-        0.5 + Math.cos(a) * r,
-        0.33 + Math.sin(a) * r * 0.8,
-        0.082,
-        5,
-        rng.range(0.5, 0.86),
-        0.9,
-      );
+    // Three loose bunches, so that leaves show between the flowers.
+    for (const [x, y] of [
+      [0.33, 0.36],
+      [0.66, 0.3],
+      [0.52, 0.56],
+    ] as const) {
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2 + rng.range(-0.3, 0.3);
+        const r = i === 0 ? 0 : 0.085;
+        p.flower(
+          x + Math.cos(a) * r,
+          y + Math.sin(a) * r,
+          rng.range(0.055, 0.07),
+          5,
+          rng.range(0.4, 0.95),
+          0.9,
+        );
+      }
     }
   },
   lavender(p) {
@@ -609,31 +616,22 @@ const PAINT: Partial<Record<LayerName, (p: Painter) => void>> = {
       [0.5, 0.02],
     ];
     p.twig(line, 0.016, 0.28);
-    for (let k = 0; k < 30; k++) {
-      const t = k / 30;
+    // Few, clear pinnae with gaps. Finer ones melt into a flat blade from a few steps away.
+    for (let k = 0; k < 19; k++) {
+      const t = k / 19;
       const y = 0.95 - t * 0.92;
       const reach =
-        0.42 * Math.sin(Math.min(1, t * 2.2 + 0.18) * (Math.PI / 2)) * (1 - t) ** 0.65 + 0.02;
+        0.46 * Math.sin(Math.min(1, t * 2.2 + 0.2) * (Math.PI / 2)) * (1 - t) ** 0.6 + 0.02;
       for (const side of [-1, 1]) {
-        const angle = UP + side * (1.25 - t * 0.45);
-        // Each pinna is cut again into small lobes.
-        const lobes = Math.max(2, Math.round(reach * 30));
-        const dx = Math.cos(angle);
-        const dy = Math.sin(angle);
-        const shade = rng.range(0.5, 0.8);
-        for (let i = 0; i < lobes; i++) {
-          const f = i / lobes;
-          for (const half of [-1, 1]) {
-            p.leaf(0.5 + dx * reach * f, y + dy * reach * f, angle + half * 0.95, {
-              length: (0.03 * (1 - f) + 0.007) * Math.min(1, reach * 7),
-              width: 0.62,
-              shape: 'ovate',
-              shade: shade * rng.range(0.9, 1.1),
-              veins: 0,
-              tone: 0.5,
-            });
-          }
-        }
+        const angle = UP + side * (1.2 - t * 0.5);
+        p.leaf(0.5, y, angle, {
+          length: reach,
+          width: Math.min(0.34, 0.04 / reach),
+          shape: 'lance',
+          shade: rng.range(0.42, 0.86),
+          veins: 6,
+          tone: rng.range(0.35, 0.65),
+        });
       }
     }
   },
@@ -797,8 +795,8 @@ const PAINT: Partial<Record<LayerName, (p: Painter) => void>> = {
       twigs: 5,
       spread: 1,
       perTwig: 6,
-      leaf: { length: 0.21, width: 0.6, shape: 'ivy', veins: 4 },
-      fill: 14,
+      leaf: { length: 0.24, width: 0.62, shape: 'ovate', veins: 5 },
+      fill: 9,
     });
     for (const [x, y] of [
       [0.36, 0.55],

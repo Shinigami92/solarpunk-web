@@ -22,7 +22,6 @@ import {
   screenCoordinate,
   sin,
   smoothstep,
-  vec2,
   vec3,
 } from 'three/tsl';
 import { MeshStandardNodeMaterial, PhysicalLightingModel, type Node } from 'three/webgpu';
@@ -33,6 +32,14 @@ type V3 = Node<'vec3'>;
 
 /** Colour of the light that passes through the leaf at the shaded point. */
 export const lightThrough = property('vec3', 'plantLightThrough');
+/** 1 on green leaves, 0 on petals and bark. */
+const leafiness = property('float', 'plantLeafiness');
+
+/** Every LeafMaterial has to call this in its colour node. */
+export function setLeafLight(through: V3, leaf: F): void {
+  (lightThrough as unknown as { assign(value: Node): void }).assign(through);
+  (leafiness as unknown as { assign(value: Node): void }).assign(leaf);
+}
 
 interface DirectLight {
   lightDirection: V3;
@@ -42,6 +49,8 @@ interface DirectLight {
 
 /** Sky light turns green on its way through the leaves, so the shade of a crown is never grey. */
 const SHADE_TINT = [1.42, 1.3, 0.66] as const;
+/** Sun light loses blue between the leaves. Without this, crowns fade to white in a low sun. */
+const SUN_TINT = [0.74, 0.8, 0.44] as const;
 
 /** Adds the glow of leaves with the sun behind them to the standard lighting. */
 class LeafLighting extends PhysicalLightingModel {
@@ -49,9 +58,14 @@ class LeafLighting extends PhysicalLightingModel {
     const { lightDirection, lightColor, reflectedLight } = light as unknown as DirectLight;
     const specular = reflectedLight.directSpecular;
     const before = specular.toVar();
+    const diffuse = reflectedLight.directDiffuse;
+    const earlier = diffuse.toVar();
     super.direct(light, builder);
+    (diffuse as unknown as { assign(value: Node): void }).assign(
+      earlier.add(diffuse.sub(earlier).mul(mix(vec3(1), vec3(...SUN_TINT), leafiness))),
+    );
     // Leaves are waxy, but a crown is no smooth surface. A full highlight would look like plastic.
-    (specular as unknown as { assign(value: Node): void }).assign(mix(before, specular, 0.4));
+    (specular as unknown as { assign(value: Node): void }).assign(mix(before, specular, 0.07));
     const facing = normalView.dot(lightDirection);
     const behind = facing.negate().add(0.45).div(1.45).clamp();
     const towards = positionViewDirection.dot(lightDirection.negate()).clamp();
@@ -70,7 +84,12 @@ class LeafLighting extends PhysicalLightingModel {
     const { indirectDiffuse, indirectSpecular } = reflectedLight;
     const assign = (target: V3, value: V3): void =>
       (target as unknown as { assign(value: Node): void }).assign(value);
-    assign(indirectDiffuse, indirectDiffuse.mul(vec3(...SHADE_TINT)) as unknown as V3);
+    assign(
+      indirectDiffuse,
+      indirectDiffuse.mul(
+        mix(vec3(1.12, 1.06, 0.94), vec3(...SHADE_TINT), leafiness),
+      ) as unknown as V3,
+    );
     // The reflected sky would lie over the leaves like dust.
     assign(indirectSpecular, indirectSpecular.mul(0.22) as unknown as V3);
   }
@@ -223,5 +242,3 @@ export function bumpedNormal(world: V3, slope: Node<'vec2'>, uv: Node<'vec2'>, s
   const bend = tangent.mul(slope.x).sub(bitangent.mul(slope.y)).mul(scale.mul(flip));
   return normalize(base.add(bend.mul(strength)));
 }
-
-export const zero2 = vec2(0, 0);

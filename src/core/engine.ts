@@ -243,6 +243,8 @@ export async function createGame(
 
   let debug: DebugApi | undefined;
   let forcedDusk: number | undefined;
+  /** 1 while the title is shown, then falling to 0 while the camera sinks to eye level. */
+  let intro = 1;
   let hudAt = 0;
   let hudKey = '';
 
@@ -253,7 +255,7 @@ export async function createGame(
       const angle = input.yaw - Math.atan2(px - x, pz - z);
       return { kind, distance, bearing: Math.atan2(Math.sin(angle), Math.cos(angle)) };
     });
-    events.emit('compass', marks);
+    events.emit('compass', { yaw: input.yaw, marks });
     if (now - hudAt < 100) return;
     hudAt = now;
     const { progress, prompt, target } = director;
@@ -296,6 +298,10 @@ export async function createGame(
       director.step(CONFIG.loop.step, intent.interact, intent.sense, input.yaw);
     }
     rig.update(player, alpha, input.yaw, input.pitch, Math.min(delta / 1000, 0.1));
+    if (intro > 0) {
+      if (running) intro = Math.max(0, intro - delta / 2600);
+      rig.rise(intro, now / 1000);
+    }
     city.update(player.position.x, player.position.z);
     bloom.update();
     view.showCabin(
@@ -385,7 +391,10 @@ export async function createGame(
       stats: () => stats,
       dusk: (value) => (forcedDusk = value),
       settled: () => city.settled(player.position.x, player.position.z),
-      cut: () => rig.cut(),
+      cut: () => {
+        intro = 0;
+        rig.cut();
+      },
       release: () => sky.release(),
     });
     window.debugGame = debug;

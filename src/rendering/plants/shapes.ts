@@ -560,6 +560,9 @@ function willow(): PlantShape {
     let p: Vec3 = [out[0] * distance * 0.94, start, out[2] * distance * 0.94];
     const width = rng.range(0.4, 0.8);
     const face = unit(add(out, randomUnit(rng), 0.7));
+    // The pieces of a strand move and grow as one, otherwise gaps open between them.
+    const own = rng.next();
+    const threshold = rng.range(-0.6, 0.3);
     for (let k = 0; k < pieces; k++) {
       const flare = Math.max(0, 0.4 - k * 0.18);
       const down = unit([out[0] * flare, -1, out[2] * flare]);
@@ -571,14 +574,14 @@ function willow(): PlantShape {
         face,
         soft: unit(add(out, [0, 0.35, 0])),
         width,
-        height: length,
+        height: length * 1.1,
         layer: layerId(k === pieces - 1 ? 'willowTip' : 'willow'),
         kind: LEAF,
         occlusion: lerp(0.5, 1, reach) * lerp(1, 0.86, k / pieces),
-        threshold: rng.range(-0.6, 0.3) + k * 0.1,
-        flutter: 1.2 + k * 0.5,
-        random: rng.next(),
-        curl: 0.05,
+        threshold: threshold + k * 0.03,
+        flutter: 0.5,
+        random: own,
+        curl: 0.02,
         bend: 0.35 + 0.16 * k,
       });
       p = next;
@@ -823,16 +826,18 @@ function trailing(): PlantShape {
   const target = shape();
   const list: Card[] = [];
   const bend: Bend = (p) => clamp(-p[1] / 2.6, 0, 1) * 0.3;
-  for (let i = 0; i < 26; i++) {
-    const z = -1 + (2 * (i + rng.next())) / 26;
-    const pieces = rng.int(1, 4);
-    const width = rng.range(0.4, 0.62);
+  for (let i = 0; i < 38; i++) {
+    const z = -1 + (2 * (i + rng.next())) / 38;
+    const pieces = 1 + Math.floor(3.4 * rng.next() ** 1.7);
+    const width = rng.range(0.24, 0.5);
+    const own = rng.next();
+    const threshold = rng.range(-0.5, -0.1);
     const face = unit([1, 0, rng.range(-0.5, 0.5)]);
     let p: Vec3 = [rng.range(0.02, 0.22), 0.14, z];
     for (let k = 0; k < pieces; k++) {
       const next: Vec3 = [
         p[0] + (k === 0 ? 0.12 : 0.015),
-        p[1] - 0.62,
+        p[1] - 0.58,
         p[2] + rng.range(-0.05, 0.05),
       ];
       list.push({
@@ -840,15 +845,15 @@ function trailing(): PlantShape {
         up: sub(p, next),
         face,
         soft: unit([1, 0.5, face[2] * 0.5]),
-        width,
-        height: 0.64,
+        width: width * (1 - 0.12 * k),
+        height: 0.66,
         layer: layerId(k === pieces - 1 ? 'trailingTip' : 'trailing'),
         kind: LEAF,
         occlusion: rng.range(0.75, 1),
-        threshold: -0.4 + k * 0.28 + rng.range(-0.1, 0.1),
-        flutter: 0.6 + k * 0.4,
-        random: rng.next(),
-        curl: 0.04,
+        threshold: threshold + k * 0.16,
+        flutter: 0.5,
+        random: own,
+        curl: 0.03,
       });
       p = next;
     }
@@ -936,7 +941,7 @@ function fern(): PlantShape {
   const rng = new Random(919);
   const target = shape();
   const list: Card[] = [];
-  const count = 24;
+  const count = 34;
   const pieces = 3;
   for (let i = 0; i < count; i++) {
     const angle = i * 2.39996 + rng.range(-0.2, 0.2);
@@ -949,7 +954,7 @@ function fern(): PlantShape {
     let p: Vec3 = [out[0] * 0.04, -0.02, out[2] * 0.04];
     // Each frond is a chain of cards that rises and then arches over to its tip.
     for (let k = 0; k < pieces; k++) {
-      const climb = lerp(1.15, 2.6, age) - k * lerp(1.05, 1.25, age);
+      const climb = lerp(1.5, 3.4, age) - k * lerp(1.15, 1.35, age);
       const up = unit([out[0], climb, out[2]]);
       const face = unit([-out[0] * climb, 1, -out[2] * climb]);
       const size = length / pieces;
@@ -958,7 +963,7 @@ function fern(): PlantShape {
         up,
         face,
         soft: unit([out[0] * 0.5, 1, out[2] * 0.5]),
-        width: length * 0.5,
+        width: length * 0.44,
         height: size,
         layer: layerId('fern'),
         kind: LEAF,
@@ -1028,16 +1033,16 @@ function bean(): PlantShape {
       wiggle: 0.004,
     });
     emitTube(target.near, pole, 4, layerId('barkFibre'), bend);
-    for (let k = 0; k < 24; k++) {
-      const y = 0.12 + (1.72 * k) / 24;
+    for (let k = 0; k < 44; k++) {
+      const y = 0.1 + (1.78 * k) / 44;
       const angle = k * 2.39996 + i;
       const out: Vec3 = [Math.cos(angle), 0, Math.sin(angle)];
-      const s = rng.range(0.36, 0.56) * (1 - 0.25 * (y / 1.9));
-      const up = unit([out[0], rng.range(0.3, 1.4), out[2]]);
+      const s = rng.range(0.24, 0.4) * (1 - 0.2 * (y / 1.9));
+      const up = unit([out[0], rng.range(-0.2, 1.3), out[2]]);
       list.push({
         pivot: [out[0] * 0.04, y - 0.1, z + out[2] * 0.04],
         up,
-        face: unit(add([0, 0.8, 0], out, 0.7)),
+        face: unit(add(add(out, [0, 0.5, 0]), randomUnit(rng), 0.6)),
         soft: unit([out[0], 0.6, out[2]]),
         width: s,
         height: s,
@@ -1051,7 +1056,7 @@ function bean(): PlantShape {
       });
     }
   }
-  emitLevels(target, list, bend, 34, 14);
+  emitLevels(target, list, bend, 60, 16);
   return target;
 }
 
@@ -1157,15 +1162,15 @@ export function buildShapes(): Record<PlantKind, PlantShape> {
           0.42,
         ),
       crown: {
-        cards: 1750,
-        size: [0.62, 1],
+        cards: 2300,
+        size: [0.46, 0.76],
         layers: leaf('pine'),
         rise: 0.75,
         inner: 0.08,
         flutter: 0.5,
       },
-      middle: 430,
-      shadow: 110,
+      middle: 560,
+      shadow: 120,
       twigs: 5,
       wiggle: 0.05,
     }),

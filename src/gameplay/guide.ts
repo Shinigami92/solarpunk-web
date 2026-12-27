@@ -48,7 +48,7 @@ export function objective(state: GuideState): Objective | undefined {
   if (state.site) return PUZZLES[state.site];
   if (state.finale) return undefined;
   if (state.walked < 5 && state.seeds === 0) {
-    return { title: 'Good afternoon', text: 'Look around with the mouse and walk with W A S D.' };
+    return { title: 'Good afternoon', text: 'Look around with the mouse and walk with WASD.' };
   }
   if (state.seeds === 0) {
     return { title: 'A seed glows ahead', text: 'Walk through the golden light to pick it up.' };

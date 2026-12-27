@@ -32,6 +32,20 @@ export class CameraRig {
     this.dip = this.dipSpeed = this.roll = 0;
   }
 
+  /** Lifts the camera for the title. `share` goes from 1 to 0 when the game starts. */
+  rise(share: number, time: number): void {
+    const { camera } = this;
+    const eased = share * share * (3 - 2 * share);
+    const drift = this.reducedMotion ? 0 : eased;
+    const yaw = camera.rotation.y;
+    const back = 5 * eased;
+    camera.position.x += Math.sin(yaw) * back + Math.cos(yaw) * Math.sin(time * 0.11) * 3 * drift;
+    camera.position.z += Math.cos(yaw) * back - Math.sin(yaw) * Math.sin(time * 0.11) * 3 * drift;
+    camera.position.y += 5.5 * eased + Math.sin(time * 0.17) * 0.5 * drift;
+    camera.rotation.y += Math.sin(time * 0.07) * 0.1 * drift;
+    camera.rotation.x -= 0.03 * eased;
+  }
+
   update(player: Player, alpha: number, yaw: number, pitch: number, delta: number): void {
     const { camera } = this;
     const { previous, position, mode } = player;

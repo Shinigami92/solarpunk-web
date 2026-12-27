@@ -68,7 +68,7 @@ export interface Destination {
 export interface GameEvents {
   hud: HudState;
   /** Sent on every frame. Listeners must not turn it into reactive state. */
-  compass: CompassMark[];
+  compass: { yaw: number; marks: CompassMark[] };
   toast: Toast;
   /** The player wants to see the map or stands at a tram stop. */
   map: undefined;

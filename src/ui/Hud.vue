@@ -1,20 +1,20 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue';
 import type { GameHandle, HudState } from '../core/bridge.ts';
+import GameIcon from './GameIcon.vue';
 
 const props = defineProps<{ game: GameHandle; state: HudState | undefined }>();
 
 const compass = useTemplateRef<HTMLElement>('compass');
-const SYMBOLS: Record<string, string> = {
-  seed: '✦',
-  heart: '♥',
-  solar: '☀',
-  wind: '✢',
-  garden: '❀',
-  water: '≈',
-  tram: '⇄',
-};
-const kinds = ref(Object.keys(SYMBOLS));
+const KINDS = ['seed', 'heart', 'solar', 'wind', 'garden', 'water', 'tram'];
+/** Half of the horizontal angle that the compass shows. */
+const VIEW = 1.15;
+const POINTS = [
+  { name: 'N', bearing: 0 },
+  { name: 'E', bearing: Math.PI / 2 },
+  { name: 'S', bearing: Math.PI },
+  { name: 'W', bearing: -Math.PI / 2 },
+];
 let stop: (() => void) | undefined;
 
 onMounted(() => {
@@ -23,46 +23,94 @@ onMounted(() => {
   for (const element of compass.value?.querySelectorAll<HTMLElement>('[data-kind]') ?? []) {
     marks.set(element.dataset.kind!, element);
   }
-  stop = props.game.on('compass', (goals) => {
+  const place = (element: HTMLElement, bearing: number, row: number): void => {
+    const share = Math.max(-1, Math.min(1, bearing / VIEW));
+    element.style.transform = `translate(${share * 47}cqw, ${row * 2.35}rem) translateX(-50%)`;
+    element.style.opacity = String(Math.abs(share) === 1 ? 0.35 : 1 - Math.abs(share) * 0.4);
+  };
+  stop = props.game.on('compass', ({ yaw, marks: goals }) => {
+    for (const { name, bearing } of POINTS) {
+      const element = marks.get(name)!;
+      const angle = Math.atan2(Math.sin(bearing + yaw), Math.cos(bearing + yaw));
+      element.hidden = Math.abs(angle) > VIEW;
+      place(element, angle, 0);
+    }
     const seen = new Set<string>();
-    for (const { kind, bearing, distance } of goals) {
+    // Marks that would cover each other move into the next row.
+    const ends: number[] = [];
+    for (const { kind, bearing, distance } of goals.toSorted((a, b) => a.bearing - b.bearing)) {
       const element = marks.get(kind);
       if (!element) continue;
       seen.add(kind);
-      const edge = Math.min(1, Math.abs(bearing) / 1.15);
-      const x = Math.max(-1, Math.min(1, bearing / 1.15)) * 47;
-      element.style.transform = `translateX(${x}cqw) translateX(-50%)`;
-      element.style.opacity = String(edge === 1 ? 0.3 : 1 - edge * 0.45);
+      const x = Math.max(-1, Math.min(1, bearing / VIEW));
+      let row = 0;
+      while (ends[row] !== undefined && x - ends[row]! < 0.17) row++;
+      ends[row] = x;
+      place(element, bearing, row);
       const text =
         distance > 995 ? `${(distance / 1000).toFixed(1)} km` : `${Math.round(distance / 5) * 5} m`;
       const label = element.lastElementChild!;
       if (label.textContent !== text) label.textContent = text;
     }
-    for (const [kind, element] of marks) element.hidden = !seen.has(kind);
+    for (const kind of KINDS) marks.get(kind)!.hidden = !seen.has(kind);
   });
 });
 onBeforeUnmount(() => stop?.());
+
+// The explanation steps back after a while. The title stays.
+const explained = ref(true);
+let timer = 0;
+watch(
+  () => props.state?.objective?.title,
+  () => {
+    explained.value = true;
+    window.clearTimeout(timer);
+    timer = window.setTimeout(() => (explained.value = false), 16000);
+  },
+  { immediate: true },
+);
+onBeforeUnmount(() => window.clearTimeout(timer));
+
+const bloom = computed(() =>
+  props.state ? (props.state.hearts / Math.max(1, props.state.heartTotal)) * 100 : 0,
+);
 </script>
 
 <template>
   <div class="hud">
     <div ref="compass" class="compass" aria-hidden="true">
+      <span v-for="{ name } in POINTS" :key="name" :data-kind="name" class="point">{{ name }}</span>
       <span
-        v-for="kind in kinds"
+        v-for="kind in KINDS"
         :key="kind"
         :data-kind="kind"
         :class="`mark mark--${kind}`"
         hidden
       >
-        <b>{{ SYMBOLS[kind] }}</b>
+        <GameIcon :name="kind" />
         <small />
       </span>
     </div>
+    <Transition name="objective" mode="out-in">
+      <div v-if="state?.objective" :key="state.objective.title" class="objective">
+        <strong>{{ state.objective.title }}</strong>
+        <span :class="{ gone: !explained }">{{ state.objective.text }}</span>
+      </div>
+    </Transition>
     <div v-if="state" class="bag">
-      <span title="Seeds in your bag"><b>✦</b> {{ state.carried }}</span>
-      <span title="Blooming green hearts"
-        ><b>♥</b> {{ state.hearts }} / {{ state.heartTotal }}</span
-      >
+      <span v-if="state.rings > 0" title="Sky rings">
+        <GameIcon name="ring" /> {{ state.rings }}<i>/{{ state.ringTotal }}</i>
+      </span>
+      <span title="Seeds in your bag" class="bag__seeds">
+        <GameIcon name="seed" /> {{ state.carried }}
+      </span>
+      <span title="Blooming green hearts" class="bag__hearts">
+        <svg viewBox="0 0 40 40" aria-hidden="true">
+          <circle cx="20" cy="20" r="17" />
+          <circle cx="20" cy="20" r="17" pathLength="100" :stroke-dasharray="`${bloom} 100`" />
+        </svg>
+        <GameIcon name="heart" /> {{ state.hearts }}<i>/{{ state.heartTotal }}</i>
+      </span>
     </div>
     <div class="reticle" />
     <p v-if="state?.prompt" class="prompt" aria-live="polite">

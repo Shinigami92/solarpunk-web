@@ -72,9 +72,9 @@ import {
   ditherPattern,
   growthOf,
   LeafMaterial,
-  lightThrough,
   openness,
   plantColors,
+  setLeafLight,
   surfaceColor,
 } from './shading.ts';
 import { FLOWER, LEAF, QUADS_PER_CLUSTER } from './shapes.ts';
@@ -469,15 +469,18 @@ export class PlantField {
         light,
         flower,
         flowerLight,
-        barkDark,
-        barkLight,
+        // Twigs between the leaves are young and green, otherwise they look like scratches.
+        select(isCard, mix(barkDark, dark, 0.8).mul(0.7), barkDark) as unknown as V3,
+        select(isCard, mix(barkLight, dark, 0.8).mul(0.7), barkLight) as unknown as V3,
       ).toVar();
       const through = mix(vec3(1.25, 1.12, 0.42), vec3(1.05, 0.95, 0.95), plain.z);
-      (lightThrough as unknown as { assign(v: Node): void }).assign(
+      const leaf = select(isCard, plain.z.oneMinus(), float(0)) as unknown as F;
+      setLeafLight(
         mixed
           .mul(through)
           .mul(surface.z)
-          .mul(select(isCard, surface.x, float(0))),
+          .mul(select(isCard, surface.x, float(0))) as unknown as V3,
+        leaf,
       );
       return mixed.mul(mix(0.5, 1, surface.x));
     });
@@ -617,11 +620,13 @@ export class PlantField {
         barkDark,
         barkLight,
       ).toVar();
-      (lightThrough as unknown as { assign(v: Node): void }).assign(
+      const leaf = smoothstep(0.15, 0.185, plain.x).mul(select(open, plain.z, float(0)).oneMinus());
+      setLeafLight(
         mixed
           .mul(vec3(1.2, 1.1, 0.5))
           .mul(0.5)
-          .mul(occlusion),
+          .mul(occlusion) as unknown as V3,
+        leaf as unknown as F,
       );
       return mixed.mul(mix(0.5, 1, occlusion));
     })() as unknown as V3;

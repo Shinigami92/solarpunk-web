@@ -73,7 +73,7 @@ import { CELL, SIDE } from '../../world/plan/raster.ts';
 import { CLEARINGS } from '../../world/plan/streets.ts';
 import { distanceToLot, grassGrowth } from '../../world/vegetation/scatter.ts';
 import { sway } from '../wind.ts';
-import { growthOf, LeafMaterial, lightThrough } from './shading.ts';
+import { growthOf, LeafMaterial, setLeafLight } from './shading.ts';
 
 type F = Node<'float'>;
 type V2 = Node<'vec2'>;
@@ -114,9 +114,12 @@ const grassTone = Fn(([place, awake]: [V2, F]) => {
 export const grassGroundColor = Fn(([place, awake]: [V2, F]) => {
   // Close to the camera the ground lies in the shade of the blades above it.
   const shade = smoothstep(7, 32, length(place.sub(cameraPosition.xz)))
-    .mul(0.58)
-    .add(0.42);
-  return grassTone(place, awake).mul(shade);
+    .mul(0.62)
+    .add(0.38);
+  // Leaf light is warmer than light on earth, see LeafLighting. This is its average.
+  return grassTone(place, awake)
+    .mul(vec3(0.94, 1, 0.56))
+    .mul(shade);
 });
 
 export interface GrassFieldOptions {
@@ -136,8 +139,8 @@ interface Layer {
 }
 
 const LAYERS: readonly Layer[] = [
-  { side: 352, spacing: 0.042, capacity: 60000, fade: [-2, -1, 4.2, 7.3], width: 0.0029 },
-  { side: 512, spacing: 0.078, capacity: 80000, fade: [3.2, 6.8, 13, 19.8], width: 0.0036 },
+  { side: 448, spacing: 0.033, capacity: 90000, fade: [-2, -1, 4.2, 7.3], width: 0.0029 },
+  { side: 640, spacing: 0.062, capacity: 120000, fade: [3.2, 6.8, 13, 19.8], width: 0.0036 },
   { side: 512, spacing: 0.24, capacity: 110000, fade: [11, 19, 40, 61], width: 0.0095 },
   { side: 176, spacing: 0.62, capacity: 16000, fade: [-2, -1, 34, 54], width: 0.02 },
 ];
@@ -335,7 +338,18 @@ export class GrassField {
       const r0 = random(1).toVar();
       const r1 = random(2).toVar();
       const place = cell.add(vec2(r0, r1)).mul(spacing).toVar() as unknown as V2;
-      const tuft = floor(place.div(TUFT)).toVar();
+      // Turned and warped, so that the tufts don't stand in rows.
+      const bent = place.add(
+        vec2(
+          sin(place.y.mul(5.3).add(place.x.mul(1.9))),
+          sin(place.x.mul(4.7).sub(place.y.mul(2.3))),
+        ).mul(0.075),
+      );
+      const turned = vec2(
+        bent.x.mul(0.819).sub(bent.y.mul(0.574)),
+        bent.x.mul(0.574).add(bent.y.mul(0.819)),
+      ).toVar();
+      const tuft = floor(turned.div(TUFT)).toVar();
       const tuftId = uint(tuft.x.add(32768))
         .mul(uint(65536))
         .add(uint(tuft.y.add(32768)))
@@ -347,9 +361,13 @@ export class GrassField {
             .add(0.15),
         )
         .mul(TUFT);
-      const spread = place.sub(heart).toVar();
+      const apart = turned.sub(heart).toVar();
+      const spread = vec2(
+        apart.x.mul(0.819).add(apart.y.mul(0.574)),
+        apart.y.mul(0.819).sub(apart.x.mul(0.574)),
+      ).toVar();
       const fromHeart = clamp(length(spread).div(TUFT * 0.75), 0, 1).toVar();
-      if (index !== FLOWER_LAYER) place.subAssign(spread.mul(0.28));
+      if (index !== FLOWER_LAYER) place.subAssign(spread.mul(0.2));
       const offset = place.sub(this.eye.xz);
       const d = length(offset).toVar();
       If(d.greaterThan(fade[3]).or(d.lessThan(fade[0])), () => {
@@ -552,7 +570,7 @@ export class GrassField {
       return place;
     })();
     material.colorNode = Fn(() => {
-      (lightThrough as unknown as { assign(v: Node): void }).assign(vThrough);
+      setLeafLight(vThrough as unknown as V3, float(1) as unknown as F);
       return vColor;
     })() as unknown as V3;
     material.normalNode = cameraViewMatrix.transformDirection(normalize(vNormal)) as unknown as V3;
@@ -614,7 +632,7 @@ export class GrassField {
       return place;
     })();
     material.colorNode = Fn(() => {
-      (lightThrough as unknown as { assign(v: Node): void }).assign(vColor.mul(0.7));
+      setLeafLight(vColor.mul(0.7) as unknown as V3, float(0) as unknown as F);
       return vColor;
     })() as unknown as V3;
     material.normalNode = cameraViewMatrix.transformDirection(normalize(vNormal)) as unknown as V3;

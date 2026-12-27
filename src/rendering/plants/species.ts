@@ -97,7 +97,7 @@ const LOOKS: Record<PlantKind, Look> = {
     leaf: [0x274325, 0x7c9850],
     dry: 0x857a4c,
     flower: [0xffffff, 0xffffff],
-    bark: [0x5e3f2d, 0xb0805c],
+    bark: [0x54402f, 0x97765a],
     through: 0.5,
     roughness: 0.66,
     wind: 0.55,
@@ -204,7 +204,7 @@ const LOOKS: Record<PlantKind, Look> = {
     shadow: 60,
   },
   trailing: {
-    leaf: [0x3b5a27, 0x9cb75c],
+    leaf: [0x33542a, 0x7f9f50],
     dry: 0x8d7b4f,
     flower: [0xf4efe6, 0xc8b5ee],
     bark: [0x5e6a38, 0x87904f],
