@@ -24,7 +24,7 @@ The two top priorities of this project are stunning visuals and a loop that is f
 
 - 60 seeds: about 10 per district. A third is in plain sight, a third needs a rooftop or a glide, a third is hidden behind a small riddle of the place.
 - Each block has a dormant planter, the green heart. Planting a seed there makes the block bloom in a wave that runs outwards: plants grow, windows light up, water runs, residents come out, a music layer joins in.
-- Each district shows its bloom on the map. A fully blooming district gets its own spectacle.
+- Each district shows its bloom on the map. In a fully blooming district, the residents cheer, petals rise and a flower of light opens above the square. It stays in the skyline as a sign.
 - Never punish: seeds can't be lost, and there are more seeds than needed for the ending.
 
 ## Sites

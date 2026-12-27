@@ -42,6 +42,7 @@ import type { CompassMark, FrameStats, GameEvents, GameHandle, Settings } from '
 import { DayCycle } from './day.ts';
 import { createDebugApi, type DebugApi } from './debug.ts';
 import { drawMap } from './map.ts';
+import { BlossomSigns } from '../rendering/blossom-sign.ts';
 import { Emitter } from './events.ts';
 import { Soundscape } from './soundscape.ts';
 import { FixedStepper } from './loop.ts';
@@ -194,7 +195,19 @@ export async function createGame(
         () => atmosphere.pulse.send(place.x, place.z, 0xffd27a, place.reach * 1.4, 7, 1.1),
         1400,
       );
-      toast(place.name, 'The whole district is in bloom.', true);
+      signs.show(director.progress.fullDistricts);
+      life.crowd.celebrate(place.x, place.z, place.reach, 110);
+      // Petals rise all over the district, not only at the last heart.
+      for (const i of [0, 1, 2]) {
+        const angle = (i / 3) * Math.PI * 2 + 0.6;
+        const x = place.x + Math.cos(angle) * place.reach * 0.3;
+        const z = place.z + Math.sin(angle) * place.reach * 0.3;
+        window.setTimeout(
+          () => effects.burst(x, city.plan.height.sample(x, z), z, BLOOM_RADIUS * 1.6),
+          500 + i * 700,
+        );
+      }
+      toast(place.name, 'The whole district is in bloom. Its flower opens in the sky.', true);
     },
     sense: (seeds) => {
       sound.audio.sense();
@@ -291,6 +304,8 @@ export async function createGame(
   const effects = new Effects(fields, (place) => bloom.at(place), atmosphere.dusk, goals.seeds);
   for (const id of director.progress.seeds) effects.hideSeed(id);
   const sky = new SkyLife(director, fields, atmosphere.dusk);
+  const signs = new BlossomSigns(city.plan, atmosphere.dusk);
+  signs.show(director.progress.fullDistricts, true);
   const drops = new DropView(director.drops, atmosphere.dusk);
   for (const id of director.progress.drops) if (director.drops[id]) drops.take(id, true);
   const gear = new Gear();
@@ -298,6 +313,7 @@ export async function createGame(
   const turbines = new HillTurbines(city.plan);
   scene.add(
     sky.group,
+    signs.mesh,
     effects.group,
     gear.group,
     motion.group,
@@ -491,6 +507,7 @@ export async function createGame(
     drops.update(step);
     motion.update(player, Math.min(delta / 1000, 0.1), rig.reducedMotion);
     sky.update(running ? Math.min(delta / 1000, 0.1) : 0);
+    signs.update(running ? Math.min(delta / 1000, 0.1) : 0);
     effects.update(Math.min(delta / 1000, 0.1));
     view.update(running ? Math.min(delta / 1000, 0.1) : 0);
     publishHud(now);
@@ -649,6 +666,7 @@ export async function createGame(
       lamps.dispose();
       plants.dispose();
       life.dispose();
+      signs.dispose();
       grass.dispose();
       surfaces.dispose();
       atmosphere.dispose();
