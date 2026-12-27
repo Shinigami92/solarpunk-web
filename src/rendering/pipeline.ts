@@ -2,6 +2,7 @@ import {
   Fn,
   builtinAOContext,
   clamp,
+  context,
   convertToTexture,
   dot,
   float,
@@ -51,6 +52,8 @@ export interface PipelineOptions {
   occlusion: boolean;
   shafts: boolean;
   bloom: boolean;
+  /** Starts the main pass with the depth of the prepass, so that nothing hidden gets shaded. */
+  sharedDepth: boolean;
   /** Share of the full resolution for ambient occlusion and light shafts. */
   effectScale: number;
 }
@@ -59,6 +62,7 @@ export interface PipelineOptions {
 export function createPrepass(scene: Scene, camera: PerspectiveCamera) {
   const before = pass(scene, camera);
   before.transparent = false;
+  before.contextNode = context({ invariant: true });
   // The camera also sees the layer of the grass, which would cost its time twice.
   before.setLayers(new Layers());
   // Thin cloth is seen from behind too. A normal that points away would count as fully occluded.
@@ -74,6 +78,30 @@ export function createPrepass(scene: Scene, camera: PerspectiveCamera) {
 }
 
 export type Prepass = ReturnType<typeof createPrepass>;
+
+type Pass = ReturnType<typeof pass>;
+
+/**
+ * Copies the depth of one pass into another before that one is drawn. It has to be a copy, because
+ * water reads the depth while the main pass writes its own.
+ */
+function shareDepth(renderer: WebGPURenderer, from: Pass, to: Pass): void {
+  const backend = renderer.backend as unknown as {
+    get(object: object): { texture?: GPUTexture };
+  };
+  const update = to.updateBefore.bind(to);
+  to.updateBefore = (frame) => {
+    const source = from.renderTarget.depthTexture!;
+    const target = to.renderTarget.depthTexture!;
+    const a = backend.get(source).texture;
+    const b = backend.get(target).texture;
+    // After a change of the size, one frame has to start with an empty depth.
+    const fits = !!a && !!b && a.width === b.width && a.height === b.height;
+    to.autoClearDepth = !fits;
+    if (fits) renderer.copyTextureToTexture(source, target);
+    return update(frame);
+  };
+}
 
 /** Everything between the scene and the screen. */
 export class Pipeline {
@@ -105,8 +133,12 @@ export class Pipeline {
       occlusion.scale.value = 1.15;
       occlusion.samples.value = 12;
       occlusion.useTemporalFiltering = true;
-      main.contextNode = builtinAOContext(occlusion.getTextureNode().sample(screenUV).r);
+      main.contextNode = context(builtinAOContext(occlusion.getTextureNode().sample(screenUV).r), {
+        invariant: true,
+      });
       this.disposables.push(occlusion);
+      // The occlusion guarantees that the prepass is finished before the main pass starts.
+      if (options.sharedDepth) shareDepth(renderer, prepass.pass, main);
     }
 
     let color = main.getTextureNode() as unknown as Node<'vec4'>;

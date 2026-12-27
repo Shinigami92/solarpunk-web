@@ -311,6 +311,7 @@ export async function createGame(
     occlusion: !off.includes('occlusion'),
     shafts: !off.includes('shafts'),
     bloom: !off.includes('bloom'),
+    sharedDepth: !off.includes('depth'),
     effectScale: preset.effects,
   });
 
