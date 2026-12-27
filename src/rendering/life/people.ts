@@ -61,7 +61,7 @@ type V4 = Node<'vec4'>;
 type Rows = [V4, V4, V4];
 
 export const SKIN = [
-  0xf3cfb0, 0xe7b48d, 0xd99e74, 0xc58557, 0xb0744a, 0x98623f, 0x825036, 0x6c4230,
+  0xf0bf98, 0xe4ab82, 0xd6976b, 0xc58557, 0xb0744a, 0x98623f, 0x825036, 0x6c4230,
 ];
 export const HAIR = [
   0x1d1512, 0x33211a, 0x55331f, 0x86512b, 0xb98546, 0xd9c39a, 0x9c3f22, 0xb9b4ac,
@@ -467,10 +467,24 @@ export class PeopleView {
         );
       });
       If(near(REGION.hair), () => {
-        const strands = sin(detail.x.mul(260).add(sin(p.y.mul(60)).mul(2)))
-          .mul(0.16)
+        const bend = detail.x.add(sin(p.y.mul(38).add(random.mul(9))).mul(0.006));
+        const fine = smoothstep(0.02, 0.006, fwidth(detail.x));
+        const strands = sin(bend.mul(310))
+          .mul(0.2)
+          .mul(fine)
+          .add(sin(bend.mul(74).add(1.3)).mul(0.17))
           .add(1);
-        color.mulAssign(strands);
+        // Light catches the crown of the head in a soft ring.
+        const ring = smoothstep(
+          0.022,
+          0,
+          p.y
+            .sub(1.713)
+            .add(sin(bend.mul(74)).mul(0.005))
+            .abs(),
+        );
+        color.mulAssign(strands.mul(ring.mul(0.75).add(1)));
+        color.addAssign(vec3(0.05, 0.04, 0.03).mul(ring).mul(strands));
       });
       If(near(REGION.straw), () => {
         const rows = sin(p.length().mul(700)).mul(sin(detail.x.mul(500)));
@@ -485,29 +499,54 @@ export class PeopleView {
           (vec2(x.sub(cx).div(w), y.sub(cy).div(h)).length().sub(1) as unknown as F).mul(
             0.008,
           ) as unknown as F;
-        const blush = smoothstep(0.024, 0.004, vec2(x.sub(0.042), y.sub(1.588)).length());
-        color.assign(mix(color, color.mul(vec3(1.12, 0.66, 0.6)), blush.mul(0.45)));
-        const open = mix(float(0.0098), 0.0016, vKind.z);
-        const white = inside(ellipse(0.0315, 1.624, 0.0138, open.mul(0.8)));
+        const cheek = smoothstep(0.03, 0.004, vec2(x.sub(0.042), y.sub(1.59)).length());
+        const nose = smoothstep(0.02, 0.004, vec2(x, y.sub(1.588)).length());
+        const blush = cheek.mul(0.6).add(nose.mul(0.3));
+        color.assign(mix(color, color.mul(vec3(1.16, 0.6, 0.54)), blush));
+        // Some people have freckles.
+        const spot = fract(vec2(p.x, y).mul(210)).sub(0.5);
+        const place = floor(vec2(p.x, y).mul(210));
+        const chance = fract(sin(place.dot(vec2(12.9898, 78.233)).add(random)).mul(43758.5453));
+        const freckle = smoothstep(0.34, 0.2, spot.length())
+          .mul(step(0.72, chance))
+          .mul(smoothstep(0.032, 0.014, vec2(x.sub(0.026), y.sub(1.594)).length()))
+          .mul(step(0.72, fract(random.mul(17.7))));
+        color.mulAssign(freckle.mul(-0.32).add(1));
+
+        const open = mix(float(0.0128), 0.0017, vKind.z);
+        const white = inside(ellipse(0.032, 1.624, 0.0166, open.mul(0.84)));
         // The upper lid shades the eye, so the white is never bright.
-        const shaded = smoothstep(1.633, 1.618, y).mul(0.3).add(0.2);
+        const shaded = smoothstep(1.637, 1.617, y).mul(0.34).add(0.24);
         color.assign(mix(color, vec3(1.02, 0.96, 0.88).mul(shaded), white));
-        const iris = inside(ellipse(0.0312, 1.6245, 0.0096, open.mul(0.93)));
-        color.assign(mix(color, vec3(0.035, 0.02, 0.013), iris));
-        const shine = inside(ellipse(0.0342, 1.6278, 0.002, open.mul(0.18)));
-        color.assign(mix(color, vec3(1), shine));
-        // Upper lid, brow and a small smile.
-        const curve = x.sub(0.0315).div(0.0165);
+        const tone = fract(random.mul(31.3));
+        const tint = select(
+          tone.lessThan(0.55),
+          vec3(0.13, 0.055, 0.022),
+          select(tone.lessThan(0.8), vec3(0.07, 0.15, 0.06), vec3(0.06, 0.14, 0.24)),
+        );
+        const within = vec2(x.sub(0.0316), y.sub(1.6238)).length();
+        const iris = inside(ellipse(0.0316, 1.6238, 0.0112, open.mul(0.9)));
+        // Darker at the rim, brighter where the light leaves the eye again.
+        const depth = smoothstep(0.0112, 0.007, within)
+          .mul(smoothstep(1.632, 1.614, y).mul(1.1).add(0.35))
+          .add(0.12);
+        color.assign(mix(color, tint.mul(depth), iris));
+        color.assign(mix(color, vec3(0.008), inside(within.sub(0.0052) as unknown as F).mul(iris)));
+        const shine = inside(ellipse(0.0352, 1.6282, 0.0029, open.mul(0.23)));
+        const second = inside(ellipse(0.0278, 1.6192, 0.0014, open.mul(0.11)));
+        color.assign(mix(color, vec3(1), shine.max(second.mul(0.6))));
+        // Upper lid with lashes, brow and a small smile.
+        const curve = x.sub(0.032).div(0.0192);
         const lid = y
-          .sub(float(1.634).sub(curve.mul(curve).mul(0.0068)))
+          .sub(float(1.6372).sub(curve.mul(curve).mul(0.0085)))
           .abs()
-          .sub(0.0023);
+          .sub(smoothstep(-1, 1, curve).mul(0.0016).add(0.0017));
         color.assign(
-          mix(color, color.mul(0.22), inside(lid as unknown as F).mul(step(curve.abs(), 1))),
+          mix(color, color.mul(0.14), inside(lid as unknown as F).mul(step(curve.abs(), 1))),
         );
         const arch = x.sub(0.034).div(0.02);
         const brow = y
-          .sub(float(1.652).sub(arch.mul(arch).mul(0.0045)))
+          .sub(float(1.6575).sub(arch.mul(arch).mul(0.0055)))
           .abs()
           .sub(0.0022);
         color.assign(
@@ -519,9 +558,18 @@ export class PeopleView {
               .mul(0.85),
           ),
         );
-        const smile = x.div(0.0245);
+        const smile = x.div(0.027);
+        const lips = smoothstep(
+          1,
+          0.55,
+          vec2(
+            x.div(0.021),
+            y.sub(float(1.5505).add(smile.mul(smile).mul(0.0075))).div(0.0078),
+          ).length(),
+        );
+        color.assign(mix(color, color.mul(vec3(0.98, 0.56, 0.52)), lips.mul(0.7)));
         const mouth = y
-          .sub(float(1.5515).add(smile.mul(smile).mul(0.0062)))
+          .sub(float(1.5512).add(smile.mul(smile).mul(0.0082)))
           .abs()
           .sub(0.0016);
         color.assign(
