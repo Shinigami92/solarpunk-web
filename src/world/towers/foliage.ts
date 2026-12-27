@@ -20,8 +20,8 @@ const BARK: Tint = [0.62, 0.5, 0.42];
 const shade = (c: Tint, f: number): Tint => [c[0] * f, c[1] * f, c[2] * f];
 
 /**
- * Leafy volume: a dark core that closes the shape and a shell of leaf tufts around it. The normals
- * of the leaves follow the volume, so that it is lit like one soft body.
+ * Leafy volume: a soft body that closes the shape, and leaves or fronds that break its outline.
+ * Their normals follow the volume, so that all of it is lit like one plant.
  */
 export function bush(
   d: Draft,
@@ -38,13 +38,16 @@ export function bush(
   const tone = rng.pick(GREENS);
   const seed = rng.next();
   const phase = rng.range(0, 6.28);
-  const rough = d.by(0.2, 0.2, 0.16, 0.1);
-  const across = d.by(6, 6, 5, 4);
-  const rows = d.by(3, 3, 2, 1);
-  const wobble: number[] = [];
-  for (let i = 0; i < across * (rows + 1); i++) wobble.push(1 + rng.range(-rough, rough));
-  const start = whole ? -0.85 : -0.1;
-  const size = d.lod === 0 && density > 0 ? 0.86 : 1.06;
+  const kind = rng.next();
+  const flowers = rng.chance(0.24) ? rng.pick(BLOSSOM) : null;
+  const across = d.by(7, 6, 5, 4);
+  const rows = d.by(3, 2, 2, 1);
+  const lumps: number[] = [];
+  for (let i = 0; i < across * (rows + 1); i++) lumps.push(rng.next());
+  const start = whole ? -0.8 : -0.1;
+  // The top is one point, so it has one height.
+  const lump = (i: number, j: number): number =>
+    j === rows && d.lod < 3 ? lumps[0]! : lumps[j * across + (i % across)]!;
   d.use('planter', tone, 0.4, seed, 0.9);
   d.grid(
     across,
@@ -52,49 +55,86 @@ export function bush(
     true,
     (i, j, p) => {
       const lift = start + (1.5708 - start) * (j / (rows + (d.lod === 3 ? 0.4 : 0)));
-      const angle = phase - ((i % across) / across) * 6.2832;
-      const r = wobble[j * across + (i % across)]! * size;
+      const angle = phase - ((i % across) / across) * 6.2832 + (j % 2) * 0.4;
+      const r = 0.86 + lump(i, j) * 0.3;
       const flat = Math.cos(lift) * r;
       p[0] = x + Math.cos(angle) * flat * rx;
       p[1] = y + Math.sin(lift) * r * ry;
       p[2] = z + Math.sin(angle) * flat * rz;
-      p[3] = angle * rx;
+      p[3] = (i / across) * 6.28 * rx;
       p[4] = lift * ry;
-      p[5] = 0.55 + 0.45 * (j / rows);
+      p[5] = 0.5 + 0.5 * (j / rows);
     },
-    (_, j) => shade(tone, d.lod === 0 ? 0.55 + 0.4 * (j / rows) : 0.7 + 0.45 * (j / rows)),
+    (i, j) => shade(tone, 0.62 + 0.42 * (j / rows) + 0.36 * lump(i, j)),
   );
   if (d.lod > 0 || density <= 0) return;
-  const area = Math.pow((rx * ry + ry * rz + rx * rz) / 3, 0.5);
-  const count = Math.round(Math.min(46, 13 * area ** 1.3) * density);
-  const tuft = 0.2 + area * 0.17;
-  const flowers = rng.chance(0.22) ? rng.pick(BLOSSOM) : null;
+  const size = Math.sqrt((rx * ry + ry * rz + rx * rz) / 3);
+  const { brush } = d.out;
+  if (!whole && kind < 0.4) {
+    // Arching fronds, like a fern
+    const count = Math.round(11 * density);
+    for (let k = 0; k < count; k++) {
+      const angle = phase + k * 2.39996;
+      const c = Math.cos(angle);
+      const n = Math.sin(angle);
+      const reach = rng.range(0.95, 1.5);
+      const high = rng.range(0.75, 1.35);
+      const half = size * rng.range(0.1, 0.15);
+      const bright = rng.range(0.8, 1.35);
+      let last = -1;
+      for (let j = 0; j <= 3; j++) {
+        const t = j / 3;
+        const out = 0.1 + t * reach;
+        const px = x + c * out * rx;
+        const py = y + ry * high * (0.35 + 1.5 * t - 1.35 * t * t);
+        const pz = z + n * out * rz;
+        const w = half * (j === 3 ? 0.08 : 0.75 + t * 0.9 - t * t * 0.8);
+        brush.color = shade(tone, bright * (0.7 + t * 0.5));
+        const nx = c * (0.1 + t * 0.75);
+        const nz = n * (0.1 + t * 0.75);
+        const ny = Math.sqrt(1 - nx * nx - nz * nz);
+        const a = d.vertex(px + n * w, py, pz - c * w, nx, ny, nz, 0, t * reach, 0.7 + 0.3 * t);
+        d.vertex(px - n * w, py, pz + c * w, nx, ny, nz, w * 2, t * reach, 0.7 + 0.3 * t);
+        if (last >= 0) {
+          d.out.triangle(last, a + 1, a);
+          d.out.triangle(last, last + 1, a + 1);
+        }
+        last = a;
+      }
+    }
+    return;
+  }
+  const count = Math.round(Math.min(34, 22 * size ** 0.8) * density);
+  const tuft = 0.13 + size * 0.1;
   for (let k = 0; k < count; k++) {
-    const sin = rng.range(start * 0.6, 1);
+    const sin = rng.range(start * 0.7, 1);
     const cos = Math.sqrt(1 - sin * sin);
     const angle = k * 2.39996 + phase;
     const nx = Math.cos(angle) * cos;
     const nz = Math.sin(angle) * cos;
-    const far = rng.range(0.84, 1.1);
+    const far = rng.range(0.93, 1.12);
     leaf(
       d,
       rng,
       [x + nx * rx * far, y + sin * ry * far, z + nz * rz * far],
       [nx, sin * 0.9 + 0.12, nz],
-      tuft * rng.range(0.7, 1.3),
-      flowers && rng.chance(0.3)
+      tuft * rng.range(0.7, 1.35),
+      flowers && rng.chance(0.4)
         ? flowers
-        : shade(tone, 0.72 + 0.5 * (sin * 0.5 + 0.5) + rng.range(-0.12, 0.16)),
+        : shade(tone, 0.8 + 0.3 * sin + rng.range(-0.12, 0.3)),
     );
   }
 }
 
-/** A folded pointed leaf tuft of two triangles that leans out of the volume. */
+/** A pointed leaf that leans out of the volume. */
 function leaf(d: Draft, rng: Random, at: Vec3, out: Vec3, size: number, tint: Tint): void {
   const l = Math.sqrt(out[0] * out[0] + out[1] * out[1] + out[2] * out[2]);
-  let nx = out[0] / l + rng.range(-0.4, 0.4);
-  let ny = out[1] / l + rng.range(-0.25, 0.4);
-  let nz = out[2] / l + rng.range(-0.4, 0.4);
+  const ox = out[0] / l;
+  const oy = out[1] / l;
+  const oz = out[2] / l;
+  let nx = ox + rng.range(-0.45, 0.45);
+  let ny = oy + rng.range(-0.2, 0.5);
+  let nz = oz + rng.range(-0.45, 0.45);
   const m = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
   nx /= m;
   ny /= m;
@@ -104,7 +144,7 @@ function leaf(d: Draft, rng: Random, at: Vec3, out: Vec3, size: number, tint: Ti
   let ax = Math.abs(ny) < 0.9 ? nz : 1;
   let ay = 0;
   let az = Math.abs(ny) < 0.9 ? -nx : 0;
-  const dot = ax * nx + ay * ny + az * nz;
+  const dot = ax * nx + az * nz;
   ax -= dot * nx;
   ay -= dot * ny;
   az -= dot * nz;
@@ -120,20 +160,16 @@ function leaf(d: Draft, rng: Random, at: Vec3, out: Vec3, size: number, tint: Ti
   const lx = ax * c + bx * s;
   const ly = ay * c + by * s;
   const lz = az * c + bz * s;
-  const wx = (bx * c - ax * s) * 0.62;
-  const wy = (by * c - ay * s) * 0.62;
-  const wz = (bz * c - az * s) * 0.62;
-  const { brush } = d.out;
-  brush.color = tint;
+  const wx = (bx * c - ax * s) * 0.42;
+  const wy = (by * c - ay * s) * 0.42;
+  const wz = (bz * c - az * s) * 0.42;
+  d.out.brush.color = tint;
   const [x, y, z] = at;
-  const ox = out[0] / l;
-  const oy = out[1] / l;
-  const oz = out[2] / l;
   const i = d.vertex(x - lx, y - ly, z - lz, ox, oy, oz, 0, 0, 0.75);
-  d.vertex(x + wx, y + wy, z + wz, nx, ny, nz, size, size * 0.6, 1);
+  d.vertex(x + wx, y + wy, z + wz, nx, ny, nz, size, size * 0.4, 1);
   d.vertex(x + lx, y + ly, z + lz, ox, oy, oz, size * 2, 0, 1);
-  d.vertex(x - wx, y - wy, z - wz, nx, ny, nz, size, -size * 0.6, 1);
-  // (l x w) points along the normal, because (a, b, n) is a right-handed frame.
+  d.vertex(x - wx, y - wy, z - wz, nx, ny, nz, size, -size * 0.4, 1);
+  // Length x width points along the normal.
   d.out.triangle(i, i + 3, i + 2);
   d.out.triangle(i, i + 2, i + 1);
 }
@@ -157,22 +193,22 @@ export function tree(d: Draft, rng: Random, x: number, y: number, z: number, hei
       d.by(5, 3, 3, 3),
     );
   }
-  const parts = d.by(3, 2, 1, 1);
-  const wide = d.by(1, 1.1, 1.3, 1.35);
+  const parts = d.by(3, 3, 1, 1);
+  const wide = d.by(1, 1.05, 1.5, 1.6);
   for (let k = 0; k < parts; k++) {
-    const angle = lean + k * 2.2;
-    const off = parts === 1 ? 0 : crown * 0.62;
-    const r = crown * (k === 0 ? 1 : 0.8) * wide;
+    const angle = lean + k * 2.4;
+    const off = parts === 1 || k === 0 ? 0 : crown * 0.72;
+    const r = crown * (k === 0 ? 0.92 : 0.7) * wide;
     bush(
       d,
       rng,
       topX + Math.cos(angle) * off,
-      y + height * (0.7 + (k === 0 ? 0.08 : -0.03 * k)),
+      y + height * (k === 0 ? 0.84 : 0.72 - 0.03 * k),
       topZ + Math.sin(angle) * off,
       r,
-      r * rng.range(0.78, 1),
+      r * rng.range(0.55, 0.72),
       r,
-      0.85,
+      0.55,
       true,
     );
   }

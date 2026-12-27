@@ -186,8 +186,8 @@ export async function createMaterialLibrary(
           .add(select(b.x.greaterThan(0), odd, float(0)));
         const jump = vec2(along, target.sub(row).mul(a.w)).toVar();
         shift.assign(select(upright, jump.yx, jump).mul(a.xy));
-        const column = select(free, float(0), floor(p.x.div(pitch).sub(b.x.mul(odd))));
-        random.assign(hash(vec2(row, column.add(100)), variety));
+        const block = select(free, float(0), floor(p.x.div(pitch).sub(b.x.mul(odd))));
+        random.assign(hash(vec2(row, block.add(100)), variety));
       }).ElseIf(b.z.lessThan(1.5), () => {
         // Everything else: blend two shifted copies along a slowly changing value.
         const k = drift.mul(7).toVar();

@@ -2,16 +2,15 @@ import { clamp, type Random } from '../random.ts';
 import type { Vec3 } from '../surface.ts';
 import { BASE, type Design } from './design.ts';
 import type { Draft, Tint } from './draft.ts';
-import { bush, tree } from './foliage.ts';
-import { columns, locate, spaced, spot, type Plan } from './shape.ts';
-import { moulding } from './skins.ts';
+import { tree } from './foliage.ts';
+import { locate, spot, type Plan } from './shape.ts';
 
 const s = spot();
 const TAU = Math.PI * 2;
 
 /** The top of a tower. Each family has its own silhouette. */
 export function crown(d: Draft, design: Design, rng: Random): void {
-  const { family, height, bodies, terraces, palette } = design;
+  const { family, height, bodies, terraces } = design;
   const lift = height - BASE;
   const roof = terraces.find((t) => t.y === height)!.outline;
   if (family === 'wave') {
@@ -33,7 +32,9 @@ export function crown(d: Draft, design: Design, rng: Random): void {
     dome(d, design, x, height, z, r, rng);
     mast(d, design, x, height + r * 1.15, z, clamp(lift * 0.15, 8, 26));
   } else if (family === 'lily') {
-    petals(d, design, bodies[1]!.at(height), height, clamp(lift * 0.15, 10, 27));
+    const reach = Math.min(design.hx, design.hz) + 2.3;
+    petals(d, design, bodies[1]!.at(height), height, clamp(lift * 0.14, 10, 25), 8, reach, 0.5, 0.75);
+    petals(d, design, bodies[1]!.at(height), height, clamp(lift * 0.17, 12, 30), 8, reach * 0.72, 0, 0.45);
   } else if (family === 'sail') {
     fin(d, design, clamp(lift * 0.21, 10, 42));
   }
@@ -47,7 +48,7 @@ function dome(d: Draft, design: Design, x: number, y: number, z: number, r: numb
   const rows = d.by(6, 4, 2, 1);
   const at = (a: number, t: number, grow: number): Vec3 => {
     const lift = t * 1.5708;
-    const flat = Math.cos(lift) ** 0.8 * r * grow;
+    const flat = Math.max(0, Math.cos(lift)) ** 0.8 * r * grow;
     return [x + Math.cos(a) * flat, y + Math.sin(lift) * tall * grow, z + Math.sin(a) * flat];
   };
   d.use('glass', [0.9, 1.05, 1], 0.05, 0.4);
@@ -283,9 +284,12 @@ export function petals(
   stem: Plan,
   y: number,
   height: number,
-  count = 8,
-  spread = 1,
+  count: number,
+  /** Radius that the tips reach. */
+  reach: number,
   offset = 0.5,
+  /** 0 closes the tips to a bud, 1 opens them like a water lily. */
+  open = 0.7,
 ): void {
   const { shell, light } = design.palette;
   const rows = d.by(9, 6, 3, 2);
@@ -295,15 +299,18 @@ export function petals(
     const a = ((k + offset) / count) * TAU;
     const c = Math.cos(a);
     const n = Math.sin(a);
-    const wide = ((TAU * (r0 + 3)) / count) * 0.62;
+    const wide = ((TAU * (r0 + (reach - r0) * 0.55)) / count) * 0.6;
     const sheet = (i: number, j: number, p: Float64Array): void => {
       const t = Math.min(1, Math.max(0, j / rows));
       const w = (i / across) * 2 - 1;
-      const r = r0 + spread * (6.6 * Math.sin(t * 2.05) - 1.3 * t * t);
-      const half = wide * (0.42 + 1.15 * Math.sin(t * 2.5)) * (1 - t ** 5) * 0.8 + 0.04;
-      const cup = w * w * half * 0.32;
+      const bud = Math.sin(t * 2.05) - 0.2 * t * t;
+      const lily = 0.55 * Math.sin(t * 1.5708) + 0.45 * t ** 2.6;
+      const r = r0 + (reach - r0) * (bud + (lily - bud) * open);
+      const half = wide * (0.4 + 0.75 * Math.sin(t * 2.4)) * (1 - t ** 4) ** 0.8 + 0.04;
+      const cup = w * w * half * 0.34;
+      const flat = t * 0.72 + t * t * 0.28;
       p[0] = stem.x + c * (r - cup) + n * w * half;
-      p[1] = y - 3.4 + (height + 3.4) * (t * 0.72 + t * t * 0.28);
+      p[1] = y - 3.4 + (height + 3.4) * (flat + (Math.sin(t * 1.35) / 0.9757 - flat) * open * 0.7) + cup * open;
       p[2] = stem.z + n * (r - cup) - c * w * half;
       p[3] = w * half;
       p[4] = t * height;
@@ -380,19 +387,3 @@ function fin(d: Draft, design: Design, rise: number): void {
   d.use('lightline', palette.light, 0, 0.9);
   d.tube(rim.map(([a, b, c]) => [a + nx * 0.42, b, c + nz * 0.42] as const), 0.08, 3);
 }
-
-/** Plants and light under a ring, used by the landmark and the bridges. */
-export function hangingRing(
-  d: Draft,
-  rng: Random,
-  shape: Plan,
-  y: number,
-  size: number,
-): void {
-  for (const q of spaced(shape, d.by(26, 16, 8, 5))) {
-    const at = locate(shape, q, 0, s);
-    bush(d, rng, at.x, y, at.z, size, size * 0.8, size, 0.7);
-  }
-}
-
-export { columns, moulding };

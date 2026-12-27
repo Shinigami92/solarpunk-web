@@ -3,6 +3,7 @@ import type { Lot } from './plan/buildings.ts';
 import type { CityPlan, PlannedStreet } from './plan/plan.ts';
 import { Raster } from './plan/raster.ts';
 import type { Water } from './plan/streets.ts';
+import type { Skybridge } from './towers/skybridge.ts';
 
 /** The city plan as plain data, because class instances don't survive a worker message. */
 export interface PackedPlan {
@@ -14,6 +15,7 @@ export interface PackedPlan {
   waters: Water[];
   streets: PlannedStreet[];
   lots: Lot[];
+  skybridges: Skybridge[];
 }
 
 export type WorkerRequest = { type: 'plan' } | { type: 'chunk'; key: number; lod: number };
@@ -43,4 +45,5 @@ export const unpackPlan = (packed: PackedPlan): CityPlan => ({
   waters: packed.waters,
   streets: packed.streets,
   lots: packed.lots,
+  skybridges: packed.skybridges,
 });

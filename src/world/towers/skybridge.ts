@@ -205,7 +205,7 @@ export function buildSkybridge(out: SurfaceBuilder, bridge: Skybridge, lod: 0 | 
   const half = (t: number): number => bridge.width / 2 + 0.75 * Math.sin(t * Math.PI);
   const height = (t: number): number => bridgeHeight(bridge, t);
 
-  // Hull: from the left rim under the walkway to the right rim
+  // Hull: from one rim under the walkway to the other
   const hull: readonly (readonly [number, number])[] = d.by(
     [
       [-0.94, 0.12],
@@ -242,7 +242,7 @@ export function buildSkybridge(out: SurfaceBuilder, bridge: Skybridge, lod: 0 | 
     const [side, up] = hull[i]!;
     p[0] = t * length;
     p[1] = height(t) + up;
-    p[2] = side * half(t);
+    p[2] = -side * half(t);
     p[3] = i * 0.8;
     p[4] = p[0]!;
     p[5] = up < -0.5 ? 0.7 : 1;
@@ -252,7 +252,7 @@ export function buildSkybridge(out: SurfaceBuilder, bridge: Skybridge, lod: 0 | 
       const t = j / rows;
       p[0] = t * length;
       p[1] = height(t) + up;
-      p[2] = (i ? z0 : z1) * half(t);
+      p[2] = (i ? z1 : z0) * half(t);
       p[3] = p[2]!;
       p[4] = p[0]!;
     });

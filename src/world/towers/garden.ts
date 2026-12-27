@@ -152,9 +152,11 @@ export function garden(d: Draft, design: Design, terrace: Terrace, rng: Random):
   }
 
   // Beds along the edge. The view side stays open.
-  const count = Math.round(free / d.by(1.75, 2.8, 7, 13));
-  const places = spaced(outline, count, 0.3);
-  const width = d.by(1, 1.15, 2, 3);
+  // All gardens of a tower share a budget. Large towers get larger plants.
+  const total = design.terraces.reduce((sum, t) => sum + measure(t.outline).length, 0);
+  const gap = Math.max(d.by(1.8, 2.4, 6, 11), total / d.by(74, 52, 26, 14));
+  const places = spaced(outline, Math.max(3, Math.round(free / gap)), 0.3);
+  const width = gap / d.by(1.8, 2, 3, 4);
   const keep = ((terrace.open % 8) + 8) % 8;
   const bed = d.lod < 2 ? FRESH[1]! : FRESH[0]!;
   let from = -1;
@@ -199,34 +201,41 @@ export function garden(d: Draft, design: Design, terrace: Terrace, rng: Random):
     }
   for (const q of places) {
     if (isOpen(q)) continue;
-    const at = locate(outline, q, lip - 0.95, s);
+    const size = rng.range(0.66, 1.1) * width;
+    const at = locate(outline, q, lip - Math.max(0.95, size * 0.75), s);
     const { x, z, nx, nz } = at;
-    const size = rng.range(0.62, 1.15) * width;
     if (core && distanceTo(core, x, z) < size * 0.5) continue;
-    bush(d, rng, x, y + 0.2, z, size, size * rng.range(0.7, 1.15), size, 0.8);
+    bush(d, rng, x, y + 0.2, z, size, size * rng.range(0.7, 1.05), size, 0.7);
     if (rng.chance(d.by(0.6, 0.6, 0.8, 0.6)))
       vine(
         d,
         rng,
-        x + nx * 1.1,
+        x + nx * (Math.max(0.95, size * 0.75) + 0.1),
         y + 0.3,
-        z + nz * 1.1,
+        z + nz * (Math.max(0.95, size * 0.75) + 0.1),
         nx,
         nz,
-        d.by(1.8, 2.8, 6, 10),
+        Math.min(gap * 1.1, edge.length / 9),
         rng.range(1.4, 4.2),
       );
   }
 
-  // Trees stand at the corners, away from the free side.
-  const tall = Math.min(terrace.headroom - 1.2, 7.5);
+  // Trees stand in the corners, away from the free side: often two of different age together.
+  const tall = Math.min(terrace.headroom - 1.2, 8);
+  const most = design.terraces.length > 4 ? 2 : 3;
   const corners = [1.5, 3.5, 5.5, 7.5].filter((q) => !isOpen(q));
-  for (const q of corners) {
-    if (d.lod === 3 && rng.chance(0.4)) continue;
-    const at = locate(outline, q + rng.range(-0.25, 0.25), -1.5, s);
-    const { x, z } = at;
-    if (core && distanceTo(core, x, z) < 0.8) continue;
-    tree(d, rng, x, y + 0.3, z, Math.max(3.4, tall * rng.range(0.6, 1)));
+  const first = rng.int(0, 3);
+  for (let k = 0; k < Math.min(most, corners.length); k++) {
+    const corner = corners[(first + k) % corners.length]!;
+    const pair = rng.chance(0.4) ? 2 : 1;
+    for (let i = 0; i < pair; i++) {
+      const height = Math.max(3.2, tall * rng.range(0.62, 1) * (i ? 0.62 : 1));
+      const at = locate(outline, corner + (i ? 0.55 : rng.range(-0.2, 0.2)), -height * 0.26, s);
+      const { x, z } = at;
+      if (d.lod === 3 && i > 0) continue;
+      if (core && distanceTo(core, x, z) < 0.6) continue;
+      tree(d, rng, x, y + 0.25, z, height);
+    }
   }
   if (d.lod > 1) return;
 
@@ -244,7 +253,7 @@ export function garden(d: Draft, design: Design, terrace: Terrace, rng: Random):
     d.block(bx - nz * 0.6, y, bz + nx * 0.6, 0.2, y + 0.36, 0.08, angle);
     d.block(bx + nz * 0.6, y, bz - nx * 0.6, 0.2, y + 0.36, 0.08, angle);
   }
-  for (const q of spaced(outline, 6, 0.2)) {
+  for (const q of d.lod === 0 ? spaced(outline, 5, 0.2) : []) {
     const at = locate(outline, q, -2.05, s);
     if (core && distanceTo(core, at.x, at.z) < 0.4) continue;
     d.use('brass', [1, 1, 1], 0.2, 0.2);

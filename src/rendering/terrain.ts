@@ -1,3 +1,4 @@
+import { grassGroundColor } from './plants/grass.ts';
 import {
   abs,
   clamp,
@@ -126,9 +127,8 @@ export function createTerrainMaterial(options: TerrainOptions): MeshStandardNode
     1,
   );
   const groundMix = smoothstep(0.35, 0.65, bare.add(second.height.sub(lawn.height).mul(0.3)));
-  const lush = mix(vec3(0.95, 0.86, 0.62), vec3(0.86, 1.04, 0.74), awake).mul(
-    patches.mul(0.28).add(1),
-  );
+  // The same colour as the blades that stand on it, with a little of the texture as relief.
+  const turf = grassGroundColor(place, awake).mul(lawn.height.mul(0.5).add(0.75));
 
   // Streets. Each district group has its own paving, and grid streets have aligned slabs.
   const turn = select(place.x.lessThan(0), float(0.22), float(0.62));
@@ -159,7 +159,7 @@ export function createTerrainMaterial(options: TerrainOptions): MeshStandardNode
     .mul(smoothstep(0.05, 0.08, hex.joint));
   const roadColor = mix(
     mix(road.albedo.mul(slab), vec3(0.09, 0.1, 0.07), joint.mul(0.8)),
-    lawn.albedo.mul(lush),
+    turf,
     planted,
   ).mul(float(1).sub(gutter.mul(0.55)));
 
@@ -167,7 +167,7 @@ export function createTerrainMaterial(options: TerrainOptions): MeshStandardNode
   const onStreet = smoothstep(0.06, -0.04, street.add(wobble.mul(0.12)).sub(road.height.mul(0.05)));
   const wet = smoothstep(0.75, 0.05, positionWorld.y).mul(smoothstep(6, 1, shore));
   const dusty = mix(vec3(1.06, 0.98, 0.86), vec3(1), awake);
-  const ground = mix(lawn.albedo.mul(lush), second.albedo, groundMix);
+  const ground = mix(turf, second.albedo, groundMix);
   const color = mix(ground, roadColor, onStreet)
     .mul(dusty)
     .mul(float(1).sub(wet.mul(0.45)));

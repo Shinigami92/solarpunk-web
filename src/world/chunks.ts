@@ -19,7 +19,7 @@ export function chunkDistance(cx: number, cz: number, x: number, z: number): num
 }
 
 /** Outer radius of each level of detail. Everything farther away uses the last level. */
-const LOD_DISTANCES = [150, 340, 700] as const;
+const LOD_DISTANCES = [80, 260, 620] as const;
 export const LOD_COUNT = LOD_DISTANCES.length + 1;
 
 /** Picks a level of detail. The current level gets some tolerance, so that it doesn't flicker. */

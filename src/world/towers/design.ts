@@ -261,9 +261,7 @@ const BUILDERS: Record<Family, (d: Design, rng: Random) => void> = {
     );
     // Gardens hang between the blades.
     const count = clamp(Math.round((coreTop - BASE) / 26), 2, 6);
-    const front = plan((hx * 1.02 + 1.6) / 2, gap / 2 + 0.35, 1.2, {
-      x: (hx * 1.02 + 1.6) / 2 - 0.1,
-    });
+    const front = plan((hx + 1.4) / 2, gap / 2 + 0.35, 1.2, { x: (hx + 1.4) / 2 - 0.1 });
     for (let i = 0; i < count; i++) {
       const y = level(lerp(BASE, coreTop, (i + 0.55) / count));
       d.terraces.push({
@@ -343,16 +341,15 @@ const BUILDERS: Record<Family, (d: Design, rng: Random) => void> = {
     const levels = [0.3, 0.6, 0.86];
     levels.forEach((share, i) => {
       const y = level(lerp(BASE, height, share));
-      const half = Math.min(small + 1.6, r + 6.4) * (1 - i * 0.05);
-      const reach = i === 0 ? 1.2 : 1.6;
+      const reach = i === 0 ? 0.8 : 1.2;
+      const half = Math.min(small + 1.9 - reach, r + 6.4) * (1 - i * 0.04);
       const angle = start + i * 2.3;
       d.terraces.push({
         y,
         outline: plan(half, half, 4.6, {
-          x: Math.cos(angle) * reach * 0.7,
-          z: Math.sin(angle) * reach * 0.7,
-          turn: angle * 0.5,
-          bulge: 0.5,
+          x: Math.cos(angle) * reach,
+          z: Math.sin(angle) * reach,
+          bulge: 0.4,
         }),
         core: at(y + 1),
         headroom: 99,
@@ -415,10 +412,10 @@ function body(
 function deckAt(d: Design, wall: Plan, y: number, open: number): Terrace {
   const front = open < 4;
   const x0 = front ? wall.hx - 3.2 : -(wall.hx - 3.2);
-  const x1 = front ? d.hx + 2.4 : -(d.hx + 2.4);
+  const x1 = front ? d.hx + 1.8 : -(d.hx + 1.8);
   return {
     y,
-    outline: plan(Math.abs(x1 - x0) / 2, wall.hz * 0.62, 2.2, { x: (x0 + x1) / 2, bulge: 0.2 }),
+    outline: plan(Math.abs(x1 - x0) / 2, wall.hz * 0.62, 2.2, { x: (x0 + x1) / 2 }),
     core: grow(wall, 0),
     headroom: 99,
     open,

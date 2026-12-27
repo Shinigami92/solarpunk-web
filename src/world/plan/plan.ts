@@ -1,3 +1,4 @@
+import { planSkybridges, type Skybridge } from '../towers/skybridge.ts';
 import { lerp, smoothstep } from '../random.ts';
 import { buildLots, type Lot } from './buildings.ts';
 import { CELL, Raster, SIDE, stampSegment } from './raster.ts';
@@ -28,6 +29,8 @@ export interface CityPlan {
   waters: Water[];
   streets: PlannedStreet[];
   lots: Lot[];
+  /** Green bridges between terraces of skyscrapers. */
+  skybridges: Skybridge[];
 }
 
 function smooth(values: Float32Array, radius: number): Float32Array {
@@ -160,5 +163,13 @@ export function createPlan(): CityPlan {
   }
 
   const lots = buildLots(streets, { height, street: streetEdge, water });
-  return { height, streetEdge, water, waters, streets, lots };
+  return {
+    height,
+    streetEdge,
+    water,
+    waters,
+    streets,
+    lots,
+    skybridges: planSkybridges(lots),
+  };
 }

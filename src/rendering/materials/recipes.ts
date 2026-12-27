@@ -307,7 +307,7 @@ const GLASS = /* wgsl */ `
   let dust = sat(fbm(uv, vec2f(9.0, 5.0), 5, 7u) + 0.35);
   let drops = scatter(uv, vec2f(60.0), 0.5, 0.16, 3, 13u);
   let run = smoothstep(0.35, 0.6, noise(uv, vec2f(46.0, 3.0), 17u)) * 0.5;
-  let film = sat(dust * 0.6 + run * 0.5 + drops.inside * 0.35);
+  let film = sat(dust * 0.6 + run * 0.5 + drops.inside * 0.07);
   return Px(vec3f(film), 0.5 + wave * 0.42, 0.045 + film * 0.12);`;
 
 const FABRIC = /* wgsl */ `
@@ -511,7 +511,7 @@ const CERAMIC = /* wgsl */ `
   let speck = smoothstep(0.52, 0.72, noise(uv, vec2f(330.0, 470.0), 7u));
   let bow = 1.0 - pow(abs(b.local.x) / 0.6, 4.0) * 0.5 - pow(abs(b.local.y) / 1.7, 6.0) * 0.5;
   var color = mix(vec3f(0.735, 0.705, 0.645), vec3f(0.765, 0.745, 0.70), sat(cloud + 0.5));
-  color *= 1.0 + fine * 0.012 - speck * 0.05;
+  color *= 1.0 + fine * 0.014 - speck * 0.10;
   let height = 0.5 + bow * 0.25 + cloud * 0.05 + fine * 0.004;
   return Px(mix(vec3f(0.115, 0.105, 0.09), color, face), mix(0.0, height, face), mix(0.85, 0.24 + cloud * 0.07 + speck * 0.05, face));`;
 

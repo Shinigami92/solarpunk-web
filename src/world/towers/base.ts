@@ -5,7 +5,7 @@ import type { Draft } from './draft.ts';
 import { bush, tree } from './foliage.ts';
 import { fringe, soffit } from './garden.ts';
 import { moulding, ribs, tone } from './skins.ts';
-import { columns, distanceTo, grow, locate, plan, spaced, spot, type Plan } from './shape.ts';
+import { columns, distanceTo, grow, locate, measure, plan, spaced, spot, type Plan } from './shape.ts';
 
 const s = spot();
 
@@ -57,7 +57,7 @@ export function base(
     [0.4, 0.12],
     [0.4, 0.24],
   ]);
-  const places = spaced(lobby, d.by(22, 12, 8, 8));
+  const places = spaced(lobby, d.by(20, 10, 8, 8));
   d.use('brass', palette.accent, 0.2, 0.4, 0.8);
   ribs(d, {
     count: places.length,
@@ -95,7 +95,9 @@ export function base(
 function arcade(d: Draft, design: Design): void {
   const { hall, palette, family } = design;
   const count = d.by(10, 10, 10, 6);
-  const places = spaced(hall, count, 0.5);
+  // The middle of the street side stays free for the entrance.
+  const edge = measure(hall);
+  const places = spaced(hall, count, ((edge.at(0.5) / edge.length) * count + 0.5) % 1);
   d.use('ceramic', palette.shell, 0.25, 0.5, 0.92);
   const step = 8 / count;
   const foot = family === 'lily' ? 1.6 : -0.75;
@@ -123,7 +125,7 @@ function arcade(d: Draft, design: Design): void {
       if (way < 0 && far > q) far -= 8;
       if (way > 0 && far < q) far += 8;
       const points: Vec3[] = [];
-      const rows = d.by(7, 4, 1, 1);
+      const rows = d.by(6, 3, 1, 1);
       for (let j = 0; j <= rows; j++) {
         const t = j / rows;
         const open = Math.max(0, (t - 0.3) / 0.7) ** 1.9;
@@ -131,7 +133,7 @@ function arcade(d: Draft, design: Design): void {
         const spread = (way * 0.13 * (1 - open)) / Math.max(0.5, step);
         points.push([p.x + p.nz * spread, t * (BASE - 0.35), p.z - p.nx * spread]);
       }
-      d.tube(points, (t) => 0.36 - 0.17 * Math.min(1, t * 1.5) + (t > 0.95 ? 0.12 : 0), d.by(6, 4, 3, 3));
+      d.tube(points, (t) => 0.36 - 0.17 * Math.min(1, t * 1.5) + (t > 0.95 ? 0.12 : 0), d.by(6, 3, 3, 3));
     }
   }
 }
@@ -168,14 +170,14 @@ function entrance(d: Draft, design: Design, rng: Random): void {
   // Canopy: a leaf that rises towards the street
   const reach = hx - 0.35 - front;
   const across = d.by(8, 4, 2, 2);
-  const along = d.by(5, 3, 2, 2);
+  const along = d.by(7, 4, 2, 2);
   const leaf = (i: number, j: number, p: Float64Array): void => {
     const t = j / along;
     const w = (i / across) * 2 - 1;
-    const wide = 3.9 * Math.sqrt(Math.max(0.02, 1 - (t * 0.98) ** 2.6));
+    const wide = 3.9 * Math.sqrt(Math.max(0.12, 1 - (t * 0.94) ** 3.4));
     p[0] = front + 0.2 + t * reach;
     p[2] = -w * wide;
-    p[1] = 5.35 + t * t * 0.95 - w * w * 0.75 * (0.4 + 0.6 * t) + 0.22;
+    p[1] = 5.45 + t * t * 0.7 - w * w * 0.32;
     p[3] = p[2]! + 4;
     p[4] = p[0]!;
   };
@@ -239,7 +241,7 @@ function yard(
     ]);
     const longX = bed.hx > bed.hz;
     const long = longX ? bed.hx : bed.hz;
-    const count = Math.max(2, Math.round(long * d.by(1.5, 0.9, 1, 1)));
+    const count = Math.max(2, Math.round(long * d.by(1.25, 0.8, 1, 1)));
     for (let i = 0; i < count; i++) {
       const at = ((i + 0.5) / count) * 2 - 1;
       const size = rng.range(0.5, 0.82);
@@ -258,7 +260,7 @@ function yard(
   for (const side of [-1, 1]) {
     const x = hx - 2.1;
     const z = side * hz * 0.52;
-    if (ground(x, z) < PLINTH + 0.3) tree(d, rng, x, PLINTH + 0.4, z, rng.range(4.6, 5.8));
+    if (ground(x, z) < PLINTH + 0.3) tree(d, rng, x - 0.7, PLINTH + 0.4, z, rng.range(4.2, 5));
     // Bench beside the door
     d.use('beam', [1, 1, 1], 0.35, rng.next());
     const bx = lobby.x + lobby.hx + 0.95;
@@ -269,7 +271,7 @@ function yard(
     d.block(bx, PLINTH, bz + 0.7, 0.2, PLINTH + 0.38, 0.08);
   }
   const edge = grow(site, -0.4);
-  for (const q of spaced(edge, d.by(14, 8, 4, 4), 0.25)) {
+  for (const q of d.lod === 0 ? spaced(edge, 12, 0.25) : []) {
     const at = locate(edge, q, 0, s);
     if (Math.abs(at.z) < 2.6 && at.x > 0) continue;
     if (distanceTo(hall, at.x, at.z) > 1.5 || ground(at.x, at.z) > PLINTH + 0.3) continue;

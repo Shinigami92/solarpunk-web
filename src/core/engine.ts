@@ -16,6 +16,9 @@ import { createPrepass, Pipeline } from '../rendering/pipeline.ts';
 import { Effects } from '../rendering/effects.ts';
 import { createSpaceElevator } from '../rendering/elevator.ts';
 import { createMaterialLibrary } from '../rendering/materials/index.ts';
+import { PlantField } from '../rendering/plants/field.ts';
+import { GrassField } from '../rendering/plants/grass.ts';
+import { createPlantLibrary } from '../rendering/plants/library.ts';
 import { createFieldTexture, createTerrainMaterial } from '../rendering/terrain.ts';
 import { createWater } from '../rendering/water.ts';
 import { updateWind } from '../rendering/wind.ts';
@@ -134,8 +137,8 @@ export async function createGame(
     input.yaw = start[3];
   }
   const bloom = new BloomTexture(director.bloom);
-  // Even the sleeping city is green. Its bloom adds colour, growth and light.
-  const awake = bloom.node().mul(0.72).add(0.28);
+  // Even the sleeping city is green. Its bloom adds flowers, growth and light.
+  const awake = bloom.node().mul(0.52).add(0.48);
   onProgress({ value: 0.48, label: 'Weaving stone, glass and moss' });
   const surfaces = await createMaterialLibrary(renderer, { size: 1024, anisotropy: 8 });
   const fields = createFieldTexture(city.plan);
@@ -148,6 +151,12 @@ export async function createGame(
     }),
     structures: surfaces.createSurfaceMaterial({ awake, dusk: atmosphere.dusk }),
   });
+  onProgress({ value: 0.52, label: 'Growing trees and meadows' });
+  const library = await createPlantLibrary(renderer, { awake });
+  const plants = new PlantField(library);
+  const grass = new GrassField(renderer, city.plan, { awake });
+  city.onPlants = (key, placements) => plants.setChunk(key, placements);
+  scene.add(plants.group, grass.group);
   const view = new GoalView(director);
   const effects = new Effects(fields, (place) => bloom.at(place), atmosphere.dusk, goals.seeds);
   for (const id of director.progress.seeds) effects.hideSeed(id);
@@ -297,6 +306,8 @@ export async function createGame(
       timing = true;
       timer.begin();
     }
+    plants.update(camera, delta / 1000);
+    grass.update(camera, player.position);
     pipeline.render();
     if (measure) {
       void timer.end().then((result) => {
@@ -336,7 +347,7 @@ export async function createGame(
   while (city.loaded < START_CHUNKS) {
     city.update(player.position.x, player.position.z, 8);
     const share = city.loaded / START_CHUNKS;
-    onProgress({ value: 0.5 + 0.4 * Math.min(1, share), label: 'Raising the houses' });
+    onProgress({ value: 0.55 + 0.35 * Math.min(1, share), label: 'Raising the houses' });
     await new Promise((resolve) => setTimeout(resolve, 4));
   }
 
@@ -392,6 +403,8 @@ export async function createGame(
       events.clear();
       input.dispose();
       pipeline.dispose();
+      plants.dispose();
+      grass.dispose();
       surfaces.dispose();
       atmosphere.dispose();
       physics.dispose();

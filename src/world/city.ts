@@ -10,6 +10,8 @@ import {
 import { CHUNK_COUNT, chunkDistance, chunkKey, chunkLod } from './chunks.ts';
 import type { CityPlan } from './plan/plan.ts';
 import type { ChunkData } from './chunk-builder.ts';
+import type { PlantPlacement } from './vegetation/kinds.ts';
+import { unpackPlants } from './vegetation/packing.ts';
 import { unpackPlan, type WorkerRequest, type WorkerResponse } from './protocol.ts';
 
 interface Chunk {
@@ -34,6 +36,8 @@ const MAX_REQUESTS = 6;
 export class City {
   readonly group = new Group();
   readonly plan: CityPlan;
+  /** Called with everything that grows in a chunk whenever the chunk changes. */
+  onPlants: ((key: number, plants: PlantPlacement[]) => void) | undefined;
   private readonly worker: Worker;
   private readonly chunks: Chunk[] = [];
   private readonly ready: { chunk: Chunk; lod: number; data: ChunkData }[] = [];
@@ -127,7 +131,7 @@ export class City {
     }
   }
 
-  private show(chunk: Chunk, lod: number, { terrain, structures }: ChunkData): void {
+  private show(chunk: Chunk, lod: number, { terrain, structures, plants }: ChunkData): void {
     if (!this.materials) throw new Error('The city has no materials yet.');
     const meshes = [this.createMesh(terrain, this.materials.terrain)];
     if (structures.index.length > 0) {
@@ -138,6 +142,7 @@ export class City {
       mesh.geometry.dispose();
     }
     this.group.add(...meshes);
+    this.onPlants?.(chunk.key, unpackPlants(plants));
     chunk.meshes = meshes;
     chunk.lod = lod;
     chunk.pending = -1;

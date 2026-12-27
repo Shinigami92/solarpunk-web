@@ -11,7 +11,8 @@ function handle(request: WorkerRequest): void {
     return;
   }
   const data = buildChunk(plan, request.key, request.lod);
-  const buffers = [...Object.values(data.terrain), ...Object.values(data.structures)].map(
+  const { terrain, structures, plants } = data;
+  const buffers = [...Object.values(terrain), ...Object.values(structures), plants].map(
     (array: Float32Array | Uint32Array) => array.buffer,
   );
   post({ type: 'chunk', key: request.key, lod: request.lod, data }, buffers);

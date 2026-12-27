@@ -87,6 +87,6 @@ export function lightShafts(
       lit.addAssign(visible.mul(density).mul(width));
     });
     const glow = atmosphere.sunGlow(direction).add(0.02);
-    return vec4(atmosphere.sunColor.mul(lit).mul(glow).mul(strength).mul(0.00085), 1);
+    return vec4(atmosphere.sunColor.mul(lit).mul(glow).mul(strength).mul(0.0005), 1);
   })();
 }

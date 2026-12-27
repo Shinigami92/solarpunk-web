@@ -1,0 +1,187 @@
+import {
+  abs,
+  cameraViewMatrix,
+  cross,
+  dFdx,
+  dFdy,
+  dot,
+  float,
+  Fn,
+  fract,
+  fwidth,
+  interleavedGradientNoise,
+    log2,
+  luminance,
+  max,
+  mix,
+  normalize,
+  normalView,
+  positionView,
+  positionViewDirection,
+  property,
+  screenCoordinate,
+  sin,
+  smoothstep,
+  vec2,
+  vec3,
+} from 'three/tsl';
+import { MeshStandardNodeMaterial, PhysicalLightingModel, type Node } from 'three/webgpu';
+import { ROW, speciesRow, type SpeciesTable } from './species.ts';
+
+type F = Node<'float'>;
+type V3 = Node<'vec3'>;
+
+/** Colour of the light that passes through the leaf at the shaded point. */
+export const lightThrough = property('vec3', 'plantLightThrough');
+
+interface DirectLight {
+  lightDirection: V3;
+  lightColor: V3;
+  reflectedLight: { directDiffuse: V3; directSpecular: V3 };
+}
+
+/** Adds the glow of leaves with the sun behind them to the standard lighting. */
+class LeafLighting extends PhysicalLightingModel {
+  override direct(light: never, builder: never): void {
+    const { lightDirection, lightColor, reflectedLight } = light as unknown as DirectLight;
+    const specular = reflectedLight.directSpecular;
+    const before = specular.toVar();
+    super.direct(light, builder);
+    // Leaves are waxy, but a crown is no smooth surface. A full highlight would look like plastic.
+    (specular as unknown as { assign(value: Node): void }).assign(mix(before, specular, 0.4));
+    const facing = normalView.dot(lightDirection);
+    const behind = facing.negate().add(0.45).div(1.45).clamp();
+    const towards = positionViewDirection.dot(lightDirection.negate()).clamp();
+    const halo = towards.pow(3).mul(0.5).add(0.22);
+    const sum = reflectedLight.directDiffuse as unknown as { addAssign(value: Node): void };
+    sum.addAssign(lightColor.mul(lightThrough).mul(behind.mul(halo)));
+  }
+}
+
+export class LeafMaterial extends MeshStandardNodeMaterial {
+  override setupLightingModel(): PhysicalLightingModel {
+    return new LeafLighting();
+  }
+}
+
+/** Colours of one plant, mixed per vertex. */
+export interface PlantColors {
+  dark: V3;
+  light: V3;
+  flower: V3;
+  flowerLight: V3;
+  barkDark: V3;
+  barkLight: V3;
+}
+
+/** Accent colours of meadows that are not of a single kind: white, coral, violet, yellow. */
+const accent = Fn(([pick]: [F]) => {
+  const warm = mix(vec3(0.95, 0.9, 0.8), vec3(0.86, 0.19, 0.11), smoothstep(0.32, 0.34, pick));
+  const cool = mix(warm, vec3(0.33, 0.2, 0.68), smoothstep(0.58, 0.6, pick));
+  return mix(cool, vec3(0.93, 0.6, 0.08), smoothstep(0.8, 0.82, pick));
+});
+
+/** Chooses the colours of a plant from its species, its seed and how awake it is. */
+export function plantColors(
+  table: SpeciesTable,
+  species: Node<'uint'>,
+  seed: F,
+  grown: F,
+  place: Node<'vec2'>,
+): PlantColors {
+  const row = (index: number): Node<'vec4'> => speciesRow(table, species, index);
+  const other = fract(seed.mul(17.31));
+  const third = fract(seed.mul(57.77));
+  // Neighbours share a tint, so that groves differ from each other.
+  const region = sin(place.x.mul(0.021).add(sin(place.y.mul(0.017)).mul(2)))
+    .mul(sin(place.y.mul(0.026).add(1.3)))
+    .mul(0.5)
+    .add(0.5);
+  const tint = mix(
+    vec3(0.84, 0.95, 0.9),
+    vec3(1.2, 1.07, 0.78),
+    region.mul(0.5).add(other.mul(0.5)),
+  );
+  const bright = third.mul(0.34).add(0.84);
+  const awake = smoothstep(0.08, 0.7, grown);
+  const faded = row(ROW.dry).rgb;
+  const dry = mix(faded, vec3(luminance(faded)).mul(vec3(1.1, 1, 0.84)), 0.42).mul(bright).mul(0.82);
+  const dark = row(ROW.leafDark).rgb.mul(tint).mul(bright);
+  const light = row(ROW.leafLight).rgb.mul(tint).mul(bright);
+  const a = row(ROW.flowerA);
+  const b = row(ROW.flowerB).rgb;
+  const own = mix(a.rgb, b, smoothstep(0.35, 0.65, other).mul(0.45));
+  const mixed = other.lessThan(a.w).select(accent(third), own);
+  const pale = mix(b, a.rgb, 0.12);
+  const flowerLight = other.lessThan(a.w).select(accent(third).mul(1.15).add(0.04), pale);
+  const wither = vec3(0.3, 0.22, 0.12);
+  const open = smoothstep(0.3, 0.85, grown);
+  return {
+    dark: mix(dry.mul(0.45), dark, awake),
+    light: mix(dry, light, awake),
+    flower: mix(wither.mul(0.6), mixed, open),
+    flowerLight: mix(wither, flowerLight, open),
+    barkDark: row(ROW.barkDark).rgb.mul(bright),
+    barkLight: row(ROW.barkLight).rgb.mul(bright),
+  };
+}
+
+/** Turns a texel of the leaf textures into a colour. See the comment in painter.ts. */
+export const surfaceColor = Fn(
+  ([shade, tone, petal, dark, light, flower, flowerLight, barkDark, barkLight]: [
+    F,
+    F,
+    F,
+    V3,
+    V3,
+    V3,
+    V3,
+    V3,
+    V3,
+  ]) => {
+    const depth = shade.sub(0.2).div(0.72).clamp();
+    const vary = mix(vec3(0.82, 0.93, 0.84), vec3(1.22, 1.09, 0.95), tone);
+    const leaf = mix(dark, light, depth).mul(vary);
+    const bloom = mix(flower.mul(0.62), flowerLight, depth.mul(0.85).add(tone.mul(0.15)));
+    const grain = shade.sub(0.02).div(0.12).clamp();
+    const bark = mix(barkDark, barkLight, tone).mul(grain.mul(0.75).add(0.4));
+    const green = mix(leaf, bloom, smoothstep(0.35, 0.65, petal));
+    return mix(bark, green, smoothstep(0.15, 0.185, shade));
+  },
+);
+
+/** Screen pattern for cross-fades. Two levels with the same fade value never cover a pixel twice. */
+export const ditherPattern = (): F =>
+  (interleavedGradientNoise as unknown as (p: Node) => F)(screenCoordinate.xy);
+
+/** Smaller mipmaps lose coverage. This keeps leaves from getting thin in the distance. */
+export const coverageBoost = (uv: Node<'vec2'>, size: number): F => {
+  const width = fwidth(uv).mul(size);
+  return max(0, log2(max(width.x, width.y)))
+    .mul(0.2)
+    .add(1);
+};
+
+/** 1 for cards seen from the front, 0 for cards seen from the edge, which would look like paper. */
+export const cardFacing = (): F => {
+  const face = normalize(cross(dFdx(positionView), dFdy(positionView)));
+  return smoothstep(0.1, 0.46, abs(dot(face, positionViewDirection)));
+};
+
+/** Bends a normal in world space with the slope from a texture and returns it in view space. */
+export function bumpedNormal(world: V3, slope: Node<'vec2'>, uv: Node<'vec2'>, strength: F): V3 {
+  const base = normalize(cameraViewMatrix.transformDirection(world) as unknown as V3);
+  const px = dFdx(positionView);
+  const py = dFdy(positionView);
+  const ux = dFdx(uv);
+  const uy = dFdy(uv);
+  const tangent = px.mul(uy.y).sub(py.mul(ux.y));
+  const bitangent = py.mul(ux.x).sub(px.mul(uy.x));
+  const size = max(float(1e-9), max(dot(tangent, tangent), dot(bitangent, bitangent)));
+  const scale = size.inverseSqrt();
+  const flip = ux.x.mul(uy.y).sub(ux.y.mul(uy.x)).sign();
+  const bend = tangent.mul(slope.x).sub(bitangent.mul(slope.y)).mul(scale.mul(flip));
+  return normalize(base.add(bend.mul(strength)));
+}
+
+export const zero2 = vec2(0, 0);

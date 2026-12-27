@@ -1,7 +1,7 @@
 import { SURFACES, type SurfaceName } from '../../world/surface.ts';
 import { HELPERS, RECIPES, type HelperName, type Recipe } from './recipes.ts';
 
-/** How a surface ages and what is mixed into it. All values are 0 to 1. */
+/** How a surface ages and what is mixed into it. All values are 0 to 1, except the grain. */
 export interface Traits {
   /** Fine relief up close: which grain, and how strong. */
   grain: 'stone' | 'wood' | 'none';
@@ -35,8 +35,8 @@ const traits = (
 ): Traits => ({ grain, grainStrength, blocks, macro, moss, dust, streaks, edges, living });
 
 export const TRAITS: Record<SurfaceName, Traits> = {
-  limestone: traits('stone', 0.9, 0.16, 1, 0.75, 0.7, 0.9, 0.5),
-  plaster: traits('stone', 0.55, 0, 0.9, 0.35, 0.7, 1, 0.2),
+  limestone: traits('stone', 1.2, 0.16, 1, 0.75, 0.7, 0.9, 0.5),
+  plaster: traits('stone', 0.8, 0, 0.9, 0.35, 0.7, 1, 0.2),
   brick: traits('stone', 1, 0.24, 0.8, 0.65, 0.7, 0.7, 0.4),
   terracotta: traits('stone', 0.2, 0.18, 0.5, 0.3, 0.5, 0.4, 0.3),
   timber: traits('wood', 1, 0.24, 0.6, 0.25, 0.8, 0.7, 0.4),
@@ -44,9 +44,9 @@ export const TRAITS: Record<SurfaceName, Traits> = {
   copper: traits('stone', 0.15, 0.06, 0.5, 0.1, 0.4, 0.6, 0.2),
   brass: traits('none', 0, 0, 0.3, 0, 0.5, 0.2, 0.3),
   iron: traits('stone', 0.4, 0, 0.4, 0.15, 0.6, 0.3, 0.6),
-  rooftile: traits('stone', 0.8, 0.13, 0.9, 0.7, 0.6, 0.3, 0.4),
+  rooftile: traits('stone', 0.8, 0.13, 0.9, 0.5, 0.6, 0.3, 0.4),
   slate: traits('stone', 0.6, 0.2, 0.8, 0.6, 0.6, 0.3, 0.4),
-  planter: traits('none', 0, 0, 0.8, 0, 0.5, 0, 0, 1),
+  planter: traits('none', 0, 0, 0.8, 0, 0.15, 0, 0, 1),
   solar: traits('none', 0, 0.12, 0, 0, 0.35, 0, 0),
   window: traits('none', 0, 0, 0, 0, 0.2, 0, 0),
   glass: traits('none', 0, 0, 0, 0, 0.3, 0.2, 0),
@@ -54,12 +54,12 @@ export const TRAITS: Record<SurfaceName, Traits> = {
   cobble: traits('stone', 0.8, 0.16, 0.8, 0.9, 0.6, 0, 0.4),
   paving: traits('stone', 0.8, 0.14, 0.8, 0.75, 0.6, 0, 0.4),
   gravel: traits('stone', 0.5, 0, 0.9, 0.3, 0.6, 0, 0),
-  grass: traits('none', 0, 0, 1, 0, 0.6, 0, 0, 1),
+  grass: traits('none', 0, 0, 1, 0, 0.15, 0, 0, 1),
   earth: traits('stone', 0.7, 0, 0.8, 0.6, 0.7, 0, 0),
-  rock: traits('stone', 1, 0, 1, 0.8, 0.5, 0.6, 0.3),
+  rock: traits('stone', 1.8, 0, 1, 0.8, 0.5, 0.6, 0.3),
   mosaic: traits('none', 0, 0, 0.3, 0.1, 0.6, 0.2, 0),
   emissive: traits('none', 0, 0, 0, 0, 0.2, 0, 0),
-  ceramic: traits('stone', 0.1, 0.075, 0.35, 0.5, 0.45, 0.45, 0),
+  ceramic: traits('stone', 0.3, 0.075, 0.35, 0.5, 0.45, 0.45, 0),
   curtain: traits('none', 0, 0, 0, 0, 0, 0, 0),
   lightline: traits('none', 0, 0, 0, 0, 0, 0, 0),
 };

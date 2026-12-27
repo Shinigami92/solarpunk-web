@@ -138,7 +138,7 @@ function waves(d: Draft, design: Design, body: Body): void {
   };
   const step = d.by(1, 1, 2, 5);
   const rim = d.by(0.42, 0.5, 0.95, 2.1);
-  const around = d.by(columns(5, 3), columns(3, 2), columns(2, 1), columns(1, 1));
+  const around = d.by(columns(4, 3), columns(3, 1), columns(2, 1), columns(1, 1));
   for (let y = body.y0 + FLOOR * step; y < body.y1 - 1; y += FLOOR * step) {
     const shape = body.at(y);
     const out = (q: number): number => 0.35 + amplitude * swing(q, y);
@@ -191,7 +191,7 @@ function bands(d: Draft, design: Design, body: Body): void {
   const { palette } = design;
   const phase = (design.seed % 628) / 100 + body.y0;
   const step = d.by(1, 1, 2, 4);
-  const around = d.by(columns(4, 3), columns(2, 2), columns(1, 1), columns(1, 1));
+  const around = d.by(columns(3, 3), columns(2, 1), columns(1, 1), columns(1, 1));
   const n = around.length;
   for (let y = body.y0; y < body.y1 - FLOOR * 0.6; y += FLOOR * step) {
     const shape = planOf(body, y + 0.9);
@@ -311,7 +311,7 @@ function core(d: Draft, design: Design, body: Body): void {
     d.band(shape, body.y0, shape, body.y1, columns(d.by(2, 1, 1, 1), 1));
     if (d.lod > 1) return;
     const rng = seeded(design, body.y0);
-    for (let y = body.y0 + 2.4; y < body.y1 - 0.5; y += d.by(2, 3.4, 9, 9)) {
+    for (let y = body.y0 + 2.6; y < body.y1 - 0.5; y += d.by(2.6, 3.4, 9, 9)) {
       fringe(d, rng, shape, 0, 8, y, () => 0.12, 0.5, 1.4);
     }
     return;

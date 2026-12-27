@@ -1,0 +1,839 @@
+import { CHUNK_SIZE, chunkOrigin } from '../chunks.ts';
+import type { Lot } from '../plan/buildings.ts';
+import { HALF, START, TERRAIN_HALF, WATER_LEVEL, type DistrictId } from '../plan/layout.ts';
+import type { CityPlan } from '../plan/plan.ts';
+import { SpatialHash } from '../plan/raster.ts';
+import { CLEARINGS, districtAt } from '../plan/streets.ts';
+import { clamp, fbm2, hash, noise2, Random, smoothstep } from '../random.ts';
+import { PLANT_SIZE, type PlantKind, type PlantPlacement } from './kinds.ts';
+
+const SEED = 52711;
+
+/** Height of a facade. Must match the generator of the buildings. */
+export const facadeHeight = (floors: number): number => floors * 3.4 + 0.6;
+
+/** Space that a plant keeps to its surroundings, measured from its root in metres. */
+interface Space {
+  street: number;
+  building: number;
+  water: number;
+}
+
+/** Answers questions about one place. Built once per plan and then shared by all chunks. */
+class Site {
+  readonly plan: CityPlan;
+  private readonly lots = new SpatialHash<Lot>(32);
+
+  constructor(plan: CityPlan) {
+    this.plan = plan;
+    for (const lot of plan.lots) this.lots.add(lot.x, lot.z, lot);
+  }
+
+  /** Distance to the closest lot within the radius. Negative inside. */
+  lotDistance(x: number, z: number, radius: number, gardens = false): number {
+    let best = radius;
+    this.lots.some(x, z, radius + 20, (lot) => {
+      if (lot.floors === 0 && !gardens) return false;
+      best = Math.min(best, distanceToLot(lot, x, z));
+      return false;
+    });
+    return best;
+  }
+
+  slope(x: number, z: number): number {
+    const { height } = this.plan;
+    return (
+      Math.hypot(
+        height.sample(x + 2, z) - height.sample(x - 2, z),
+        height.sample(x, z + 2) - height.sample(x, z - 2),
+      ) / 4
+    );
+  }
+
+  free(x: number, z: number, space: Space, gardens = false): boolean {
+    if (this.plan.streetEdge.sample(x, z) < space.street) return false;
+    if (this.plan.water.edge.sample(x, z) < space.water) return false;
+    if (this.plan.height.sample(x, z) < WATER_LEVEL + 0.25) return false;
+    for (const c of CLEARINGS) {
+      if (Math.abs(c.x - x) < c.radius + 3 && Math.hypot(c.x - x, c.z - z) < c.radius + 1) {
+        return false;
+      }
+    }
+    return this.lotDistance(x, z, space.building + 0.01, gardens) >= space.building;
+  }
+}
+
+export function distanceToLot(lot: Lot, x: number, z: number): number {
+  const fx = Math.cos(lot.facing);
+  const fz = Math.sin(lot.facing);
+  const dx = x - lot.x;
+  const dz = z - lot.z;
+  const a = Math.abs(dx * fx + dz * fz) - lot.depth / 2;
+  const b = Math.abs(dz * fx - dx * fz) - lot.width / 2;
+  return Math.hypot(Math.max(a, 0), Math.max(b, 0)) + Math.min(0, Math.max(a, b));
+}
+
+const sites = new WeakMap<CityPlan, Site>();
+function siteOf(plan: CityPlan): Site {
+  let site = sites.get(plan);
+  if (!site) {
+    site = new Site(plan);
+    sites.set(plan, site);
+  }
+  return site;
+}
+
+type Biome = 'forest' | 'park' | 'grove' | 'terrace' | 'meadow' | 'farm' | 'wood';
+
+/** What grows on open land. Large patches, so that every walk passes several of them. */
+function biomeAt(x: number, z: number, district: DistrictId): Biome {
+  const outside = Math.max(Math.abs(x), Math.abs(z)) - (HALF - 70);
+  if (outside + noise2(x / 60, z / 60, SEED + 1) * 45 > 0) return 'forest';
+  const patch = fbm2(x / 150, z / 150, SEED + 2, 2);
+  switch (district) {
+    case 'wetlands':
+      return patch > 0.24 ? 'wood' : patch < -0.3 ? 'meadow' : 'farm';
+    case 'terraces':
+      return patch > 0.2 ? 'grove' : patch < -0.28 ? 'wood' : 'terrace';
+    case 'energy':
+      return patch > 0.16 ? 'wood' : patch < -0.2 ? 'grove' : 'meadow';
+    case 'market':
+      return patch > 0.12 ? 'grove' : 'park';
+    default:
+      return patch > 0.3 ? 'wood' : 'park';
+  }
+}
+
+interface TreeChoice {
+  kind: PlantKind;
+  scale: number;
+}
+
+function forestTree(rng: Random, x: number, z: number, height: number): TreeChoice {
+  const stand = noise2(x / 55, z / 55, SEED + 3);
+  const cool = height > 45 ? 0.35 : 0;
+  if (stand + cool > 0.22)
+    return { kind: rng.chance(0.82) ? 'pine' : 'cypress', scale: rng.range(0.85, 1.3) };
+  if (stand < -0.3)
+    return { kind: rng.chance(0.75) ? 'olive' : 'cypress', scale: rng.range(0.9, 1.5) };
+  return { kind: rng.chance(0.8) ? 'plane' : 'pine', scale: rng.range(0.7, 1.15) };
+}
+
+/** Collects the plants of one chunk. Each layer has its own random numbers. */
+class Scatter {
+  readonly plants: PlantPlacement[] = [];
+  readonly site: Site;
+  readonly x0: number;
+  readonly z0: number;
+  readonly cx: number;
+  readonly cz: number;
+  /** Trees of this chunk by position, so that they keep a distance. */
+  readonly trees = new SpatialHash<{ x: number; z: number; r: number }>(16);
+
+  constructor(site: Site, cx: number, cz: number) {
+    this.site = site;
+    this.cx = cx;
+    this.cz = cz;
+    this.x0 = chunkOrigin(cx);
+    this.z0 = chunkOrigin(cz);
+  }
+
+  owns(x: number, z: number): boolean {
+    return x >= this.x0 && x < this.x0 + CHUNK_SIZE && z >= this.z0 && z < this.z0 + CHUNK_SIZE;
+  }
+
+  add(
+    kind: PlantKind,
+    x: number,
+    z: number,
+    rng: Random,
+    changes: Partial<PlantPlacement> = {},
+  ): void {
+    if (!this.owns(x, z)) return;
+    this.plants.push({
+      kind,
+      x,
+      y: this.site.plan.height.sample(x, z) - 0.03,
+      z,
+      yaw: rng.range(0, Math.PI * 2),
+      scale: 1,
+      stretch: rng.range(0.9, 1.12),
+      seed: rng.next(),
+      ...changes,
+    });
+  }
+
+  /** Trees grow with some distance to each other. The crown may touch a neighbour a little. */
+  tree(kind: PlantKind, x: number, z: number, scale: number, rng: Random, overlap = 0.35): boolean {
+    if (!this.owns(x, z)) return false;
+    const { radius, height } = PLANT_SIZE[kind];
+    const r = radius * scale;
+    if (
+      this.trees.some(x, z, 16, (t) => Math.hypot(t.x - x, t.z - z) < (t.r + r) * (1 - overlap))
+    ) {
+      return false;
+    }
+    if (blocksFirstView(this.site, x, z, height * scale)) return false;
+    this.trees.add(x, z, { x, z, r });
+    this.add(kind, x, z, rng, { scale });
+    return true;
+  }
+
+  /** Calls back for each cell of a jittered grid in this chunk. */
+  grid(count: number, layer: number, visit: (x: number, z: number, rng: Random) => void): void {
+    const size = CHUNK_SIZE / count;
+    for (let iz = 0; iz < count; iz++) {
+      for (let ix = 0; ix < count; ix++) {
+        const rng = new Random(hash(SEED + layer, this.cx * count + ix, this.cz * count + iz));
+        visit(
+          this.x0 + (ix + rng.range(0.08, 0.92)) * size,
+          this.z0 + (iz + rng.range(0.08, 0.92)) * size,
+          rng,
+        );
+      }
+    }
+  }
+}
+
+/** The view after the start screen goes over the river and the city. Trees must not hide it. */
+function blocksFirstView(site: Site, x: number, z: number, height: number): boolean {
+  const dx = x - START.x;
+  const dz = z - START.z;
+  const distance = Math.hypot(dx, dz);
+  if (distance > 170 || distance < 0.1) return false;
+  const forward = (-Math.sin(START.yaw) * dx - Math.cos(START.yaw) * dz) / distance;
+  if (forward < 0.72) return false;
+  const { sample } = { sample: (a: number, b: number) => site.plan.height.sample(a, b) };
+  const eye = sample(START.x, START.z) + 1.7;
+  return sample(x, z) + height > eye - distance * 0.03;
+}
+
+/** Species of the rows along each avenue. Every avenue can be recognised by its trees. */
+const AVENUE_TREES: Record<string, readonly PlantKind[]> = {
+  'sun-avenue': ['plane'],
+  'garden-road': ['jacaranda'],
+  'wind-road': ['pine'],
+  'farm-road': ['cherry'],
+  'east-ring': ['plane', 'plane', 'jacaranda'],
+  'west-ring': ['plane', 'cherry'],
+};
+
+function streetTrees(s: Scatter): void {
+  const { plan } = s.site;
+  for (const [index, street] of plan.streets.entries()) {
+    const { line, width, kind, id, closed, bridge } = street;
+    if (kind === 'lane' && !closed) continue;
+    if (closed) continue;
+    const spacing = kind === 'avenue' ? 11 : kind === 'promenade' ? 17 : 14;
+    const wanted = AVENUE_TREES[id];
+    let at = spacing / 2;
+    let n = 0;
+    for (let i = 1; i < line.x.length; i++) {
+      const ax = line.x[i - 1]!;
+      const az = line.z[i - 1]!;
+      const bx = line.x[i]!;
+      const bz = line.z[i]!;
+      while (at <= line.at[i]!) {
+        const length = line.at[i]! - line.at[i - 1]! || 1;
+        const t = (at - line.at[i - 1]!) / length;
+        const x = ax + (bx - ax) * t;
+        const z = az + (bz - az) * t;
+        n++;
+        at += spacing;
+        if (bridge[i] || !near(s, x, z, 24)) continue;
+        const nx = -(bz - az) / length;
+        const nz = (bx - ax) / length;
+        for (const side of [-1, 1]) {
+          const rng = new Random(hash(SEED + 10, index * 2 + (side + 1) / 2, n));
+          if (kind === 'street' && rng.chance(0.25)) continue;
+          const offset = width / 2 + 0.75;
+          const px = x + nx * offset * side;
+          const pz = z + nz * offset * side;
+          if (
+            !s.owns(px, pz) ||
+            !s.site.free(px, pz, { street: 0.3, building: 0.45, water: 0.9 })
+          ) {
+            continue;
+          }
+          const room = s.site.lotDistance(px, pz, 6);
+          const district = districtAt(px, pz).id;
+          const main = wanted ? wanted[n % wanted.length]! : streetSpecies(district, index);
+          const choice = fitting([main, n % 3 ? 'citrus' : 'cypress', 'cypress'], room, rng);
+          if (choice) s.tree(choice.kind, px, pz, choice.scale, rng, 0.45);
+        }
+      }
+    }
+  }
+}
+
+function streetSpecies(district: DistrictId, index: number): PlantKind {
+  const pick = hash(SEED + 11, index) % 3;
+  if (district === 'terraces') return (['cypress', 'olive', 'jacaranda'] as const)[pick]!;
+  if (district === 'wetlands') return (['cherry', 'citrus', 'olive'] as const)[pick]!;
+  if (district === 'energy') return (['pine', 'olive', 'plane'] as const)[pick]!;
+  if (district === 'canals') return (['cherry', 'citrus', 'jacaranda'] as const)[pick]!;
+  return (['cherry', 'jacaranda', 'citrus'] as const)[pick]!;
+}
+
+/** The first species whose crown fits between the street and the next wall. */
+function fitting(kinds: readonly PlantKind[], room: number, rng: Random): TreeChoice | undefined {
+  for (const kind of kinds) {
+    const { radius } = PLANT_SIZE[kind];
+    const size = rng.range(0.82, 1.08);
+    if (radius * size * 0.72 <= room) return { kind, scale: size };
+    // A young tree is better than none.
+    const small = room / (radius * 0.72);
+    if (small > 0.62) return { kind, scale: small };
+  }
+  return undefined;
+}
+
+const near = (s: Scatter, x: number, z: number, margin: number): boolean =>
+  x > s.x0 - margin &&
+  x < s.x0 + CHUNK_SIZE + margin &&
+  z > s.z0 - margin &&
+  z < s.z0 + CHUNK_SIZE + margin;
+
+/** Point in the coordinates of a lot: `out` towards the street, `side` along the facade. */
+function onLot(lot: Lot, out: number, side: number): [number, number] {
+  const fx = Math.cos(lot.facing);
+  const fz = Math.sin(lot.facing);
+  return [lot.x + fx * out - fz * side, lot.z + fz * out + fx * side];
+}
+
+function garden(s: Scatter, lot: Lot): void {
+  const rng = new Random(hash(SEED + 20, lot.seed));
+  const w = lot.width / 2;
+  const d = lot.depth / 2;
+  const theme = rng.int(0, 3);
+  const put = (
+    kind: PlantKind,
+    out: number,
+    side: number,
+    changes: Partial<PlantPlacement> = {},
+  ) => {
+    const [x, z] = onLot(lot, out, side);
+    const { trunk } = PLANT_SIZE[kind];
+    if (s.site.plan.streetEdge.sample(x, z) < Math.min(0.5, trunk)) return;
+    if (!s.site.free(x, z, { street: 0.35, building: 0.3, water: 0.8 })) return;
+    if (PLANT_SIZE[kind].height > 3) s.tree(kind, x, z, changes.scale ?? 1, rng, 0.5);
+    else s.add(kind, x, z, rng, changes);
+  };
+  // A hedge at the back and the sides, with gaps, so that no garden looks fenced in.
+  const hedge: PlantKind = theme === 1 ? 'hydrangea' : theme === 2 ? 'lavender' : 'laurel';
+  const step = PLANT_SIZE[hedge].radius * 1.35;
+  for (let side = -w + 0.7; side <= w - 0.7; side += step) {
+    if (rng.chance(0.88)) put(hedge, -d + 0.8, side, { scale: rng.range(0.7, 0.95) });
+  }
+  for (let out = -d + 1.6; out <= d - 1.4; out += step) {
+    for (const side of [-w + 0.7, w - 0.7]) {
+      if (rng.chance(0.72)) put(hedge, out, side, { scale: rng.range(0.6, 0.85) });
+    }
+  }
+  if (theme === 0) {
+    put(rng.pick(['cherry', 'olive', 'jacaranda']), -d * 0.15, rng.range(-0.3, 0.3) * w, {
+      scale: rng.range(0.7, 0.9),
+    });
+    for (let i = 0; i < 7; i++) {
+      put(
+        rng.pick(['hydrangea', 'daisy', 'lavender', 'fern']),
+        rng.range(-0.75, 0.6) * d,
+        rng.range(-0.8, 0.8) * w,
+        {
+          scale: rng.range(0.7, 1),
+        },
+      );
+    }
+  } else if (theme === 1) {
+    for (const side of [-0.5, 0.5])
+      put('citrus', -d * 0.1, side * w, { scale: rng.range(0.75, 0.95) });
+    for (let i = 0; i < 9; i++) {
+      put(
+        rng.pick(['oleander', 'daisy', 'poppy', 'broom']),
+        rng.range(-0.7, 0.7) * d,
+        rng.range(-0.8, 0.8) * w,
+        {
+          scale: rng.range(0.6, 0.85),
+        },
+      );
+    }
+  } else {
+    // Kitchen garden: beds across the lot with a path in the middle.
+    const beds: PlantKind[] = ['lettuce', 'bean', 'lettuce', 'lavender', 'bean'];
+    let row = 0;
+    for (let out = -d + 2.2; out <= d - 1.4; out += 1.25, row++) {
+      const kind = beds[(row + theme) % beds.length]!;
+      const length = kind === 'lavender' ? 1.05 : 3;
+      for (let side = -w + 2.2; side <= w - 2; side += length) {
+        if (Math.abs(side) < 0.9) continue;
+        put(kind, out, side, { yaw: lot.facing, scale: kind === 'lavender' ? 0.85 : 0.98 });
+      }
+    }
+  }
+}
+
+/** Vines on the walls, plants that hang from flat roofs and bushes at the foot of the house. */
+function facade(s: Scatter, lot: Lot): void {
+  const rng = new Random(hash(SEED + 30, lot.seed));
+  const top = facadeHeight(lot.floors);
+  const { plan } = s.site;
+  const lush = {
+    centre: 0.4,
+    canals: 0.5,
+    terraces: 0.62,
+    market: 0.42,
+    energy: 0.35,
+    wetlands: 0.5,
+  }[lot.district];
+  const walls = [
+    { angle: 0, half: lot.depth / 2, span: lot.width / 2 },
+    { angle: Math.PI / 2, half: lot.width / 2, span: lot.depth / 2 },
+    { angle: Math.PI, half: lot.depth / 2, span: lot.width / 2 },
+    { angle: -Math.PI / 2, half: lot.width / 2, span: lot.depth / 2 },
+  ];
+  for (const [i, { angle, half, span }] of walls.entries()) {
+    const yaw = lot.facing + angle;
+    const place = (out: number, side: number): [number, number] => [
+      lot.x + Math.cos(yaw) * (half + out) - Math.sin(yaw) * side,
+      lot.z + Math.sin(yaw) * (half + out) + Math.cos(yaw) * side,
+    ];
+    // The street side keeps its doors and windows free, so vines only climb at its corners.
+    const count = rng.chance(lush * (i === 0 ? 0.8 : 1))
+      ? i === 0
+        ? 1
+        : Math.max(1, Math.round(span / 3))
+      : 0;
+    for (let k = 0; k < count; k++) {
+      const flowering = rng.chance(0.4);
+      const kind: PlantKind = flowering ? 'bougainvillea' : 'ivy';
+      const { height, radius } = PLANT_SIZE[kind];
+      const scale = rng.range(0.7, 1.05) * (i === 0 ? 0.72 : 1);
+      const reach = Math.max(0, span - radius * scale * 0.95);
+      const side = i === 0 ? (rng.chance(0.5) ? reach : -reach) : rng.range(-reach, reach);
+      const [x, z] = place(0.02, side);
+      const [ox, oz] = place(0.9, side);
+      // A wall right next to the neighbour gets no light.
+      if (s.site.lotDistance(ox, oz, 1) < 0.35 || plan.water.edge.sample(x, z) < 0.3) continue;
+      const wall = Math.max(2.2, top * rng.range(0.5, 0.96));
+      s.add(kind, x, z, rng, {
+        yaw,
+        scale,
+        stretch: clamp(wall / (height * scale), 0.5, 2.2),
+        y: Math.min(plan.height.sample(x, z), lot.y + 0.4) - 0.1,
+      });
+    }
+    if (lot.roof === 'terrace' && i % 2 === 0 && rng.chance(lush)) {
+      for (let side = -span + 1.2; side <= span - 1.2; side += 2.1) {
+        // Longer stretches with and without plants, not single gaps.
+        if (noise2(lot.seed % 977, side / 3.1 + i * 7, SEED + 31) < -0.12) continue;
+        const [x, z] = place(0.04, side);
+        s.add('trailing', x, z, rng, {
+          yaw,
+          y: lot.y + top + 0.02,
+          scale: rng.range(0.8, 1.15),
+          stretch: rng.range(0.7, 1.5),
+        });
+      }
+    }
+    // Bushes at the wall, where there is ground between house and street.
+    for (let side = -span + 0.8; side <= span - 0.8; side += 1.5) {
+      if (!rng.chance(i === 0 ? 0.3 : 0.36)) continue;
+      const [x, z] = place(0.62, side + rng.range(-0.3, 0.3));
+      const kind = rng.pick<PlantKind>([
+        'hydrangea',
+        'lavender',
+        'laurel',
+        'fern',
+        'oleander',
+        'hydrangea',
+      ]);
+      const scale = rng.range(0.5, 0.78);
+      const r = PLANT_SIZE[kind].radius * scale;
+      if (
+        !s.site.free(x, z, {
+          street: Math.max(0.3, Math.min(0.6, r * 0.7)),
+          building: Math.min(0.5, r * 0.6),
+          water: 0.6,
+        })
+      ) {
+        continue;
+      }
+      s.add(kind, x, z, rng, { scale });
+    }
+  }
+}
+
+/** A few trees around the squares, inside of their ring street. The middle stays open. */
+function squares(s: Scatter): void {
+  for (const [index, { id, x, z, radius }] of CLEARINGS.entries()) {
+    if (id === 'start' || !near(s, x, z, radius)) continue;
+    const kind = (['cherry', 'jacaranda', 'citrus', 'plane', 'olive'] as const)[index % 5]!;
+    const count = Math.round((radius * Math.PI * 2) / (PLANT_SIZE[kind].radius * 2.6));
+    for (let i = 0; i < count; i++) {
+      const rng = new Random(hash(SEED + 40, index, i));
+      if (rng.chance(id.startsWith('site-') ? 0.45 : 0.2)) continue;
+      const angle = (i / count) * Math.PI * 2;
+      const r = radius - 3.1;
+      const px = x + Math.cos(angle) * r;
+      const pz = z + Math.sin(angle) * r;
+      if (!s.owns(px, pz) || s.site.plan.streetEdge.sample(px, pz) < 0.35) continue;
+      if (s.site.lotDistance(px, pz, 2.5) < 2.4) continue;
+      s.tree(kind, px, pz, rng.range(0.62, 0.8), rng, 0.45);
+    }
+  }
+}
+
+function waterside(s: Scatter): void {
+  const { water, height, streetEdge } = s.site.plan;
+  for (const [index, { line, halfWidth, kind }] of s.site.plan.waters.entries()) {
+    const river = kind === 'river';
+    const step = river ? 3 : 4;
+    for (let i = 1; i < line.x.length - 1; i += step) {
+      const x = line.x[i]!;
+      const z = line.z[i]!;
+      if (!near(s, x, z, 40)) continue;
+      const dx = line.x[i + 1]! - line.x[i - 1]!;
+      const dz = line.z[i + 1]! - line.z[i - 1]!;
+      const length = Math.hypot(dx, dz) || 1;
+      for (const side of [-1, 1]) {
+        const rng = new Random(hash(SEED + 50, index * 2 + (side + 1) / 2, i));
+        // Willows stand in groups between the bank and the promenade.
+        if (noise2(x / 45, z / 45 + side * 9, SEED + 17) < -0.12 || rng.chance(0.2)) continue;
+        const scale = river ? rng.range(0.78, 1.15) : rng.range(0.55, 0.72);
+        for (const distance of river ? [2.6, 13.5, 16] : [0.8, 9.6]) {
+          const offset = (halfWidth + distance + rng.range(-0.3, 0.6)) * side;
+          const px = x - (dz / length) * offset;
+          const pz = z + (dx / length) * offset;
+          if (
+            !s.site.free(px, pz, { street: 0.55, building: 2.6 * scale, water: river ? 1.5 : 0.6 })
+          ) {
+            continue;
+          }
+          if (s.tree('willow', px, pz, scale, rng, 0.35)) break;
+        }
+      }
+    }
+  }
+  s.grid(72, 51, (x, z, rng) => {
+    const edge = water.edge.sample(x, z);
+    if (edge > 0.9 || edge < -9) return;
+    const index = water.index[cellOf(x, z)]!;
+    if (index < 0) return;
+    const river = s.site.plan.waters[index]!.kind === 'river';
+    const bed = noise2(x / 17, z / 17, SEED + 6);
+    const y = height.sample(x, z);
+    if (streetEdge.sample(x, z) < 0.5) return;
+    if (y > -0.75 && edge > (river ? -3.4 : -0.9) && edge < 0.7 && bed > (river ? -0.1 : 0.16)) {
+      if (rng.chance(river ? 0.85 : 0.6)) {
+        s.add('reed', x, z, rng, { scale: rng.range(0.65, 1.1) * (river ? 1 : 0.7), y: y - 0.05 });
+      }
+      return;
+    }
+    const lilies = noise2(x / 13 + 40, z / 13, SEED + 7);
+    if (edge < (river ? -2.8 : -1.5) && y < -0.5 && lilies > 0.22 && rng.chance(0.3)) {
+      s.add('lily', x, z, rng, { y: WATER_LEVEL + 0.02, scale: rng.range(0.7, 1.15), stretch: 1 });
+    }
+  });
+}
+
+function cellOf(x: number, z: number): number {
+  const side = (2 * TERRAIN_HALF) / 2 + 1;
+  const ix = clamp(Math.round((x + TERRAIN_HALF) / 2), 0, side - 1);
+  const iz = clamp(Math.round((z + TERRAIN_HALF) / 2), 0, side - 1);
+  return iz * side + ix;
+}
+
+/** Fields of the farms: blocks with one crop each, turned like the streets of the district. */
+const FIELD = { angle: -0.35, width: 34, length: 46, path: 2.6 } as const;
+const CROPS: readonly PlantKind[] = [
+  'wheat',
+  'lettuce',
+  'citrus',
+  'bean',
+  'wheat',
+  'cherry',
+  'lettuce',
+  'poppy',
+];
+
+function farms(s: Scatter): void {
+  const cos = Math.cos(FIELD.angle);
+  const sin = Math.sin(FIELD.angle);
+  // The chunk covers this range in the coordinates of the fields.
+  const corners = [0, CHUNK_SIZE].flatMap((a) =>
+    [0, CHUNK_SIZE].map((b) => {
+      const x = s.x0 + a;
+      const z = s.z0 + b;
+      return [x * cos + z * sin, z * cos - x * sin] as const;
+    }),
+  );
+  if (districtAt(s.x0 + CHUNK_SIZE / 2, s.z0 + CHUNK_SIZE / 2).id !== 'wetlands') {
+    const edge = [0.1, 0.9].some((a) =>
+      [0.1, 0.9].some(
+        (b) => districtAt(s.x0 + a * CHUNK_SIZE, s.z0 + b * CHUNK_SIZE).id === 'wetlands',
+      ),
+    );
+    if (!edge) return;
+  }
+  const u0 = Math.min(...corners.map(([u]) => u));
+  const u1 = Math.max(...corners.map(([u]) => u));
+  const v0 = Math.min(...corners.map(([, v]) => v));
+  const v1 = Math.max(...corners.map(([, v]) => v));
+  for (let iu = Math.floor(u0 / FIELD.width); iu <= Math.floor(u1 / FIELD.width); iu++) {
+    for (let iv = Math.floor(v0 / FIELD.length); iv <= Math.floor(v1 / FIELD.length); iv++) {
+      const block = hash(SEED + 60, iu, iv);
+      const crop = CROPS[block % CROPS.length]!;
+      const orchard = crop === 'citrus' || crop === 'cherry';
+      const rows = orchard
+        ? 5.4
+        : crop === 'wheat'
+          ? 2.3
+          : crop === 'bean'
+            ? 1.7
+            : crop === 'poppy'
+              ? 1.6
+              : 1.05;
+      const step = orchard ? 5 : crop === 'wheat' ? 2.3 : crop === 'poppy' ? 1.6 : 2.95;
+      for (let u = FIELD.path; u < FIELD.width - FIELD.path / 2; u += rows) {
+        for (let v = FIELD.path; v < FIELD.length - FIELD.path / 2; v += step) {
+          const gu = iu * FIELD.width + u;
+          const gv = iv * FIELD.length + v;
+          const x = gu * cos - gv * sin;
+          const z = gv * cos + gu * sin;
+          if (!s.owns(x, z)) continue;
+          const rng = new Random(hash(block, Math.round(u * 10), Math.round(v * 10)));
+          const district = districtAt(x, z).id;
+          if (biomeAt(x, z, district) !== 'farm' || s.site.slope(x, z) > 0.16) continue;
+          const { trunk, radius } = PLANT_SIZE[crop];
+          const space = orchard ? radius * 0.6 : trunk;
+          if (
+            !s.site.free(
+              x,
+              z,
+              { street: Math.max(0.6, space), building: space + 0.5, water: 1.5 },
+              true,
+            )
+          ) {
+            continue;
+          }
+          if (orchard) s.tree(crop, x, z, rng.range(0.78, 0.98), rng, 0.4);
+          else if (!rng.chance(0.04)) {
+            // Rows run along the length of the field, which is the local z axis.
+            s.add(crop, x, z, rng, { yaw: FIELD.angle, stretch: rng.range(0.9, 1.08), scale: 1 });
+          }
+        }
+      }
+      // Hedgerows and single trees between the fields.
+      for (let v = 1.5; v < FIELD.length; v += 1.7) {
+        const gu = iu * FIELD.width + 0.4;
+        const gv = iv * FIELD.length + v;
+        const x = gu * cos - gv * sin;
+        const z = gv * cos + gu * sin;
+        if (!s.owns(x, z)) continue;
+        const rng = new Random(hash(block, 7, Math.round(v * 10)));
+        if (biomeAt(x, z, districtAt(x, z).id) !== 'farm' || noise2(gv / 14, iu, SEED + 8) < -0.12)
+          continue;
+        if (!s.site.free(x, z, { street: 1.1, building: 1.4, water: 1 }, true)) continue;
+        if (rng.chance(0.1))
+          s.tree(rng.pick(['olive', 'plane', 'cherry']), x, z, rng.range(0.55, 0.85), rng);
+        else
+          s.add(
+            rng.pick<PlantKind>(['laurel', 'laurel', 'broom', 'oleander', 'daisy']),
+            x,
+            z,
+            rng,
+            { scale: rng.range(0.7, 1.05) },
+          );
+      }
+    }
+  }
+}
+
+/** Trees on open land. */
+function openTrees(s: Scatter): void {
+  const { height } = s.site.plan;
+  s.grid(16, 70, (x, z, rng) => {
+    const district = districtAt(x, z).id;
+    const biome = biomeAt(x, z, district);
+    const y = height.sample(x, z);
+    if (biome === 'farm' || y < 0.6) return;
+    const cluster = fbm2(x / 38, z / 38, SEED + 4, 2);
+    let choice: TreeChoice;
+    if (biome === 'forest') {
+      const rim = Math.max(Math.abs(x), Math.abs(z)) - HALF;
+      if (cluster < (rim > 40 ? -0.6 : -0.25)) return;
+      choice = forestTree(rng, x, z, y);
+    } else if (biome === 'wood') {
+      if (cluster < -0.18) return;
+      choice = rng.chance(0.62)
+        ? { kind: 'plane', scale: rng.range(0.6, 1.05) }
+        : { kind: rng.pick(['pine', 'olive', 'cherry', 'cypress']), scale: rng.range(0.75, 1.1) };
+    } else if (biome === 'park') {
+      // Groups of the same species with lawn in between.
+      if (cluster < 0.1) return;
+      const group = noise2(x / 47, z / 47, SEED + 5);
+      const kinds: readonly PlantKind[] =
+        group > 0.22
+          ? ['cherry']
+          : group > -0.05
+            ? ['plane', 'plane', 'cypress']
+            : group > -0.3
+              ? ['jacaranda']
+              : ['pine', 'olive'];
+      choice = { kind: rng.pick(kinds), scale: rng.range(0.72, 1.12) };
+    } else if (biome === 'grove') {
+      if (cluster < -0.1) return;
+      choice = {
+        kind: rng.pick(['olive', 'olive', 'olive', 'cypress', 'pine']),
+        scale: rng.range(0.8, 1.2),
+      };
+    } else if (biome === 'terrace') {
+      if (cluster < 0.02) return;
+      choice = {
+        kind: rng.pick(['olive', 'citrus', 'cypress', 'jacaranda', 'cypress']),
+        scale: rng.range(0.8, 1.15),
+      };
+    } else {
+      if (cluster < 0.26) return;
+      choice = { kind: rng.pick(['pine', 'olive', 'plane']), scale: rng.range(0.7, 1.15) };
+    }
+    const { radius } = PLANT_SIZE[choice.kind];
+    const crown = radius * choice.scale;
+    if (s.site.slope(x, z) > 0.95) return;
+    if (
+      !s.site.free(x, z, { street: 0.9, building: Math.max(1.2, crown * 0.72), water: 1.6 }, true)
+    )
+      return;
+    s.tree(
+      choice.kind,
+      x,
+      z,
+      choice.scale,
+      rng,
+      biome === 'forest' ? 0.56 : biome === 'wood' ? 0.42 : 0.2,
+    );
+  });
+}
+
+/** Terraced beds: rows of lavender and shrubs that follow the contour lines. */
+function terraces(s: Scatter): void {
+  const { height } = s.site.plan;
+  s.grid(58, 80, (x, z, rng) => {
+    const district = districtAt(x, z).id;
+    if (district !== 'terraces') return;
+    const biome = biomeAt(x, z, district);
+    if (biome !== 'terrace' && biome !== 'grove') return;
+    const patch = noise2(x / 34, z / 34, SEED + 9);
+    if (patch < -0.12) return;
+    // One row per 0.9 m of height, or per 2.4 m of distance on flat ground.
+    const slope = s.site.slope(x, z);
+    if (slope < 0.05 || slope > 0.7) return;
+    const gap = Math.max(0.45, slope * 2.3);
+    const y = height.sample(x, z);
+    const row = Math.round(y / gap);
+    const shift = row * gap - y;
+    // Move along the slope onto the contour line of the row.
+    const gx = (height.sample(x + 1.5, z) - height.sample(x - 1.5, z)) / 3;
+    const gz = (height.sample(x, z + 1.5) - height.sample(x, z - 1.5)) / 3;
+    const g2 = gx * gx + gz * gz + 1e-6;
+    const px = x + (gx / g2) * shift;
+    const pz = z + (gz / g2) * shift;
+    if (Math.hypot(px - x, pz - z) > 2.2 || !rng.chance(0.62)) return;
+    const section = noise2(x / 21, z / 21, SEED + 12);
+    const kind: PlantKind =
+      section > 0.12
+        ? 'lavender'
+        : section > -0.15
+          ? 'bean'
+          : section > -0.32
+            ? 'daisy'
+            : 'oleander';
+    if (!s.site.free(px, pz, { street: 0.9, building: 0.9, water: 1 }, true)) return;
+    s.add(kind, px, pz, rng, {
+      scale: kind === 'oleander' ? 0.7 : rng.range(0.85, 1.15),
+      yaw: kind === 'bean' ? Math.atan2(gz, gx) : rng.range(0, 7),
+      stretch: kind === 'bean' ? 0.8 : 1,
+    });
+  });
+}
+
+/** Shrubs in drifts, mostly at the edges of woods, and flowers on lawns and meadows. */
+function undergrowth(s: Scatter): void {
+  const { height, streetEdge } = s.site.plan;
+  s.grid(44, 90, (x, z, rng) => {
+    const district = districtAt(x, z).id;
+    const biome = biomeAt(x, z, district);
+    const y = height.sample(x, z);
+    if (y < 0.5 || biome === 'farm') return;
+    const rim = Math.max(Math.abs(x), Math.abs(z)) - HALF;
+    if (rim > 20) return;
+    const drift = fbm2(x / 19, z / 19, SEED + 13, 2);
+    const verge = 1 - smoothstep(1.5, 9, streetEdge.sample(x, z));
+    const wild = biome === 'wood' || biome === 'forest';
+    const limit = wild ? 0.12 : biome === 'meadow' ? 0.3 : 0.24 - verge * 0.1;
+    if (drift < limit) {
+      flowers(s, x, z, rng, biome, drift);
+      return;
+    }
+    const tone = noise2(x / 31, z / 31, SEED + 14);
+    let kinds: readonly PlantKind[];
+    if (wild) kinds = tone > 0 ? ['fern', 'fern', 'laurel'] : ['laurel', 'fern', 'broom'];
+    else if (biome === 'meadow')
+      kinds = tone > 0 ? ['broom', 'broom', 'lavender'] : ['oleander', 'laurel'];
+    else if (biome === 'grove' || biome === 'terrace')
+      kinds = tone > 0 ? ['lavender', 'broom'] : ['oleander', 'laurel', 'lavender'];
+    else if (tone > 0.18) kinds = ['hydrangea', 'hydrangea', 'fern'];
+    else if (tone > -0.15) kinds = ['laurel', 'oleander', 'laurel'];
+    else kinds = ['lavender', 'lavender', 'broom'];
+    if (!rng.chance(0.72)) return;
+    if (!s.site.free(x, z, { street: 1.05, building: 0.9, water: 0.8 }, true)) return;
+    if (s.site.slope(x, z) > 0.8) return;
+    s.add(rng.pick(kinds), x, z, rng, { scale: rng.range(0.72, 1.2) });
+  });
+}
+
+function flowers(s: Scatter, x: number, z: number, rng: Random, biome: Biome, drift: number): void {
+  const field = noise2(x / 24 + 9, z / 24, SEED + 15);
+  const share =
+    biome === 'meadow' ? 0.62 : biome === 'park' ? 0.34 : biome === 'forest' ? 0.06 : 0.2;
+  if (field < (biome === 'meadow' ? -0.2 : 0.14) || !rng.chance(share) || drift < -0.5) return;
+  if (!s.site.free(x, z, { street: 0.75, building: 0.8, water: 0.7 }, true)) return;
+  const kind: PlantKind = noise2(x / 41, z / 41, SEED + 16) > 0 ? 'poppy' : 'daisy';
+  s.add(kind, x, z, rng, { scale: rng.range(0.8, 1.25) });
+}
+
+/** How high grass grows at a place: 0 is bare soil between crops, 1 is a wild meadow. */
+export function grassGrowth(x: number, z: number): number {
+  const biome = biomeAt(x, z, districtAt(x, z).id);
+  return { forest: 0.55, park: 0.32, grove: 0.62, terrace: 0.5, meadow: 1, farm: 0.12, wood: 0.5 }[
+    biome
+  ];
+}
+
+/**
+ * All plants of a chunk. Pure and deterministic, so it can run in a worker in any order.
+ * With `far` the result has only the plants that can be seen from more than 200 m: trees and vines.
+ * They are the same ones as in the full result.
+ */
+export function scatterChunk(
+  plan: CityPlan,
+  cx: number,
+  cz: number,
+  far = false,
+): PlantPlacement[] {
+  const site = siteOf(plan);
+  const s = new Scatter(site, cx, cz);
+  streetTrees(s);
+  squares(s);
+  waterside(s);
+  for (const lot of plan.lots) {
+    if (!near(s, lot.x, lot.z, 24)) continue;
+    if (lot.floors === 0) garden(s, lot);
+    else facade(s, lot);
+  }
+  farms(s);
+  openTrees(s);
+  terraces(s);
+  undergrowth(s);
+  return far ? s.plants.filter(({ kind }) => PLANT_SIZE[kind].height > 3) : s.plants;
+}

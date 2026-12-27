@@ -1,0 +1,83 @@
+/** Everything that grows in the city. Plain data, so that the worker can use it as well. */
+export const PLANT_KINDS = [
+  // Trees
+  'plane',
+  'olive',
+  'cypress',
+  'cherry',
+  'jacaranda',
+  'willow',
+  'pine',
+  'citrus',
+  // Shrubs
+  'laurel',
+  'hydrangea',
+  'oleander',
+  'lavender',
+  'fern',
+  'broom',
+  // Vines and hanging plants
+  'ivy',
+  'bougainvillea',
+  'trailing',
+  // Water
+  'reed',
+  'lily',
+  // Fields
+  'lettuce',
+  'bean',
+  'wheat',
+  // Meadow
+  'daisy',
+  'poppy',
+] as const;
+
+export type PlantKind = (typeof PLANT_KINDS)[number];
+
+export const TREE_KINDS = PLANT_KINDS.slice(0, 8);
+
+export interface PlantPlacement {
+  kind: PlantKind;
+  x: number;
+  /** Height of the root. */
+  y: number;
+  z: number;
+  /**
+   * Turns the local x axis to the direction (cos yaw, sin yaw) in the xz plane, like `Lot.facing`.
+   * Vines grow on the local yz plane and look along x. Crop rows run along z.
+   */
+  yaw: number;
+  scale: number;
+  /** Extra factor for the height. */
+  stretch: number;
+  /** Random value from 0 to 1 for colour, age and timing. */
+  seed: number;
+}
+
+/** Size at scale 1 in metres. The radius of trees is that of the crown. */
+export const PLANT_SIZE: Record<PlantKind, { radius: number; height: number; trunk: number }> = {
+  plane: { radius: 5.4, height: 14.5, trunk: 0.5 },
+  olive: { radius: 2.9, height: 5.4, trunk: 0.4 },
+  cypress: { radius: 1.25, height: 12.5, trunk: 0.5 },
+  cherry: { radius: 3.7, height: 6.4, trunk: 0.3 },
+  jacaranda: { radius: 4.9, height: 9.6, trunk: 0.35 },
+  willow: { radius: 5, height: 9.6, trunk: 0.5 },
+  pine: { radius: 5, height: 13.5, trunk: 0.4 },
+  citrus: { radius: 1.8, height: 3.9, trunk: 0.2 },
+  laurel: { radius: 1, height: 1.7, trunk: 0.8 },
+  hydrangea: { radius: 0.95, height: 1.35, trunk: 0.7 },
+  oleander: { radius: 1.25, height: 2.6, trunk: 0.8 },
+  lavender: { radius: 0.62, height: 0.85, trunk: 0.4 },
+  fern: { radius: 0.85, height: 0.75, trunk: 0.4 },
+  broom: { radius: 1.05, height: 1.6, trunk: 0.6 },
+  ivy: { radius: 2, height: 6, trunk: 2 },
+  bougainvillea: { radius: 2, height: 5, trunk: 2 },
+  trailing: { radius: 1.1, height: 2.6, trunk: 1.1 },
+  reed: { radius: 0.95, height: 2.3, trunk: 0.6 },
+  lily: { radius: 1.5, height: 0.3, trunk: 1.5 },
+  lettuce: { radius: 1.5, height: 0.4, trunk: 1.5 },
+  bean: { radius: 1.5, height: 1.9, trunk: 1.5 },
+  wheat: { radius: 1.4, height: 1.05, trunk: 1.4 },
+  daisy: { radius: 0.95, height: 0.6, trunk: 0.5 },
+  poppy: { radius: 0.95, height: 0.7, trunk: 0.5 },
+};

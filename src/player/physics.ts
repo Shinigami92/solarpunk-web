@@ -17,7 +17,9 @@ import {
   chunkOrigin,
 } from '../world/chunks.ts';
 import { forEachDeck, lotHeight } from '../world/greybox.ts';
-import { towerVolumes } from '../world/towers/volumes.ts';
+import { landmarkVolumes } from '../world/towers/landmark.ts';
+import { skybridgeVolumes } from '../world/towers/skybridge.ts';
+import { towerVolumes, type Volume } from '../world/towers/volumes.ts';
 import type { CityPlan } from '../world/plan/plan.ts';
 import { SIDE } from '../world/plan/raster.ts';
 
@@ -27,6 +29,11 @@ const LOAD_RADIUS = 110;
 const KEEP_RADIUS = 170;
 
 const yaw = (angle: number) => ({ x: 0, y: Math.sin(angle / 2), z: 0, w: Math.cos(angle / 2) });
+
+const cuboid = ({ x, z, angle, width, depth, bottom, top }: Volume): ColliderDesc =>
+  ColliderDesc.cuboid(depth / 2, (top - bottom) / 2, width / 2)
+    .setTranslation(x, (top + bottom) / 2, z)
+    .setRotation(yaw(-angle));
 
 /** Collision for the player. Only the surroundings of the player exist here. */
 export class Physics {
@@ -106,16 +113,18 @@ export class Physics {
         z: CHUNK_SIZE,
       }).setTranslation(x0 + CHUNK_SIZE / 2, 0, z0 + CHUNK_SIZE / 2),
     ];
+    for (const bridge of plan.skybridges) {
+      const { x, z } = bridge.from;
+      if (chunkIndex(x) !== cx || chunkIndex(z) !== cz) continue;
+      result.push(...skybridgeVolumes(bridge).map(cuboid));
+    }
+    if (chunkIndex(0) === cx && chunkIndex(0) === cz) {
+      result.push(...landmarkVolumes(plan.height.sample(0, 0)).map(cuboid));
+    }
     for (const lot of plan.lots) {
       if (lot.floors === 0 || chunkIndex(lot.x) !== cx || chunkIndex(lot.z) !== cz) continue;
       if (lot.roof === 'tower') {
-        for (const { x, z, angle, width, depth, bottom, top } of towerVolumes(lot)) {
-          result.push(
-            ColliderDesc.cuboid(depth / 2, (top - bottom) / 2, width / 2)
-              .setTranslation(x, (top + bottom) / 2, z)
-              .setRotation(yaw(-angle)),
-          );
-        }
+        result.push(...towerVolumes(lot).map(cuboid));
         continue;
       }
       const half = (lotHeight(lot.floors) + 6) / 2;

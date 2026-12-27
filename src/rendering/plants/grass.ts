@@ -1,0 +1,627 @@
+import {
+  atomicAdd,
+  atomicLoad,
+  atomicStore,
+  attribute,
+  cameraPosition,
+  cameraViewMatrix,
+  clamp,
+  cos,
+  cross,
+  dot,
+  float,
+  floor,
+  Fn,
+  fract,
+  hash,
+  If,
+  instanceIndex,
+  int,
+  ivec2,
+  length,
+  Loop,
+  max,
+  mix,
+  normalize,
+  positionPrevious,
+  positionWorld,
+  Return,
+  select,
+  sin,
+  smoothstep,
+  storage,
+  texture,
+  textureLoad,
+  uint,
+  uniform,
+  uniformArray,
+  varyingProperty,
+  vec2,
+  vec3,
+  vec4,
+} from 'three/tsl';
+import {
+  BufferAttribute,
+  BufferGeometry,
+  Color,
+  DataTexture,
+  DoubleSide,
+  FloatType,
+  Frustum,
+  Group,
+  IndirectStorageBufferAttribute,
+  LinearFilter,
+  Matrix4,
+  Mesh,
+  NearestFilter,
+  RedFormat,
+  RGFormat,
+  StorageBufferAttribute,
+  UnsignedByteType,
+  Vector2,
+  Vector3,
+  Vector4,
+  type Node,
+  type PerspectiveCamera,
+  type WebGPURenderer,
+} from 'three/webgpu';
+import type { Lot } from '../../world/plan/buildings.ts';
+import { TERRAIN_HALF } from '../../world/plan/layout.ts';
+import type { CityPlan } from '../../world/plan/plan.ts';
+import { CELL, SIDE } from '../../world/plan/raster.ts';
+import { CLEARINGS } from '../../world/plan/streets.ts';
+import { distanceToLot, grassGrowth } from '../../world/vegetation/scatter.ts';
+import { sway } from '../wind.ts';
+import { LeafMaterial, lightThrough } from './shading.ts';
+
+type F = Node<'float'>;
+type V2 = Node<'vec2'>;
+type V3 = Node<'vec3'>;
+type V4 = Node<'vec4'>;
+type U = Node<'uint'>;
+
+/** Average colours of grass seen from a distance, in linear space. */
+export const GRASS_AWAKE = /* @__PURE__ */ new Color(0x5f7a34);
+export const GRASS_DORMANT = /* @__PURE__ */ new Color(0x9c8751);
+
+const linear = ({ r, g, b }: Color): V3 => vec3(r, g, b) as unknown as V3;
+
+/** Large soft patches with a warmer or cooler tint, so that no lawn has a single green. */
+const patch = Fn(([place]: [V2]) => {
+  const a = sin(place.x.mul(0.083).add(sin(place.y.mul(0.061)).mul(1.9)));
+  const b = sin(place.y.mul(0.107).add(sin(place.x.mul(0.047)).mul(2.3)));
+  const c = sin(place.x.add(place.y).mul(0.31)).mul(sin(place.x.sub(place.y.mul(0.8)).mul(0.27)));
+  return a.mul(b).mul(0.36).add(c.mul(0.14)).add(0.5);
+});
+
+/** Average colour of grass at a place, without the shade between the blades. */
+const grassTone = Fn(([place, awake]: [V2, F]) => {
+  const tone = patch(place);
+  const green = linear(GRASS_AWAKE).mul(mix(vec3(0.8, 0.92, 0.86), vec3(1.22, 1.08, 0.9), tone));
+  const straw = linear(GRASS_DORMANT).mul(mix(vec3(0.84, 0.86, 0.9), vec3(1.12, 1.08, 1), tone));
+  return mix(straw, green, smoothstep(0.1, 0.8, awake));
+});
+
+/**
+ * Colour of the ground below the grass. Terrain that uses it as its albedo blends with the blades
+ * without a visible border. `awake` is the value from the bloom map.
+ */
+export const grassGroundColor = Fn(([place, awake]: [V2, F]) => {
+  // Close to the camera the ground lies in the shade of the blades above it.
+  const shade = smoothstep(9, 34, length(place.sub(cameraPosition.xz)))
+    .mul(0.5)
+    .add(0.5);
+  return grassTone(place, awake).mul(shade);
+});
+
+export interface GrassFieldOptions {
+  awake: Node<'float'>;
+  /** Share of the blades that are drawn, from 0 to 1. */
+  density?: number;
+}
+
+interface Layer {
+  /** Cells per side of the square around the camera. */
+  side: number;
+  spacing: number;
+  capacity: number;
+  /** Distances for fading in and out. */
+  fade: readonly [number, number, number, number];
+  width: number;
+}
+
+const LAYERS: readonly Layer[] = [
+  { side: 420, spacing: 0.092, capacity: 100000, fade: [-2, -1, 12, 19], width: 0.0105 },
+  { side: 512, spacing: 0.24, capacity: 120000, fade: [7, 13, 40, 61], width: 0.026 },
+  { side: 176, spacing: 0.62, capacity: 16000, fade: [-2, -1, 34, 54], width: 0.02 },
+];
+const FLOWER_LAYER = 2;
+const FLOATS_PER_BLADE = 12;
+
+/** Distance to everything that keeps grass away, and the height, as one texture for the GPU. */
+function groundTexture(plan: CityPlan): DataTexture {
+  const data = new Float32Array(SIDE * SIDE * 2);
+  const { height, streetEdge, water, lots } = plan;
+  for (let i = 0; i < SIDE * SIDE; i++) {
+    data[i * 2] = height.data[i]!;
+    data[i * 2 + 1] = Math.min(20, streetEdge.data[i]! - 0.15, water.edge.data[i]! - 0.7);
+  }
+  const stamp = (
+    x: number,
+    z: number,
+    radius: number,
+    distance: (x: number, z: number) => number,
+  ) => {
+    const from = (value: number): number =>
+      Math.max(0, Math.floor((value - radius + TERRAIN_HALF) / CELL));
+    const to = (value: number): number =>
+      Math.min(SIDE - 1, Math.ceil((value + radius + TERRAIN_HALF) / CELL));
+    for (let iz = from(z); iz <= to(z); iz++) {
+      for (let ix = from(x); ix <= to(x); ix++) {
+        const at = (iz * SIDE + ix) * 2 + 1;
+        const value = distance(ix * CELL - TERRAIN_HALF, iz * CELL - TERRAIN_HALF);
+        data[at] = Math.min(data[at]!, value);
+      }
+    }
+  };
+  const around = (lot: Lot): void =>
+    stamp(
+      lot.x,
+      lot.z,
+      Math.hypot(lot.width, lot.depth) / 2 + 5,
+      (x, z) => distanceToLot(lot, x, z) - 0.1,
+    );
+  for (const lot of lots) if (lot.floors > 0) around(lot);
+  for (const { id, x, z, radius } of CLEARINGS) {
+    if (!id.startsWith('square-')) continue;
+    stamp(x, z, radius + 4, (px, pz) => Math.hypot(px - x, pz - z) - radius);
+  }
+  const result = new DataTexture(data, SIDE, SIDE, RGFormat, FloatType);
+  result.minFilter = result.magFilter = NearestFilter;
+  result.needsUpdate = true;
+  return result;
+}
+
+const GROWTH_SIDE = 256;
+
+function growthTexture(): DataTexture {
+  const data = new Uint8Array(GROWTH_SIDE * GROWTH_SIDE);
+  const size = (2 * TERRAIN_HALF) / GROWTH_SIDE;
+  for (let iz = 0; iz < GROWTH_SIDE; iz++) {
+    for (let ix = 0; ix < GROWTH_SIDE; ix++) {
+      const value = grassGrowth((ix + 0.5) * size - TERRAIN_HALF, (iz + 0.5) * size - TERRAIN_HALF);
+      data[iz * GROWTH_SIDE + ix] = value * 255;
+    }
+  }
+  const result = new DataTexture(data, GROWTH_SIDE, GROWTH_SIDE, RedFormat, UnsignedByteType);
+  result.minFilter = result.magFilter = LinearFilter;
+  result.needsUpdate = true;
+  return result;
+}
+
+/** A blade as a strip that ends in a point. x is the side, y the height, both without unit. */
+function bladeGeometry(segments: number): BufferGeometry {
+  const position: number[] = [];
+  const index: number[] = [];
+  for (let i = 0; i < segments; i++) {
+    const t = (i / segments) ** 0.85;
+    position.push(-1, t, 0, 1, t, 0);
+    if (i === 0) continue;
+    const a = i * 2;
+    index.push(a - 2, a - 1, a + 1, a - 2, a + 1, a);
+  }
+  position.push(0, 1, 0);
+  const tip = segments * 2;
+  index.push(tip - 2, tip - 1, tip);
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new BufferAttribute(new Float32Array(position), 3));
+  geometry.setIndex(index);
+  return geometry;
+}
+
+/** A small flower on a stem. z tells petals (1) and the heart (2) from the stem (0). */
+function flowerGeometry(): BufferGeometry {
+  const position: number[] = [-1, 0, 0, 1, 0, 0, 0, 0, 0.5];
+  const index = [0, 1, 2];
+  const petals = 6;
+  const centre = position.length / 3;
+  position.push(0, 0, 2);
+  const steps = petals * 2;
+  for (let i = 0; i <= steps; i++) {
+    const angle = (i / steps) * Math.PI * 2;
+    const r = i % 2 ? 1 : 0.5;
+    position.push(Math.cos(angle) * r, Math.sin(angle) * r, 1);
+    if (i > 0) index.push(centre, centre + i, centre + i + 1);
+  }
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new BufferAttribute(new Float32Array(position), 3));
+  geometry.setIndex(index);
+  return geometry;
+}
+
+/** Dense grass around the camera. The GPU places all blades again in every frame. */
+export class GrassField {
+  readonly group = new Group();
+  private readonly renderer: WebGPURenderer;
+  private readonly kernels: Node[] = [];
+  private readonly eye = uniform(new Vector3());
+  private readonly player = uniform(new Vector3(0, -1000, 0));
+  private readonly density = uniform(1);
+  private readonly planes = Array.from({ length: 6 }, () => new Vector4());
+  private readonly frustum = new Frustum();
+  private readonly matrix = new Matrix4();
+  private readonly args: IndirectStorageBufferAttribute;
+  private readonly disposables: { dispose(): void }[] = [];
+  private readonly cells = LAYERS.map(() => uniform(new Vector2()));
+
+  constructor(renderer: WebGPURenderer, plan: CityPlan, options: GrassFieldOptions) {
+    this.renderer = renderer;
+    this.density.value = options.density ?? 1;
+    const ground = groundTexture(plan);
+    const growth = growthTexture();
+    this.disposables.push(ground, growth);
+    const geometries = [bladeGeometry(4), bladeGeometry(2), flowerGeometry()];
+    const args = new Uint32Array(LAYERS.length * 5);
+    for (const [i, geometry] of geometries.entries()) args[i * 5] = geometry.index!.count;
+    this.args = new IndirectStorageBufferAttribute(args, 1);
+    const counters = storage(this.args, 'uint').toAtomic();
+    this.kernels.push(
+      Fn(() => {
+        for (let i = 0; i < LAYERS.length; i++) atomicStore(counters.element(i * 5 + 1), uint(0));
+      })().compute(1, [1]),
+    );
+    for (const [i, layer] of LAYERS.entries()) {
+      const blades = new StorageBufferAttribute(
+        new Float32Array(layer.capacity * FLOATS_PER_BLADE),
+        4,
+      );
+      this.kernels.push(this.placeKernel(i, layer, blades, ground, growth, options.awake));
+      const geometry = geometries[i]!;
+      geometry.setIndirect(this.args, i * 5 * 4);
+      const material =
+        i === FLOWER_LAYER ? this.flowerMaterial(blades) : this.bladeMaterial(blades);
+      const mesh = new Mesh(geometry, material);
+      mesh.frustumCulled = false;
+      mesh.matrixAutoUpdate = false;
+      mesh.receiveShadow = true;
+      this.group.add(mesh);
+      this.disposables.push(geometry, material);
+    }
+    this.kernels.push(
+      Fn(() => {
+        for (const [i, { capacity }] of LAYERS.entries()) {
+          const counter = counters.element(i * 5 + 1);
+          const count = (atomicLoad(counter) as unknown as U).toVar();
+          atomicStore(counter, select(count.greaterThan(uint(capacity)), uint(capacity), count));
+        }
+      })().compute(1, [1]),
+    );
+  }
+
+  private placeKernel(
+    index: number,
+    layer: Layer,
+    blades: StorageBufferAttribute,
+    ground: DataTexture,
+    growth: DataTexture,
+    awake: Node<'float'>,
+  ): Node {
+    const { side, spacing, capacity, fade, width } = layer;
+    const counters = storage(this.args, 'uint').toAtomic();
+    const out = storage(blades, 'vec4');
+    const planes = uniformArray(this.planes, 'vec4');
+    const origin = this.cells[index]!;
+    const load = (cell: Node<'ivec2'>): V2 => textureLoad(ground, cell).rg as unknown as V2;
+    return Fn(() => {
+      const cell = vec2(instanceIndex.mod(uint(side)), instanceIndex.div(uint(side)))
+        .add(origin)
+        .toVar();
+      // The random numbers belong to the cell in the world, so blades stay where they are.
+      const id = uint(cell.x.add(32768))
+        .mul(uint(65536))
+        .add(uint(cell.y.add(32768)))
+        .toVar();
+      const random = (n: number): F => hash(id.add(uint(n * 7919))) as unknown as F;
+      const r0 = random(1).toVar();
+      const r1 = random(2).toVar();
+      const place = cell.add(vec2(r0, r1)).mul(spacing).toVar() as unknown as V2;
+      const offset = place.sub(this.eye.xz);
+      const d = length(offset).toVar();
+      If(d.greaterThan(fade[3]).or(d.lessThan(fade[0])), () => {
+        Return();
+      });
+      const grid = place.add(TERRAIN_HALF).div(CELL).toVar();
+      const base = floor(grid).toVar();
+      const f = grid.sub(base);
+      const corner = ivec2(base).toVar() as unknown as Node<'ivec2'>;
+      const g00 = load(corner);
+      const g10 = load(corner.add(ivec2(1, 0)) as unknown as Node<'ivec2'>);
+      const g01 = load(corner.add(ivec2(0, 1)) as unknown as Node<'ivec2'>);
+      const g11 = load(corner.add(ivec2(1, 1)) as unknown as Node<'ivec2'>);
+      const a = g00.toVar();
+      const b = g10.toVar();
+      const c = g01.toVar();
+      const e = g11.toVar();
+      const here = mix(mix(a, b, f.x), mix(c, e, f.x), f.y).toVar();
+      const clear = here.y;
+      const ragged = random(3).toVar();
+      If(clear.lessThan(ragged.mul(0.3)).or(here.x.lessThan(0.35)), () => {
+        Return();
+      });
+      const slope = vec2(b.x.sub(a.x).add(e.x.sub(c.x)), c.x.sub(a.x).add(e.x.sub(b.x))).div(
+        2 * CELL,
+      );
+      const steep = length(slope);
+      If(steep.greaterThan(0.95), () => {
+        Return();
+      });
+      const position = vec3(place.x, here.x, place.y).toVar();
+      const visible = float(1).toVar();
+      Loop({ start: int(0), end: int(5), type: 'int', condition: '<' }, ({ i }) => {
+        const plane = planes.element(i as unknown as Node<'int'>) as unknown as V4;
+        If(dot(plane.xyz, position).add(plane.w).lessThan(-0.8), () => {
+          visible.assign(0);
+        });
+      });
+      If(visible.lessThan(0.5), () => {
+        Return();
+      });
+
+      const wild = texture(growth, place.div(2 * TERRAIN_HALF).add(0.5)).r.toVar();
+      const grown = clamp(
+        (awake as unknown as { overrideNode(node: Node, value: () => Node): F })
+          .overrideNode(positionWorld, () => position)
+          .mul(1.35)
+          .sub(random(4).mul(0.35)),
+        0,
+        1,
+      ).toVar();
+      const tone = patch(place).toVar();
+      const clump = sin(place.x.mul(1.9).add(sin(place.y.mul(1.3)).mul(1.7)))
+        .mul(sin(place.y.mul(2.3).add(sin(place.x.mul(1.1)))))
+        .mul(0.5)
+        .add(0.5)
+        .toVar();
+      // Mown next to the paths, higher in the open.
+      const lush = smoothstep(0, 2.2, clear).mul(0.7).add(0.3);
+      const thin = smoothstep(fade[0], fade[1], d)
+        .mul(smoothstep(fade[3], fade[2], d))
+        .toVar();
+      const keep = random(5).toVar();
+      const share = this.density
+        .mul(mix(0.5, 1, grown))
+        .mul(mix(0.6, 1, smoothstep(0.02, 0.3, wild)));
+      const high = mix(0.085, 0.4, wild)
+        .mul(mix(0.7, 1.25, clump))
+        .mul(mix(0.65, 1.15, random(6)))
+        .mul(lush)
+        .mul(mix(0.55, 1, grown))
+        .toVar();
+      if (index === FLOWER_LAYER) {
+        // Flowers grow in drifts of one colour.
+        const drift = sin(place.x.mul(0.19).add(tone.mul(5))).mul(
+          sin(place.y.mul(0.23).sub(tone.mul(3))),
+        );
+        const chance = smoothstep(0, 0.75, drift)
+          .mul(0.62)
+          .add(0.05)
+          .mul(smoothstep(0.1, 0.3, wild));
+        If(keep.greaterThan(chance.mul(share)).or(grown.lessThan(0.25)), () => {
+          Return();
+        });
+        high.assign(
+          high
+            .mul(1.12)
+            .add(0.05)
+            .mul(smoothstep(0.25, 0.8, grown)),
+        );
+      } else {
+        If(keep.greaterThan(share), () => {
+          Return();
+        });
+      }
+      const slot = (atomicAdd(counters.element(index * 5 + 1), uint(1)) as unknown as U).toVar();
+      If(slot.greaterThanEqual(uint(capacity)), () => {
+        Return();
+      });
+      const at = slot.mul(3).toVar();
+      out.element(at).assign(vec4(position, high.mul(thin)));
+      out
+        .element(at.add(1))
+        .assign(vec4(random(7).mul(Math.PI * 2), random(8), grown, mix(0.25, 0.95, random(9))));
+      out.element(at.add(2)).assign(
+        vec4(
+          slope,
+          tone,
+          float(width)
+            .mul(mix(0.75, 1.3, random(10)))
+            .mul(thin.mul(0.6).add(0.4)),
+        ),
+      );
+    })().compute(side * side, [64]);
+  }
+
+  /** Data of the blade that is drawn: root and height, angle and state, slope and size. */
+  private blade(blades: StorageBufferAttribute): [V4, V4, V4] {
+    const list = storage(blades, 'vec4').toReadOnly();
+    const at = instanceIndex.mul(3);
+    return [0, 1, 2].map((i) => list.element(at.add(i)).toVar()) as unknown as [V4, V4, V4];
+  }
+
+  /** Moves a point of a blade with the wind and away from the player. `t` is 1 at the tip. */
+  private bend(root: V3, point: V3, t: F, high: F, phase: F): V3 {
+    const moved = (
+      sway(t, float(0.12) as unknown as F, phase) as unknown as {
+        overrideNode(node: Node, value: () => Node): V3;
+      }
+    ).overrideNode(positionWorld, () => root);
+    const away = root.xz.sub(this.player.xz);
+    const reach = length(away);
+    const level = smoothstep(1.6, 0.4, root.y.sub(this.player.y).abs());
+    const push = smoothstep(0.95, 0.12, reach).mul(level).mul(t);
+    const side = away.div(max(reach, 0.05)).mul(push).mul(high.mul(0.85));
+    return point
+      .add(moved.mul(high.mul(0.95)))
+      .add(vec3(side.x, push.mul(high).mul(-0.6), side.y)) as unknown as V3;
+  }
+
+  private bladeMaterial(blades: StorageBufferAttribute): LeafMaterial {
+    const vColor = varyingProperty('vec3', 'grassColor');
+    const vThrough = varyingProperty('vec3', 'grassThrough');
+    const vNormal = varyingProperty('vec3', 'grassNormal');
+    const material = new LeafMaterial();
+    material.side = DoubleSide;
+    const shape = attribute<'vec3'>('position', 'vec3');
+    material.positionNode = Fn(() => {
+      const [a, b, c] = this.blade(blades);
+      const root = a.xyz as unknown as V3;
+      const high = a.w;
+      const t = shape.y;
+      const forward = vec3(cos(b.x), 0, sin(b.x)).toVar();
+      const view = normalize(vec3(this.eye.x.sub(root.x), 0, this.eye.z.sub(root.z)));
+      const own = vec3(forward.z.negate(), 0, forward.x);
+      // Blades seen from the edge turn a little, so that the lawn never looks thin.
+      const flat = vec3(view.z.negate(), 0, view.x);
+      const sideways = normalize(own.add(flat.mul(dot(own, flat).sign()).mul(0.7)));
+      const lean = b.w.mul(mix(0.95, 0.75, b.z));
+      const half = c.w
+        .mul(t.pow(1.6).oneMinus().mul(0.75).add(0.25))
+        .mul(select(t.greaterThan(0.99), 0, 1));
+      const point = root
+        .add(forward.mul(lean.mul(high).mul(t).mul(t)))
+        .add(vec3(0, high.mul(t).mul(float(1).sub(lean.mul(t).mul(0.3))), 0))
+        .add(sideways.mul(shape.x.mul(half)));
+      const place = this.bend(root, point as unknown as V3, t as unknown as F, high, b.y);
+
+      const d = length(root.xz.sub(this.eye.xz));
+      const far = smoothstep(16, 48, d).toVar();
+      const ground = grassTone(root.xz as unknown as V2, b.z).toVar();
+      const vary = mix(vec3(0.78, 0.9, 0.7), vec3(1.3, 1.16, 0.92), b.y);
+      const tip = mix(vec3(1.2, 1.12, 0.92), vec3(1.42, 1.4, 1.05), b.z);
+      const blade = ground.mul(vary).mul(mix(vec3(0.34, 0.4, 0.34), tip, t.pow(0.8)));
+      // Single dry blades make the green look natural.
+      const straw = mix(
+        blade,
+        vec3(0.5, 0.4, 0.2).mul(t.mul(0.8).add(0.3)),
+        b.y.greaterThan(0.93).select(0.7, 0),
+      );
+      vColor.assign(mix(straw, ground, far));
+      vThrough.assign(
+        straw
+          .mul(vec3(1.25, 1.15, 0.5))
+          .mul(t)
+          .mul(far.oneMinus().mul(0.8)),
+      );
+      const soil = normalize(vec3(c.x.negate(), 1, c.y.negate()));
+      const round = own.mul(shape.x.mul(0.45)).add(forward.mul(0.35));
+      vNormal.assign(normalize(soil.add(round.mul(far.oneMinus()))));
+      positionPrevious.assign(place);
+      return place;
+    })();
+    material.colorNode = Fn(() => {
+      (lightThrough as unknown as { assign(v: Node): void }).assign(vThrough);
+      return vColor;
+    })() as unknown as V3;
+    material.normalNode = cameraViewMatrix.transformDirection(normalize(vNormal)) as unknown as V3;
+    material.roughnessNode = float(0.72) as unknown as F;
+    material.metalnessNode = float(0) as unknown as F;
+    return material;
+  }
+
+  private flowerMaterial(blades: StorageBufferAttribute): LeafMaterial {
+    const vColor = varyingProperty('vec3', 'bloomColor');
+    const vNormal = varyingProperty('vec3', 'bloomNormal');
+    const material = new LeafMaterial();
+    material.side = DoubleSide;
+    const shape = attribute<'vec3'>('position', 'vec3');
+    material.positionNode = Fn(() => {
+      const [a, b, c] = this.blade(blades);
+      const root = a.xyz as unknown as V3;
+      const high = a.w;
+      const petal = shape.z.greaterThan(0.75);
+      const heart = shape.z.greaterThan(1.5);
+      const forward = vec3(cos(b.x), 0, sin(b.x)).toVar();
+      const top = root
+        .add(vec3(0, high, 0))
+        .add(forward.mul(high.mul(0.22)))
+        .toVar();
+      const up = normalize(vec3(forward.x.mul(0.5), 1, forward.z.mul(0.5))).toVar();
+      const right = normalize(cross(up, vec3(0.1, 0, 1))).toVar();
+      const front = cross(right, up);
+      // Farther flowers are a bit larger, so that they still make dots of colour.
+      const d = length(root.xz.sub(this.eye.xz));
+      const size = c.w.mul(d.mul(0.035).add(1));
+      const disc = top
+        .add(right.mul(shape.x.mul(size)))
+        .add(front.mul(shape.y.mul(size)))
+        .add(up.mul(select(heart, size.mul(-0.12), size.mul(0.16))));
+      const stem = select(
+        shape.z.greaterThan(0.25),
+        top,
+        root.add(vec3(shape.x.mul(0.004), 0, shape.x.mul(0.004))),
+      );
+      const point = select(petal, disc, stem);
+      const t = select(shape.z.greaterThan(0.25), float(1), float(0));
+      const place = this.bend(root, point as unknown as V3, t as unknown as F, high, b.y);
+      const pick = fract(c.z.mul(2.3).add(b.y.mul(0.16)));
+      const white = vec3(0.92, 0.88, 0.8);
+      const coral = vec3(0.86, 0.24, 0.15);
+      const violet = vec3(0.36, 0.23, 0.7);
+      const yellow = vec3(0.92, 0.6, 0.08);
+      const color = select(
+        pick.lessThan(0.4),
+        white,
+        select(pick.lessThan(0.58), coral, select(pick.lessThan(0.78), violet, yellow)),
+      );
+      const middle = select(pick.lessThan(0.4), yellow, color.mul(0.5));
+      const green = vec3(0.12, 0.2, 0.05);
+      vColor.assign(select(petal, select(heart, middle, color.mul(mix(0.85, 1.1, b.y))), green));
+      vNormal.assign(up);
+      positionPrevious.assign(place);
+      return place;
+    })();
+    material.colorNode = Fn(() => {
+      (lightThrough as unknown as { assign(v: Node): void }).assign(vColor.mul(0.7));
+      return vColor;
+    })() as unknown as V3;
+    material.normalNode = cameraViewMatrix.transformDirection(normalize(vNormal)) as unknown as V3;
+    material.roughnessNode = float(0.7) as unknown as F;
+    material.metalnessNode = float(0) as unknown as F;
+    return material;
+  }
+
+  /** Call once per frame before rendering. The grass bends away from the feet of the player. */
+  update(camera: PerspectiveCamera, player: { x: number; y: number; z: number }): void {
+    camera.updateMatrixWorld();
+    this.eye.value.setFromMatrixPosition(camera.matrixWorld);
+    this.player.value.set(player.x, player.y, player.z);
+    const { x, z } = this.eye.value;
+    for (const [i, { side, spacing }] of LAYERS.entries()) {
+      this.cells[i]!.value.set(
+        Math.floor(x / spacing) - side / 2,
+        Math.floor(z / spacing) - side / 2,
+      );
+    }
+    this.matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    this.frustum.setFromProjectionMatrix(
+      this.matrix,
+      camera.coordinateSystem,
+      (camera as unknown as { reversedDepth: boolean }).reversedDepth,
+    );
+    for (const [i, { normal, constant }] of this.frustum.planes.entries()) {
+      this.planes[i]!.set(normal.x, normal.y, normal.z, constant);
+    }
+    this.renderer.compute(this.kernels as never);
+  }
+
+  /** Blades and flowers that the last frame drew. Slow, only for tests and debugging. */
+  async measure(): Promise<number[]> {
+    const data = new Uint32Array(await this.renderer.getArrayBufferAsync(this.args));
+    return LAYERS.map((_, i) => data[i * 5 + 1]!);
+  }
+
+  dispose(): void {
+    for (const item of this.disposables) item.dispose();
+    this.group.clear();
+  }
+}

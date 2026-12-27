@@ -10,6 +10,7 @@ import {
   float,
   fog,
   max,
+  min,
   mix,
   normalize,
   positionWorld,
@@ -48,6 +49,7 @@ import { SunLightNode } from 'three/addons/lights/SunLightNode.js';
 import { SkyMesh, SkyNode } from 'three/addons/objects/SkyMesh.js';
 import { clamp as clampNumber, lerp } from '../world/random.ts';
 
+import { PLANT_SHADOW_LAYER } from './plants/field.ts';
 SunLight.registerNode(SunLightNode);
 
 const TAU = Math.PI * 2;
@@ -80,7 +82,7 @@ export class Atmosphere {
   readonly sunColor = uniform(new Color());
   /** Light scattered back by the city itself, seen from below. */
   private readonly groundColor = uniform(new Color());
-  private readonly haze = uniform(0.00026);
+  private readonly haze = uniform(0.00019);
   private readonly renderer: WebGPURenderer;
   private readonly scene: Scene;
   private readonly map: RenderTarget;
@@ -101,10 +103,18 @@ export class Atmosphere {
     this.sun.shadow.mapSize.set(shadowSize, shadowSize);
     this.sun.shadow.camera.far = shadowDistance;
     this.sun.shadow.normalBias = 0.06;
+    // Plants have their own simpler shape for shadows, in a layer that only the sun sees.
+    for (const view of [
+      this.sun.shadow.camera,
+      this.sun.shadow.getCamera(0),
+      this.sun.shadow.getCamera(1),
+    ]) {
+      view.layers.enable(PLANT_SHADOW_LAYER);
+    }
     this.sun.shadow.radius = 1.6;
     // The real sun disc is so bright that bloom would flood the picture with it.
     this.sky.material.colorNode = vec4(
-      (this.sky.skyNode as unknown as Node<'vec4'>).rgb.min(vec3(9, 8.2, 7)),
+      (this.sky.skyNode as unknown as Node<'vec4'>).rgb.min(vec3(6, 5.4, 4.6)),
       1,
     );
     scene.add(this.sky, this.sun);
@@ -179,7 +189,8 @@ export class Atmosphere {
       .mul(clamp(slope, 0, 12));
     const amount = float(1).sub(exp(depth.negate()));
     const flat = normalize(vec3(direction.x, max(direction.y, 0.05), direction.z));
-    const air = this.radiance(flat, float(4)).add(
+    // Haze never gets as bright as the sky around the sun, or it would swallow the skyline.
+    const air = min(this.radiance(flat, float(4)), vec3(1.5, 1.42, 1.3)).add(
       this.sunColor.mul(this.sunGlow(direction)).mul(0.05),
     );
     return fog(air, amount);
@@ -207,12 +218,12 @@ export class Atmosphere {
       lerp(0.29, 0.032, dusk),
       lerp(0.19, 0.045, dusk),
     );
-    this.haze.value = lerp(0.00026, 0.0006, dusk);
+    this.haze.value = lerp(0.00019, 0.0005, dusk);
     this.scene.environmentIntensity = lerp(0.56, 0.8, dusk);
     for (const sky of [this.sky as SkySettings, this.mapSky as SkySettings]) {
       sky.rayleigh.value = lerp(1.25, 2.1, dusk);
-      sky.mieCoefficient.value = lerp(0.0032, 0.0065, dusk);
-      sky.mieDirectionalG.value = 0.8;
+      sky.mieCoefficient.value = lerp(0.0017, 0.006, dusk);
+      sky.mieDirectionalG.value = lerp(0.87, 0.8, dusk);
       sky.cloudCoverage.value = 0.42;
       sky.cloudDensity.value = 0.42;
       sky.cloudElevation.value = 0.5;

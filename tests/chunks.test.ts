@@ -19,11 +19,11 @@ describe('chunks', () => {
   });
 
   it('gets coarser with distance and tolerates small movements', () => {
-    const levels = [0, 200, 500, 900].map((distance) => chunkLod(distance));
+    const levels = [0, 150, 450, 900].map((distance) => chunkLod(distance));
     expect(levels).toEqual([0, 1, 2, LOD_COUNT - 1]);
-    expect(chunkLod(160, 0)).toBe(0);
-    expect(chunkLod(160, 1)).toBe(1);
-    expect(chunkLod(190, 0)).toBe(1);
+    expect(chunkLod(90, 0)).toBe(0);
+    expect(chunkLod(90, 1)).toBe(1);
+    expect(chunkLod(120, 0)).toBe(1);
   });
 
   it('builds valid geometry in every level of detail', () => {
