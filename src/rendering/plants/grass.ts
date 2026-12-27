@@ -460,7 +460,7 @@ export class GrassField {
           // It is mown, so that the rails stay visible.
           const lawn = fieldsAt(greens, place).xy.toVar();
           const beside = min(lawn.y.sub(RAILS[0]).abs(), lawn.y.sub(RAILS[1]).abs());
-          const grows = lawn.x.lessThan(ragged.mul(-0.12).sub(0.02)).and(beside.greaterThan(0.15));
+          const grows = lawn.x.lessThan(ragged.mul(-0.12).sub(0.02)).and(beside.greaterThan(0.2));
           If(grows.and(clear.greaterThan(field.x.sub(0.3))), () => {
             clear.assign(0.31);
           });

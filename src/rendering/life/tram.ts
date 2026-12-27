@@ -315,28 +315,26 @@ function createMaterial(dusk: Node<'float'>): MeshStandardNodeMaterial {
   return material;
 }
 
-/** Four rails with a slim line of light between them. */
-function buildRails(tracks: readonly Track[]): BufferGeometry {
+/** Four bands along the tracks: the rails, or the stone beds in which they lie. */
+function buildBands(tracks: readonly Track[], half: number, height: number): BufferGeometry {
   const position: number[] = [];
   const index: number[] = [];
   const pose: TramPose = { x: 0, y: 0, z: 0, dx: 1, dz: 0 };
   for (const track of tracks) {
     for (const direction of [1, -1]) {
-      for (const [offset, half] of [
-        [-GAUGE, 0.04],
-        [GAUGE, 0.04],
-      ] as const) {
+      for (const offset of [-GAUGE, GAUGE]) {
         let before = -1;
         for (let at = 0; at <= track.length; at += 2) {
           sampleTrack(track, at, direction, pose);
           const first = position.length / 3;
           for (const side of [-1, 1]) {
-            const shift = offset + side * half;
-            position.push(pose.x - pose.dz * shift, pose.y + 0.05, pose.z + pose.dx * shift);
+            // The pose looks along the way of the tram, but the band always runs the same way.
+            const shift = offset + side * half * direction;
+            position.push(pose.x - pose.dz * shift, pose.y + height, pose.z + pose.dx * shift);
           }
           if (before >= 0) {
             const [a, b, c, d] = [before, before + 1, first, first + 1];
-            index.push(a, c, b, b, c, d);
+            index.push(a, b, c, b, d, c);
           }
           before = first;
         }
@@ -364,6 +362,7 @@ export class TramView {
   private readonly cabs: Moving;
   private readonly middles: Moving;
   private readonly rails: Mesh;
+  private readonly beds: Mesh;
   private readonly from: TramPose = { x: 0, y: 0, z: 0, dx: 1, dz: 0 };
   private readonly to: TramPose = { x: 0, y: 0, z: 0, dx: 1, dz: 0 };
 
@@ -379,12 +378,18 @@ export class TramView {
       'tram-middles',
     );
     this.rails = new Mesh(
-      buildRails(sim.tracks),
+      buildBands(sim.tracks, 0.035, 0.055),
       new MeshStandardNodeMaterial({ color: 0x4c4a48, roughness: 0.42, metalness: 0.7 }),
     );
+    this.beds = new Mesh(
+      buildBands(sim.tracks, 0.15, 0.035),
+      new MeshStandardNodeMaterial({ color: 0xb9b2a4, roughness: 0.85 }),
+    );
+    this.beds.name = 'tram-beds';
+    this.beds.receiveShadow = true;
     this.rails.name = 'tram-rails';
     this.rails.receiveShadow = true;
-    this.group.add(this.cabs.mesh, this.middles.mesh, this.rails);
+    this.group.add(this.cabs.mesh, this.middles.mesh, this.rails, this.beds);
     // One entry per section, so that the boxes follow the bends.
     this.vehicles = sim.trams.flatMap(() =>
       Array.from({ length: SECTIONS }, () => ({
@@ -471,5 +476,6 @@ export class TramView {
     this.cabs.dispose();
     this.middles.dispose();
     this.rails.geometry.dispose();
+    this.beds.geometry.dispose();
   }
 }

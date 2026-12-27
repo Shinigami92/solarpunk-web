@@ -1,6 +1,6 @@
 import { fallenPetals, fieldsAt, HEX_SIZE, hexagons, PLANTED_HEX, streetInlay } from './paving.ts';
 import { grassGroundColor } from './plants/grass.ts';
-import { planGreenTracks, RAILS } from '../world/life/greens.ts';
+import { planGreenTracks } from '../world/life/greens.ts';
 import {
   abs,
   clamp,
@@ -179,13 +179,10 @@ export function createTerrainMaterial(options: TerrainOptions): MeshStandardNode
   const mossed = mix(paved, vec3(0.1, 0.17, 0.045), seam.mul(0.8));
   const petals = fallenPetals(place, street, awake);
   // Trams run through lawn with an edge of pale stone.
-  const tracks = fieldsAt(greens, place).toVar();
-  const lawnEdge = tracks.x;
-  const beside = tracks.y.sub(RAILS[0]).abs().min(tracks.y.sub(RAILS[1]).abs());
-  const railBed = smoothstep(0.13, 0.11, beside);
+  const lawnEdge = fieldsAt(greens, place).x.toVar();
   const track = smoothstep(0.02, -0.02, lawnEdge.sub(road.height.mul(0.03))).toVar();
-  const kerbstone = smoothstep(0.24, 0.22, lawnEdge).mul(track.oneMinus()).max(railBed);
-  const open = planted.max(track.mul(railBed.oneMinus())).toVar();
+  const kerbstone = smoothstep(0.24, 0.22, lawnEdge).mul(track.oneMinus());
+  const open = planted.max(track).toVar();
   const stones = mix(mossed, vec3(0.5, 0.48, 0.44).mul(road.height.mul(0.3).add(0.8)), kerbstone);
   const roadColor = mix(mix(stones, turf, open), petals.rgb, petals.a).mul(
     float(1).sub(gutter.mul(0.55)),
