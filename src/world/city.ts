@@ -74,6 +74,13 @@ export class City {
     return this.chunks.length;
   }
 
+  /** True when every chunk shows the right level of detail for this position. */
+  settled(x: number, z: number): boolean {
+    return this.chunks.every(
+      ({ cx, cz, lod }) => lod >= 0 && chunkLod(chunkDistance(cx, cz, x, z), lod) === lod,
+    );
+  }
+
   /** Requests missing chunks, nearest first, and shows at most one finished chunk per call. */
   update(x: number, z: number, uploads = 1): void {
     if (this.error) throw this.error;

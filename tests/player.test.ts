@@ -1,0 +1,136 @@
+import { beforeAll, describe, expect, it } from 'vitest';
+import type { Intent } from '../src/player/input.ts';
+import { Physics } from '../src/player/physics.ts';
+import { Player } from '../src/player/player.ts';
+import { START } from '../src/world/plan/layout.ts';
+import { createPlan, type CityPlan } from '../src/world/plan/plan.ts';
+import { Random } from '../src/world/random.ts';
+
+const STEP = 1 / 60;
+let plan: CityPlan;
+let physics: Physics;
+
+const intent = (changes: Partial<Intent> = {}): Intent => ({
+  moveX: 0,
+  moveZ: 0,
+  sprint: false,
+  jumpHeld: false,
+  jump: false,
+  interact: false,
+  bicycle: false,
+  sense: false,
+  ...changes,
+});
+
+function spawn(x: number = START.x, z: number = START.z, above = 0.1): Player {
+  const player = new Player(physics);
+  player.teleport(x, plan.height.sample(x, z) + above, z);
+  const settle = above < 1 ? 30 : 0;
+  for (let i = 0; i < settle; i++) player.step(STEP, intent(), 0, 0);
+  return player;
+}
+
+/** Height of a jump. */
+const peak = (held: boolean): number => {
+  const player = spawn();
+  const from = player.position.y;
+  let top = 0;
+  for (let i = 0; i < 60; i++) {
+    player.step(STEP, intent({ jump: i === 0, jumpHeld: held }), 0, 0);
+    top = Math.max(top, player.position.y - from);
+  }
+  return top;
+};
+
+/** Top speed within six seconds. */
+const fastest = (bicycle: boolean): number => {
+  const player = spawn(-300, 12);
+  let speed = 0;
+  for (let i = 0; i < 360; i++) {
+    player.step(
+      STEP,
+      intent({ moveZ: 1, sprint: true, bicycle: bicycle && i === 0 }),
+      Math.PI / 2,
+      0,
+    );
+    speed = Math.max(speed, player.groundSpeed);
+  }
+  return speed;
+};
+
+beforeAll(async () => {
+  plan = createPlan();
+  physics = await Physics.create(plan);
+});
+
+describe('player', () => {
+  it('stands still on the ground', () => {
+    const player = spawn();
+    const { x, z } = player.position;
+    for (let i = 0; i < 120; i++) player.step(STEP, intent(), 0, 0);
+    expect(player.grounded).toBe(true);
+    expect(Math.hypot(player.position.x - x, player.position.z - z)).toBeLessThan(0.05);
+    expect(Math.abs(player.position.y - plan.height.sample(x, z))).toBeLessThan(0.15);
+  });
+
+  it('jumps about one and a half metres high, and lower on a short press', () => {
+    expect(peak(true)).toBeGreaterThan(1.3);
+    expect(peak(true)).toBeLessThan(1.8);
+    expect(peak(false)).toBeLessThan(peak(true) * 0.75);
+  });
+
+  it('rides faster than it runs', () => {
+    expect(fastest(false)).toBeCloseTo(7.6, 0);
+    expect(fastest(true)).toBeGreaterThan(11);
+  });
+
+  it('glides far from a high place and lands safely', () => {
+    const player = spawn(START.x, START.z, 45);
+    const { x, z } = player.position;
+    let time = 0;
+    for (; time < 90 && !(player.grounded && time > 1); time += STEP) {
+      const jump = Math.abs(time - 0.3) < STEP / 2;
+      player.step(STEP, intent({ jump, moveZ: 1 }), START.yaw, -0.08);
+    }
+    expect(player.mode).toBe('walk');
+    expect(Math.hypot(player.position.x - x, player.position.z - z)).toBeGreaterThan(150);
+  });
+
+  it('returns to dry land after falling into the river', () => {
+    const player = spawn(-160, 0);
+    const safe = { ...player.safe };
+    player.position.x = -205;
+    player.position.y = -1;
+    player.position.z = 180;
+    physics.surround(-205, 180);
+    physics.place(-205, -1, 180);
+    for (let i = 0; i < 10; i++) player.step(STEP, intent(), 0, 0);
+    expect(Math.hypot(player.position.x - safe.x, player.position.z - safe.z)).toBeLessThan(1);
+    expect(player.position.y).toBeGreaterThan(0);
+  });
+
+  it('never falls through the world on random walks', () => {
+    const rng = new Random(5);
+    const lost: string[] = [];
+    for (let run = 0; run < 8; run++) {
+      const street = rng.pick(plan.streets.filter(({ bridge }) => !bridge.includes(1)));
+      const player = spawn(street.line.x[2], street.line.z[2]);
+      let yaw = rng.range(0, 6);
+      for (let i = 0; i < 1500; i++) {
+        if (i % 80 === 0) yaw += rng.range(-2, 2);
+        const jump = rng.chance(0.02);
+        const bicycle = rng.chance(0.004);
+        player.step(
+          STEP,
+          intent({ moveZ: 1, sprint: true, jump, jumpHeld: jump, bicycle }),
+          yaw,
+          0,
+        );
+        const { x, y, z } = player.position;
+        if (y < plan.height.sample(x, z) - 0.6)
+          lost.push(`run ${run}, step ${i}: ${x}, ${y}, ${z}`);
+      }
+    }
+    expect(lost.slice(0, 5)).toEqual([]);
+  });
+});

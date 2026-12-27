@@ -1,0 +1,75 @@
+import type { PerspectiveCamera } from 'three/webgpu';
+import { CONFIG } from '../config.ts';
+import { clamp, lerp } from '../world/random.ts';
+import type { Player } from './player.ts';
+
+/** Turns the player's movement into a camera that has weight. */
+export class CameraRig {
+  fov: number = CONFIG.camera.fov;
+  reducedMotion = false;
+  private readonly camera: PerspectiveCamera;
+  private height: number = CONFIG.camera.eyeHeight;
+  private smoothY = Number.NaN;
+  private dip = 0;
+  private dipSpeed = 0;
+  private bob = 0;
+  private roll = 0;
+  private kick = 0;
+
+  constructor(camera: PerspectiveCamera) {
+    this.camera = camera;
+    camera.rotation.order = 'YXZ';
+  }
+
+  /** Lets the knees give in after a landing. */
+  land(speed: number): void {
+    this.dipSpeed -= Math.min(speed, 20) * 0.09;
+  }
+
+  /** Forgets smoothing, for example after a teleport. */
+  cut(): void {
+    this.smoothY = Number.NaN;
+    this.dip = this.dipSpeed = this.roll = 0;
+  }
+
+  update(player: Player, alpha: number, yaw: number, pitch: number, delta: number): void {
+    const { camera } = this;
+    const { previous, position, mode } = player;
+    const y = lerp(previous.y, position.y, alpha);
+    // Steps and kerbs shouldn't shake the view, but falls and climbs should follow at once.
+    const follow = player.grounded && mode !== 'climb' ? 16 : 60;
+    if (!Number.isFinite(this.smoothY) || Math.abs(y - this.smoothY) > 1.2) this.smoothY = y;
+    this.smoothY = lerp(this.smoothY, y, 1 - Math.exp(-follow * delta));
+
+    const eye = mode === 'ride' ? 1.72 : mode === 'glide' ? 1.45 : CONFIG.camera.eyeHeight;
+    this.height = lerp(this.height, eye, 1 - Math.exp(-9 * delta));
+    this.dipSpeed += (-this.dip * 190 - this.dipSpeed * 20) * delta;
+    this.dip = clamp(this.dip + this.dipSpeed * delta, -0.35, 0.1);
+
+    const speed = player.groundSpeed;
+    let bobX = 0;
+    let bobY = 0;
+    if (!this.reducedMotion && player.grounded && mode === 'walk') {
+      this.bob += (delta * Math.PI * speed) / (1.05 + speed * 0.04);
+      const strength = clamp(speed / 6, 0, 1);
+      bobX = Math.sin(this.bob) * 0.022 * strength;
+      bobY = -Math.abs(Math.cos(this.bob)) * 0.034 * strength + 0.017 * strength;
+    }
+    const lean = this.reducedMotion ? 0 : player.lean;
+    this.roll = lerp(this.roll, mode === 'glide' ? lean : lean * 0.55, 1 - Math.exp(-8 * delta));
+    const wide = this.reducedMotion ? 0 : clamp((speed - 6) / 20, 0, 1) * 13;
+    this.kick = lerp(this.kick, wide, 1 - Math.exp(-3.5 * delta));
+
+    camera.position.set(
+      lerp(previous.x, position.x, alpha) + Math.cos(yaw) * bobX,
+      this.smoothY + this.height + this.dip + bobY,
+      lerp(previous.z, position.z, alpha) - Math.sin(yaw) * bobX,
+    );
+    camera.rotation.set(pitch, yaw, this.roll);
+    const fov = this.fov + this.kick;
+    if (Math.abs(camera.fov - fov) > 0.01) {
+      camera.fov = fov;
+      camera.updateProjectionMatrix();
+    }
+  }
+}

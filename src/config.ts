@@ -7,5 +7,32 @@ export const CONFIG = {
     maxSteps: 5,
   },
   camera: { fov: 72, near: 0.08, far: 6000, eyeHeight: 1.68 },
+  look: { mouse: 0.0021, stick: 2.6, maxPitch: 1.5 },
+  walk: {
+    speed: 4.8,
+    sprint: 7.6,
+    groundAcceleration: 42,
+    airAcceleration: 14,
+    gravity: 23,
+    jump: 8.4,
+    /** Time after leaving an edge in which a jump still counts. */
+    coyote: 0.13,
+    /** Time before landing in which a jump is remembered. */
+    buffer: 0.14,
+    /** Highest edge that can be climbed, measured from the feet. */
+    climb: 2.2,
+    climbTime: 0.34,
+  },
+  ride: { speed: 10, sprint: 15, acceleration: 6, brake: 14, drag: 0.35, turn: 2.6, hop: 5.2 },
+  glide: {
+    launch: 9,
+    min: 6,
+    max: 30,
+    /** Speed gained or lost by diving and climbing. */
+    lift: 11,
+    drag: 0.012,
+    sink: 1.1,
+    turn: 1.9,
+  },
   stats: { updatesPerSecond: 4 },
 } as const;

@@ -29,7 +29,7 @@ onMounted(async () => {
     const canvas = document.querySelector<HTMLCanvasElement>('#game');
     if (!canvas) throw new Error('The game canvas is missing.');
     const { createGame } = await import('../core/engine.ts');
-    game = await createGame(canvas, (next) => (progress.value = next));
+    game = await createGame(canvas, { debug }, (next) => (progress.value = next));
     game.on('paused', () => (phase.value = 'paused'));
     game.on('deviceLost', ({ message }) => {
       failure.value = message || 'The graphics device stopped responding.';

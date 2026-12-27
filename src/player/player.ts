@@ -1,0 +1,324 @@
+import { CONFIG } from '../config.ts';
+import { clamp, lerp } from '../world/random.ts';
+import type { Intent } from './input.ts';
+import { BODY, type Physics } from './physics.ts';
+
+export type Mode = 'walk' | 'ride' | 'glide' | 'climb';
+
+export interface PlayerEvents {
+  jump(): void;
+  land(speed: number): void;
+  step(): void;
+  splash(): void;
+  mode(mode: Mode): void;
+}
+
+const { walk, ride, glide } = CONFIG;
+const WATER_DEPTH = -0.75;
+
+/** Movement of the player: walking, climbing edges, cycling and gliding. */
+export class Player {
+  /** Feet position after the last and the previous simulation step. */
+  readonly position = { x: 0, y: 0, z: 0 };
+  readonly previous = { x: 0, y: 0, z: 0 };
+  readonly velocity = { x: 0, y: 0, z: 0 };
+  readonly safe = { x: 0, y: 0, z: 0 };
+  mode: Mode = 'walk';
+  grounded = false;
+  /** Sideways tilt from cycling or gliding, for the camera and the bicycle. */
+  lean = 0;
+  heading = 0;
+  /** Rising air at the current place, in metres per second. */
+  updraft: (x: number, y: number, z: number) => number = () => 0;
+
+  private readonly physics: Physics;
+  private readonly events: Partial<PlayerEvents>;
+  private sinceGround = 0;
+  private sinceJump = Infinity;
+  private airTime = 0;
+  private stride = 0;
+  private safeTimer = 0;
+  private speed = 0;
+  private climb = { time: 0, x: 0, y: 0, z: 0, fromX: 0, fromY: 0, fromZ: 0 };
+
+  constructor(physics: Physics, events: Partial<PlayerEvents> = {}) {
+    this.physics = physics;
+    this.events = events;
+  }
+
+  teleport(x: number, y: number, z: number): void {
+    this.physics.surround(x, z);
+    this.physics.place(x, y, z);
+    for (const point of [this.position, this.previous, this.safe]) {
+      point.x = x;
+      point.y = y;
+      point.z = z;
+    }
+    this.velocity.x = this.velocity.y = this.velocity.z = 0;
+    this.speed = 0;
+    this.airTime = 0;
+    this.setMode('walk');
+  }
+
+  get groundSpeed(): number {
+    return Math.hypot(this.velocity.x, this.velocity.z);
+  }
+
+  private setMode(mode: Mode): void {
+    if (this.mode === mode) return;
+    this.mode = mode;
+    this.events.mode?.(mode);
+  }
+
+  step(delta: number, intent: Intent, yaw: number, pitch: number): void {
+    const { position, previous } = this;
+    previous.x = position.x;
+    previous.y = position.y;
+    previous.z = position.z;
+    this.sinceJump = intent.jump ? 0 : this.sinceJump + delta;
+
+    if (this.mode === 'climb') {
+      this.stepClimb(delta);
+      return;
+    }
+    if (intent.bicycle) this.toggleBicycle(yaw);
+    if (this.mode === 'ride') this.stepRide(delta, intent, yaw);
+    else if (this.mode === 'glide') this.stepGlide(delta, intent, yaw, pitch);
+    else this.stepWalk(delta, intent, yaw);
+
+    this.physics.setSnap(this.velocity.y <= 0 && this.mode !== 'glide');
+    const { velocity } = this;
+    const fall = velocity.y;
+    this.physics.move(velocity.x * delta, velocity.y * delta, velocity.z * delta);
+    const { movement } = this.physics;
+    position.x += movement.x;
+    position.y += movement.y;
+    position.z += movement.z;
+    this.physics.place(position.x, position.y, position.z);
+
+    // Keep the real speed after collisions, so that walls stop the player instead of storing force.
+    const blockedX = movement.x / delta;
+    const blockedZ = movement.z / delta;
+    if (Math.hypot(blockedX, blockedZ) < this.groundSpeed * 0.9) {
+      velocity.x = blockedX;
+      velocity.z = blockedZ;
+      this.speed = Math.min(this.speed, Math.hypot(blockedX, blockedZ) + 1);
+    }
+    if (movement.y > fall * delta + 1e-4 && fall < 0) velocity.y = Math.max(fall, -2);
+    if (fall > 0 && movement.y < fall * delta * 0.5) velocity.y = 0;
+
+    this.updateGround(delta, fall);
+    if (this.mode === 'walk' && !this.grounded && intent.moveZ > 0.3) this.tryClimb(yaw);
+    this.keepSafe(delta);
+    this.physics.surround(position.x, position.z);
+  }
+
+  private updateGround(delta: number, fall: number): void {
+    const wasGrounded = this.grounded;
+    this.grounded = this.physics.grounded && fall <= 0.01;
+    if (this.grounded) {
+      if (!wasGrounded && this.airTime > 0.12) this.events.land?.(-fall);
+      if (this.mode === 'glide') this.setMode('walk');
+      this.sinceGround = 0;
+      this.airTime = 0;
+      this.stride += this.groundSpeed * delta;
+      if (this.mode === 'walk' && this.stride > 2.1 + this.groundSpeed * 0.08) {
+        this.stride = 0;
+        this.events.step?.();
+      }
+    } else {
+      this.sinceGround += delta;
+      this.airTime += delta;
+    }
+  }
+
+  private jump(speed: number): boolean {
+    if (this.sinceJump > walk.buffer || this.sinceGround > walk.coyote) return false;
+    this.velocity.y = speed;
+    this.sinceJump = Infinity;
+    this.sinceGround = Infinity;
+    this.grounded = false;
+    this.events.jump?.();
+    return true;
+  }
+
+  private stepWalk(delta: number, intent: Intent, yaw: number): void {
+    const { velocity } = this;
+    const speed = intent.sprint ? walk.sprint : walk.speed;
+    const sin = Math.sin(yaw);
+    const cos = Math.cos(yaw);
+    const wantX = (intent.moveX * cos - intent.moveZ * sin) * speed;
+    const wantZ = (-intent.moveX * sin - intent.moveZ * cos) * speed;
+    const rate = (this.grounded ? walk.groundAcceleration : walk.airAcceleration) * delta;
+    const dx = wantX - velocity.x;
+    const dz = wantZ - velocity.z;
+    const distance = Math.hypot(dx, dz);
+    const share = distance > rate ? rate / distance : 1;
+    // Keep the momentum of a glide or a ride while the player is still in the air.
+    if (this.grounded || intent.moveX !== 0 || intent.moveZ !== 0) {
+      velocity.x += dx * share;
+      velocity.z += dz * share;
+    }
+    this.lean = lerp(this.lean, 0, 1 - Math.exp(-8 * delta));
+    this.heading = yaw;
+    if (this.jump(walk.jump)) return;
+    if (intent.jump && this.airTime > 0.16) {
+      this.startGlide(yaw);
+      return;
+    }
+    // Releasing the button early gives a shorter jump.
+    const gravity = velocity.y > 0 && !intent.jumpHeld ? walk.gravity * 1.9 : walk.gravity;
+    velocity.y = Math.max(-50, velocity.y - gravity * delta);
+  }
+
+  private startGlide(yaw: number): void {
+    const { velocity } = this;
+    this.heading = yaw;
+    this.speed = clamp(Math.max(this.groundSpeed, glide.launch), glide.min, glide.max);
+    velocity.y = Math.max(velocity.y, -3);
+    this.sinceJump = Infinity;
+    this.setMode('glide');
+  }
+
+  private stepGlide(delta: number, intent: Intent, yaw: number, pitch: number): void {
+    if (intent.jump) {
+      this.sinceJump = Infinity;
+      this.setMode('walk');
+      return;
+    }
+    const { velocity, position } = this;
+    const dive = clamp(pitch + 0.06, -1.05, 0.62);
+    const turn = Math.atan2(Math.sin(yaw - this.heading), Math.cos(yaw - this.heading));
+    const rate = clamp(turn * 3.2, -glide.turn, glide.turn);
+    this.heading += rate * delta;
+    this.lean = lerp(this.lean, rate * 0.24, 1 - Math.exp(-5 * delta));
+    this.speed -= Math.sin(dive) * glide.lift * delta;
+    this.speed -= this.speed * this.speed * glide.drag * delta;
+    if (intent.moveZ > 0) this.speed += 1.4 * delta * intent.moveZ;
+    if (intent.moveZ < 0) this.speed += 7 * delta * intent.moveZ;
+    this.speed = clamp(this.speed, glide.min * 0.6, glide.max);
+    // Too little speed means that the wing no longer carries.
+    const stall = clamp((glide.min + 2 - this.speed) / 4, 0, 1);
+    const flat = Math.cos(dive) * this.speed;
+    const rise =
+      Math.sin(dive) * this.speed * (1 - stall) -
+      glide.sink -
+      stall * 6 +
+      this.updraft(position.x, position.y, position.z);
+    const response = 1 - Math.exp(-6 * delta);
+    velocity.x = lerp(velocity.x, -Math.sin(this.heading) * flat, response);
+    velocity.z = lerp(velocity.z, -Math.cos(this.heading) * flat, response);
+    velocity.y = lerp(velocity.y, rise, response);
+  }
+
+  private toggleBicycle(yaw: number): void {
+    if (this.mode === 'ride') {
+      this.setMode('walk');
+    } else if (this.mode === 'walk' && this.grounded) {
+      this.heading = yaw;
+      this.speed = this.groundSpeed;
+      this.setMode('ride');
+    }
+  }
+
+  private stepRide(delta: number, intent: Intent, yaw: number): void {
+    const { velocity } = this;
+    const top = intent.sprint ? ride.sprint : ride.speed;
+    if (intent.moveZ > 0 && this.speed < top) {
+      this.speed += ride.acceleration * intent.moveZ * (1 - (this.speed / top) ** 2 * 0.8) * delta;
+    } else if (intent.moveZ < 0) {
+      this.speed = Math.max(-2, this.speed + ride.brake * intent.moveZ * delta);
+    } else {
+      this.speed -= Math.sign(this.speed) * Math.min(Math.abs(this.speed), 0.8 * delta);
+    }
+    if (this.grounded) {
+      const slope = this.physics.movement.y / delta / Math.max(1, Math.abs(this.speed));
+      this.speed -= clamp(slope, -0.4, 0.4) * 9.8 * delta;
+      this.speed -= this.speed * ride.drag * delta * (this.speed > top ? 1.6 : 0.25);
+    }
+    const turn = Math.atan2(Math.sin(yaw - this.heading), Math.cos(yaw - this.heading));
+    const agility = ride.turn / (1 + Math.abs(this.speed) * 0.05);
+    const rate = clamp(turn * 5 - intent.moveX * 1.6, -agility, agility);
+    const grip = clamp(Math.abs(this.speed) / 1.5, 0, 1);
+    this.heading += rate * grip * delta;
+    this.lean = lerp(
+      this.lean,
+      clamp(rate * this.speed * 0.028, -0.5, 0.5),
+      1 - Math.exp(-7 * delta),
+    );
+    velocity.x = -Math.sin(this.heading) * this.speed;
+    velocity.z = -Math.cos(this.heading) * this.speed;
+    if (this.jump(ride.hop)) return;
+    if (intent.jump && this.airTime > 0.2) {
+      this.startGlide(yaw);
+      return;
+    }
+    velocity.y = Math.max(-50, velocity.y - walk.gravity * delta);
+  }
+
+  /** Pulls the player over an edge that is just too high to jump on. */
+  private tryClimb(yaw: number): void {
+    if (this.velocity.y > 5) return;
+    const { x, y, z } = this.position;
+    const dx = -Math.sin(yaw);
+    const dz = -Math.cos(yaw);
+    const reach = BODY.radius + 0.35;
+    const wall = this.physics.ray(x, y + 0.9, z, dx, 0, dz, reach + 0.1);
+    if (wall === null) return;
+    const ahead = wall + 0.4;
+    const top = y + walk.climb + 0.3;
+    if (this.physics.ray(x, y + 1, z, 0, 1, 0, top - y - 1 + 0.4) !== null) return;
+    if (this.physics.ray(x, top, z, dx, 0, dz, ahead + BODY.radius) !== null) return;
+    const down = this.physics.ray(x + dx * ahead, top, z + dz * ahead, 0, -1, 0, walk.climb);
+    if (down === null) return;
+    const ledge = top - down;
+    if (ledge - y < 0.5 || ledge - y > walk.climb) return;
+    this.climb = {
+      time: 0,
+      x: x + dx * ahead,
+      y: ledge + 0.04,
+      z: z + dz * ahead,
+      fromX: x,
+      fromY: y,
+      fromZ: z,
+    };
+    this.setMode('climb');
+  }
+
+  private stepClimb(delta: number): void {
+    const { climb, position, velocity } = this;
+    climb.time += delta;
+    const t = Math.min(1, climb.time / walk.climbTime);
+    const up = 1 - (1 - Math.min(1, t * 1.5)) ** 2;
+    const over = clamp((t - 0.45) / 0.55, 0, 1);
+    position.x = lerp(climb.fromX, climb.x, over);
+    position.y = lerp(climb.fromY, climb.y, up);
+    position.z = lerp(climb.fromZ, climb.z, over);
+    this.physics.place(position.x, position.y, position.z);
+    if (t < 1) return;
+    velocity.x *= 0.5;
+    velocity.y = 0;
+    velocity.z *= 0.5;
+    this.airTime = 0;
+    this.sinceGround = 0;
+    this.setMode('walk');
+  }
+
+  /** Remembers dry ground and returns there from deep water or from below the world. */
+  private keepSafe(delta: number): void {
+    const { position, safe } = this;
+    this.safeTimer += delta;
+    if (this.grounded && position.y > 0.4 && this.safeTimer > 0.5) {
+      this.safeTimer = 0;
+      safe.x = position.x;
+      safe.y = position.y;
+      safe.z = position.z;
+    }
+    const lost = !Number.isFinite(position.x + position.y + position.z) || position.y < -40;
+    if (lost || position.y < WATER_DEPTH) {
+      const { x, y, z } = safe;
+      this.events.splash?.();
+      this.teleport(x, y + 0.1, z);
+    }
+  }
+}

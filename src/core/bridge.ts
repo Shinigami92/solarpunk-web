@@ -6,6 +6,11 @@ export interface FrameStats {
   gpuTime: number | null;
   drawCalls: number;
   triangles: number;
+  chunks: [loaded: number, total: number];
+  /** Memory of buffers and textures in megabytes. */
+  memory: number;
+  mode: string;
+  speed: number;
   position: [x: number, y: number, z: number];
 }
 

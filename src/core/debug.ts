@@ -1,0 +1,101 @@
+import type { Input } from '../player/input.ts';
+import type { Player } from '../player/player.ts';
+import { DISTRICTS, SITES, START } from '../world/plan/layout.ts';
+import type { FrameStats } from './bridge.ts';
+
+export interface Viewpoint {
+  x: number;
+  z: number;
+  /** Height above the ground. */
+  up: number;
+  yaw: number;
+  pitch: number;
+}
+
+/** Yaw that looks from one place to another. */
+export const yawTo = (x: number, z: number, tx: number, tz: number): number =>
+  Math.atan2(x - tx, z - tz);
+
+/** Fixed places for screenshots, so that pictures stay comparable between versions. */
+export const VIEWPOINTS: Record<string, Viewpoint> = {
+  start: { x: START.x, z: START.z, up: 0, yaw: START.yaw, pitch: -0.06 },
+  centre: { x: 40, z: -52, up: 0, yaw: yawTo(40, -52, 0, 0), pitch: 0.05 },
+  avenue: { x: -150, z: 1, up: 0, yaw: yawTo(-150, 1, 0, 0), pitch: 0.04 },
+  canal: { x: -520, z: 312, up: 0, yaw: yawTo(-520, 312, -410, 290), pitch: 0 },
+  market: { x: 470, z: 290, up: 0, yaw: yawTo(470, 290, 400, 215), pitch: 0.04 },
+  terraces: { x: 372, z: -500, up: 0, yaw: yawTo(372, -500, 455, -640), pitch: 0.08 },
+  energy: { x: -400, z: -530, up: 0, yaw: yawTo(-400, -530, -500, -690), pitch: 0.1 },
+  wetlands: { x: -210, z: 690, up: 0, yaw: yawTo(-210, 690, -330, 790), pitch: 0 },
+  river: { x: -168, z: 60, up: 0, yaw: yawTo(-168, 60, -215, 240), pitch: 0 },
+  above: { x: 420, z: 620, up: 190, yaw: yawTo(420, 620, 0, 0), pitch: -0.3 },
+};
+
+export interface DebugHost {
+  input: Input;
+  player: Player;
+  start(): void;
+  ground(x: number, z: number): number;
+  stats(): FrameStats;
+  settled(): boolean;
+  cut(): void;
+}
+
+export type DebugApi = ReturnType<typeof createDebugApi>;
+
+const wait = (milliseconds: number): Promise<void> =>
+  new Promise((resolve) => setTimeout(resolve, milliseconds));
+
+/** Scripted control for tests. Player actions take the same way as real input. */
+export function createDebugApi(host: DebugHost) {
+  const { input, player } = host;
+  const api = {
+    start: () => host.start(),
+    teleport(x: number, z: number, up = 0): void {
+      player.teleport(x, host.ground(x, z) + up + 0.05, z);
+      host.cut();
+    },
+    look(yaw: number, pitch = 0): void {
+      input.yaw = yaw;
+      input.pitch = pitch;
+    },
+    move(x: number, z: number, sprint = false): void {
+      Object.assign(input.script, { moveX: x, moveZ: z, sprint });
+    },
+    hold(jump: boolean): void {
+      input.script.jumpHeld = jump;
+    },
+    press: (action: Parameters<Input['press']>[0]) => input.press(action),
+    view(name: string): void {
+      const view = VIEWPOINTS[name] ?? VIEWPOINTS.start!;
+      api.teleport(view.x, view.z, view.up);
+      api.look(view.yaw, view.pitch);
+      api.freeze(view.up > 0);
+    },
+    /** Holds the player in the air, for pictures from above. */
+    frozen: false,
+    freeze(on: boolean): void {
+      api.frozen = on;
+    },
+    views: () => Object.keys(VIEWPOINTS),
+    places: () => [...DISTRICTS, ...SITES].map(({ id, x, z }) => ({ id, x, z })),
+    state: () => ({
+      position: { ...player.position },
+      velocity: { ...player.velocity },
+      mode: player.mode,
+      grounded: player.grounded,
+      yaw: input.yaw,
+      pitch: input.pitch,
+    }),
+    stats: () => host.stats(),
+    /** Resolves when all chunks around the player are loaded. */
+    async settle(timeout = 20000): Promise<boolean> {
+      const end = performance.now() + timeout;
+      while (performance.now() < end) {
+        if (host.settled()) return true;
+        await wait(100);
+      }
+      return false;
+    },
+  };
+  return api;
+}

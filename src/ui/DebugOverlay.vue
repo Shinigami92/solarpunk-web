@@ -16,6 +16,12 @@ defineProps<{ stats: FrameStats }>();
     <dd>{{ stats.drawCalls }}</dd>
     <dt>Triangles</dt>
     <dd>{{ stats.triangles.toLocaleString('en') }}</dd>
+    <dt>Chunks</dt>
+    <dd>{{ stats.chunks.join(' / ') }}</dd>
+    <dt>GPU memory</dt>
+    <dd>{{ stats.memory.toFixed(0) }} MB</dd>
+    <dt>Movement</dt>
+    <dd>{{ stats.mode }}, {{ stats.speed.toFixed(1) }} m/s</dd>
     <dt>Position</dt>
     <dd>{{ stats.position.map((value) => value.toFixed(1)).join(', ') }}</dd>
   </dl>

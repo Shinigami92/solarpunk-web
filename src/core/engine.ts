@@ -1,7 +1,7 @@
 import {
-  BoxGeometry,
   Color,
   DirectionalLight,
+  FogExp2,
   GPUTimer,
   HemisphereLight,
   Mesh,
@@ -12,17 +12,38 @@ import {
   WebGPURenderer,
 } from 'three/webgpu';
 import { CONFIG } from '../config.ts';
-import type { GameEvents, GameHandle } from './bridge.ts';
+import { CameraRig } from '../player/camera.ts';
+import { Input } from '../player/input.ts';
+import { Physics } from '../player/physics.ts';
+import { Player } from '../player/player.ts';
+import { City } from '../world/city.ts';
+import { START } from '../world/plan/layout.ts';
+import type { FrameStats, GameEvents, GameHandle } from './bridge.ts';
+import { createDebugApi, type DebugApi } from './debug.ts';
 import { Emitter } from './events.ts';
 import { FixedStepper } from './loop.ts';
 
+declare global {
+  interface Window {
+    game?: DebugApi;
+  }
+}
+
+export interface GameOptions {
+  debug: boolean;
+}
+
+/** Share of the city that has to be there before the game starts. The rest streams in. */
+const START_CHUNKS = 90;
+
 export async function createGame(
   canvas: HTMLCanvasElement,
+  options: GameOptions,
   onProgress: (progress: GameEvents['progress']) => void,
 ): Promise<GameHandle> {
   const events = new Emitter<GameEvents>();
 
-  onProgress({ value: 0.1, label: 'Waking the renderer' });
+  onProgress({ value: 0.05, label: 'Waking the renderer' });
   const renderer = new WebGPURenderer({
     canvas,
     antialias: false,
@@ -36,27 +57,36 @@ export async function createGame(
   }
   renderer.shadowMap.enabled = true;
 
-  onProgress({ value: 0.5, label: 'Laying out the city' });
-  const scene = new Scene();
-  scene.background = new Color(0xf0d9b0);
-  const camera = new PerspectiveCamera(CONFIG.camera.fov, 1, CONFIG.camera.near, CONFIG.camera.far);
-  camera.position.set(0, CONFIG.camera.eyeHeight, 12);
+  onProgress({ value: 0.15, label: 'Laying out streets and canals' });
+  const city = await City.create();
+  onProgress({ value: 0.45, label: 'Building the ground to walk on' });
+  const physics = await Physics.create(city.plan);
 
-  const sun = new DirectionalLight(0xffd9a0, 4);
-  sun.position.set(30, 40, 20);
+  const scene = new Scene();
+  const haze = new Color(0xefd2a4);
+  scene.background = haze;
+  scene.fog = new FogExp2(haze, 0.00085);
+  const camera = new PerspectiveCamera(CONFIG.camera.fov, 1, CONFIG.camera.near, CONFIG.camera.far);
+  const sun = new DirectionalLight(0xffd29a, 5);
+  const sunOffset = { x: -150, y: 95, z: 90 };
   sun.castShadow = true;
-  scene.add(sun, new HemisphereLight(0xcfe4ff, 0x9a8462, 1.2));
-  const ground = new Mesh(
-    new PlaneGeometry(200, 200).rotateX(-Math.PI / 2),
-    new MeshStandardNodeMaterial({ color: 0xb9a582, roughness: 0.9 }),
+  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.camera.left = sun.shadow.camera.bottom = -110;
+  sun.shadow.camera.right = sun.shadow.camera.top = 110;
+  sun.shadow.camera.far = 420;
+  sun.shadow.normalBias = 0.25;
+  const water = new Mesh(
+    new PlaneGeometry(5200, 5200).rotateX(-Math.PI / 2),
+    new MeshStandardNodeMaterial({ color: 0x2f6f7c, roughness: 0.12, metalness: 0.1 }),
   );
-  ground.receiveShadow = true;
-  const block = new Mesh(
-    new BoxGeometry(3, 3, 3).translate(0, 1.5, 0),
-    new MeshStandardNodeMaterial({ color: 0xe8d8b8, roughness: 0.7 }),
-  );
-  block.castShadow = true;
-  scene.add(ground, block);
+  scene.add(sun, sun.target, new HemisphereLight(0xbcd8ff, 0x8d7350, 1.5), city.group, water);
+
+  const input = new Input(canvas);
+  const rig = new CameraRig(camera);
+  const player = new Player(physics, { land: (speed) => rig.land(speed), splash: () => rig.cut() });
+  player.teleport(START.x, city.plan.height.sample(START.x, START.z) + 0.1, START.z);
+  input.yaw = START.yaw;
+  input.pitch = -0.06;
 
   const resize = (): void => {
     const width = Math.max(1, window.innerWidth);
@@ -79,23 +109,42 @@ export async function createGame(
   let frames = 0;
   let worstFrame = 0;
   let statsAt = last;
+  let stats: FrameStats = {
+    fps: 0,
+    worstFrame: 0,
+    gpuTime: null,
+    drawCalls: 0,
+    triangles: 0,
+    chunks: [0, city.total],
+    memory: 0,
+    mode: player.mode,
+    speed: 0,
+    position: [0, 0, 0],
+  };
 
   const publishStats = (now: number): void => {
     const elapsed = now - statsAt;
     if (elapsed < 1000 / CONFIG.stats.updatesPerSecond) return;
-    const { x, y, z } = camera.position;
-    events.emit('stats', {
+    const { x, y, z } = player.position;
+    stats = {
       fps: (frames * 1000) / elapsed,
       worstFrame,
       gpuTime,
       drawCalls: renderer.info.render.drawCalls,
       triangles: renderer.info.render.triangles,
+      chunks: [city.loaded, city.total],
+      memory: renderer.info.memory.total / 1048576,
+      mode: player.mode,
+      speed: Math.hypot(player.velocity.x, player.velocity.y, player.velocity.z),
       position: [x, y, z],
-    });
+    };
+    events.emit('stats', stats);
     frames = 0;
     worstFrame = 0;
     statsAt = now;
   };
+
+  let debug: DebugApi | undefined;
 
   const frame = (): void => {
     if (lost) return;
@@ -105,8 +154,21 @@ export async function createGame(
     frames++;
     worstFrame = Math.max(worstFrame, delta);
 
-    const { steps } = stepper.advance(running ? delta / 1000 : 0);
-    for (let i = 0; i < steps; i++) block.rotation.y += CONFIG.loop.step * 0.3;
+    const { steps, alpha } = stepper.advance(running ? delta / 1000 : 0);
+    for (let i = 0; i < steps; i++) {
+      const intent = input.poll(CONFIG.loop.step);
+      if (!debug?.frozen) player.step(CONFIG.loop.step, intent, input.yaw, input.pitch);
+    }
+    rig.update(player, alpha, input.yaw, input.pitch, Math.min(delta / 1000, 0.1));
+    city.update(player.position.x, player.position.z);
+    // Whole texel steps keep the shadow edges still while the player moves.
+    const snap = 220 / 2048;
+    sun.target.position.set(
+      Math.round(player.position.x / snap) * snap,
+      Math.round(player.position.y),
+      Math.round(player.position.z / snap) * snap,
+    );
+    sun.position.copy(sun.target.position).add(sunOffset);
 
     const measure = !timing;
     if (measure) {
@@ -132,22 +194,47 @@ export async function createGame(
   const pause = (): void => {
     if (!running) return;
     running = false;
+    input.release();
     events.emit('paused', undefined);
   };
   const resume = (): void => {
     stepper.reset();
     last = performance.now();
     running = true;
+    input.activate();
   };
+  input.onPause = pause;
   const onVisibility = (): void => {
     if (document.hidden) pause();
   };
   document.addEventListener('visibilitychange', onVisibility);
 
-  onProgress({ value: 0.8, label: 'Preparing materials' });
+  while (city.loaded < START_CHUNKS) {
+    city.update(player.position.x, player.position.z, 8);
+    const share = city.loaded / START_CHUNKS;
+    onProgress({ value: 0.5 + 0.4 * Math.min(1, share), label: 'Raising the houses' });
+    await new Promise((resolve) => setTimeout(resolve, 4));
+  }
+
+  onProgress({ value: 0.92, label: 'Preparing materials' });
+  rig.update(player, 1, input.yaw, input.pitch, 0);
   await renderer.compileAsync(scene, camera);
+  last = performance.now();
   await renderer.setAnimationLoop(frame);
   onProgress({ value: 1, label: 'Ready' });
+
+  if (options.debug) {
+    debug = createDebugApi({
+      input,
+      player,
+      start: resume,
+      ground: (x, z) => city.plan.height.sample(x, z),
+      stats: () => stats,
+      settled: () => city.settled(player.position.x, player.position.z),
+      cut: () => rig.cut(),
+    });
+    window.game = debug;
+  }
 
   return {
     on: (type, listener) => events.on(type, listener),
@@ -159,6 +246,9 @@ export async function createGame(
       document.removeEventListener('visibilitychange', onVisibility);
       void renderer.setAnimationLoop(null);
       events.clear();
+      input.dispose();
+      physics.dispose();
+      city.dispose();
       renderer.dispose();
     },
   };
