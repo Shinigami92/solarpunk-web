@@ -368,12 +368,12 @@ function spray(
 const PAINT: Partial<Record<LayerName, (p: Painter) => void>> = {
   plane(p) {
     spray(p, {
-      twigs: 9,
-      spread: 1.25,
-      perTwig: 11,
-      leaf: { length: 0.112, width: 0.74, shape: 'palm', veins: 3 },
+      twigs: 11,
+      spread: 1.3,
+      perTwig: 15,
+      leaf: { length: 0.082, width: 0.74, shape: 'palm', veins: 3 },
       lean: 1.05,
-      fill: 16,
+      fill: 20,
     });
   },
   olive(p) {
@@ -518,11 +518,11 @@ const PAINT: Partial<Record<LayerName, (p: Painter) => void>> = {
   },
   citrus(p) {
     spray(p, {
-      twigs: 6,
-      spread: 1.05,
-      perTwig: 8,
-      leaf: { length: 0.18, width: 0.46, shape: 'ovate', veins: 4 },
-      fill: 12,
+      twigs: 8,
+      spread: 1.15,
+      perTwig: 12,
+      leaf: { length: 0.125, width: 0.46, shape: 'ovate', veins: 3 },
+      fill: 16,
     });
     p.disc(0.34, 0.42, 0.075, 0.68, true, 0.3);
     p.disc(0.66, 0.58, 0.07, 0.62, true, 0.7);
@@ -530,11 +530,11 @@ const PAINT: Partial<Record<LayerName, (p: Painter) => void>> = {
   },
   laurel(p) {
     spray(p, {
-      twigs: 7,
-      spread: 1.15,
-      perTwig: 9,
-      leaf: { length: 0.16, width: 0.42, shape: 'ovate', veins: 4 },
-      fill: 12,
+      twigs: 9,
+      spread: 1.2,
+      perTwig: 13,
+      leaf: { length: 0.112, width: 0.44, shape: 'ovate', veins: 3 },
+      fill: 16,
     });
   },
   hydrangea(p) {
