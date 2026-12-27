@@ -296,12 +296,15 @@ function findRoofTrail(buildings: readonly Lot[]): Lot[] {
 /** Creates the lookup that tells the player whether a trellis is within reach. */
 export function ladderTest(
   trellises: readonly Trellis[],
-): (x: number, y: number, z: number) => boolean {
+): (x: number, y: number, z: number, yaw: number) => boolean {
   const cells = new SpatialHash<Trellis>(16);
   for (const trellis of trellises) cells.add(trellis.x, trellis.z, trellis);
-  return (x, y, z) =>
+  return (x, y, z, yaw) =>
     cells.some(x, z, 2, (t) => {
       if (y < t.bottom - 1 || y > t.top) return false;
+      // Whoever only walks along the wall stays on the ground.
+      const away = -Math.sin(yaw) * Math.cos(t.facing) - Math.cos(yaw) * Math.sin(t.facing);
+      if (away > -0.3) return false;
       const dx = x - t.x;
       const dz = z - t.z;
       const out = dx * Math.cos(t.facing) + dz * Math.sin(t.facing);

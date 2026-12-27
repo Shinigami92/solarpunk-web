@@ -135,7 +135,7 @@ export class Director {
     const trellis = ladderTest(goals.trellises);
     const wall = wallTest(plan.lots);
     player.ladder = (x, y, z, yaw) =>
-      trellis(x, y, z) ||
+      trellis(x, y, z, yaw) ||
       (this.progress.has('vines') && this.bloom.at(x, z) > 0.3 && wall(x, y, z, yaw) !== undefined);
     player.updraft = (x, y, z) => this.updraftAt(x, y, z);
     player.awake = (x, z) => this.bloom.at(x, z);

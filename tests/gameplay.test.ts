@@ -116,6 +116,18 @@ describe('roofs', () => {
     }
     expect(stuck).toEqual([]);
   });
+
+  it('leaves people alone who only walk past a trellis', () => {
+    const ladder = ladderTest(goals.trellises);
+    for (const { x, z, bottom, facing } of goals.trellises) {
+      const at = [x + Math.cos(facing) * 0.6, bottom + 0.1, z + Math.sin(facing) * 0.6] as const;
+      const yaw = Math.atan2(Math.cos(facing), Math.sin(facing));
+      expect(ladder(...at, yaw)).toBe(true);
+      expect(ladder(...at, yaw + 0.9)).toBe(true);
+      expect(ladder(...at, yaw + Math.PI / 2)).toBe(false);
+      expect(ladder(...at, yaw - Math.PI / 2)).toBe(false);
+    }
+  });
 });
 
 describe('puzzles', () => {
