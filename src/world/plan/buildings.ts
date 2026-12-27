@@ -1,9 +1,12 @@
 import { hash, Random } from '../random.ts';
-import type { DistrictId } from './layout.ts';
+import { SITES, type DistrictId } from './layout.ts';
 import { SpatialHash, type Raster } from './raster.ts';
 import { CLEARINGS, districtAt, type Street, type WaterField } from './streets.ts';
 
 const SEED = 9091;
+
+/** Terraces are flat and can be walked on. Only they carry goals. */
+export type RoofKind = 'terrace' | 'gable' | 'dome' | 'vault';
 
 export interface Lot {
   /** Centre of the footprint. */
@@ -18,6 +21,7 @@ export interface Lot {
   /** Zero marks a garden. */
   floors: number;
   district: DistrictId;
+  roof: RoofKind;
   seed: number;
 }
 
@@ -65,6 +69,16 @@ export function lotsOverlap(a: Lot, b: Lot, gap: number): boolean {
     if (maxA <= minB || maxB <= minA) return false;
   }
   return true;
+}
+
+const GARDEN = SITES.find(({ id }) => id === 'garden')!;
+
+function pickRoof(chance: number, width: number, depth: number, x: number, z: number): RoofKind {
+  // The vine of the garden site needs a chain of flat roofs.
+  if (chance < 0.68 || Math.hypot(x - GARDEN.x, z - GARDEN.z) < 150) return 'terrace';
+  if (chance < 0.88) return 'gable';
+  const square = Math.min(width, depth) / Math.max(width, depth);
+  return square > 0.75 ? 'dome' : 'vault';
 }
 
 export function buildLots(streets: readonly Street[], ground: GroundFields): Lot[] {
@@ -137,6 +151,7 @@ export function buildLots(streets: readonly Street[], ground: GroundFields): Lot
             depth,
             floors: levels,
             district: district.id,
+            roof: pickRoof(hash(SEED + 1, lots.length) / 4294967296, w, depth, px, pz),
             seed: hash(SEED, lots.length),
           };
           if (!fits(lot)) continue;

@@ -98,6 +98,7 @@ function inside(lot: Lot, x: number, z: number, margin: number): boolean {
 export function createGoals(plan: CityPlan): Goals {
   const rng = new Random(SEED);
   const buildings = plan.lots.filter(({ floors }) => floors > 0);
+  const terraces = buildings.filter(({ roof }) => roof === 'terrace');
   const near = new SpatialHash<Lot>(32);
   for (const lot of buildings) near.add(lot.x, lot.z, lot);
   const free = (x: number, z: number, margin: number): boolean =>
@@ -131,7 +132,7 @@ export function createGoals(plan: CityPlan): Goals {
       }
     }
   }
-  for (const lot of buildings) {
+  for (const lot of terraces) {
     if (lot.floors <= 4) put('roof', lot.x, lot.y + lotHeight(lot.floors), lot.z);
   }
   for (let x = -HALF + 70; x < HALF - 70; x += 9) {
@@ -167,14 +168,14 @@ export function createGoals(plan: CityPlan): Goals {
       }
     }
   }
-  const vineLots = findRoofTrail(buildings);
+  const vineLots = findRoofTrail(terraces);
   const access = new Set<Lot>([vineLots[0]!]);
   for (const seed of seeds) {
     if (seed.place !== 'roof') continue;
     const lot = buildings.find(({ x, z }) => x === seed.x && z === seed.z);
     if (lot) access.add(lot);
   }
-  for (const lot of buildings) if (lot.seed % 5 === 0) access.add(lot);
+  for (const lot of terraces) if (lot.seed % 4 === 0) access.add(lot);
   const trellises = [...access].map((lot): Trellis => {
     const side = (lot.width / 2 - 1.1) * (lot.seed % 2 === 0 ? 1 : -1);
     const fx = Math.cos(lot.facing);

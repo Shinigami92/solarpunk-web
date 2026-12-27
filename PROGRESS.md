@@ -4,8 +4,14 @@ Read this first when starting or resuming. The task is in `prompt.md`.
 
 ## Now
 
-- **Step:** 3, gameplay loop in greybox (step 2 is done)
-- **Next action:** build seeds, green hearts and blooming, then the 5 sites with their abilities, state, saving and a basic finale, as described in `GAMEPLAY.md`. Also open the view from the start terrace, which houses block at the moment.
+- **Step:** 4, beauty corner (steps 1 to 3 are done)
+- **Next action:** main session builds sky, light, shadows, post-processing, terrain and water in `src/rendering/`. Four agents started at 01:44 and work in their own folders:
+  - architecture: `src/world/architecture/`, `lab/architecture/`, port 47931
+  - materials: `src/rendering/materials/`, `lab/materials/`, port 47932
+  - plants: `src/world/vegetation/`, `src/rendering/plants/`, `lab/plants/`, port 47933
+  - sound: `src/audio/`, `lab/audio/`, port 47934
+- **After that:** integrate their results, then an agent for street furniture, stalls, tram and boats, and one for residents
+- **Known flaws:** houses block the view from the start terrace, river banks show 2 m steps, the river gap at the western border shows the sky, toasts cover the map
 
 ## Rules to remember
 
@@ -22,9 +28,13 @@ Read this first when starting or resuming. The task is in `prompt.md`.
 - Step 2: the full 2 x 2 km greybox streams in chunks. 60 fps at 1600 x 900 in all viewpoints, GPU 1 to 6 ms. Two crossings at 60 m/s had no frame over 33 ms and stable memory (46 MB).
 - Player: walking, jumping, cycling, gliding and the return from water are tested against the real city. Climbing edges is written but has no test yet.
 
+- Step 3: complete loop in greybox with seeds, 60 hearts, 5 sites, abilities, map, saving and a basic finale. `scripts/play.ts` plays it in the browser up to the finale and a reload.
+- Climbing: a test climbs 40 trellises to the roof.
+
 ## Tools
 
 - `node scripts/render-map.ts` draws the city plan to `.screenshots/map.png`
+- `node scripts/play.ts` plays the game from start to finale
 - `node scripts/shoot.ts <label> [views]` takes screenshots and measurements, `node scripts/cross.ts` tests streaming. Both need the dev server on port 47920 (`npx vite` in the background).
 
 ## Decisions
@@ -34,6 +44,10 @@ Read this first when starting or resuming. The task is in `prompt.md`.
 - `FEATURES.md` is the triage of the AAA feature list that the user sent at about 01:25. Work through it step by step and keep its status current.
 - TypeScript stays on version 6, because `vue-tsc` can't use version 7 yet
 - Imports inside `src` end in `.ts`, so that Node can run the world generator directly (`node scripts/render-map.ts`). No parameter properties or enums in `src/world`.
+
+- The debug object is `window.debugGame`. `window.game` is the canvas, because browsers expose elements by id.
+- All static city geometry shares one vertex format and material, see `src/world/surface.ts`. The wind is in `src/rendering/wind.ts`.
+- Roofs of kind `terrace` lie exactly at `lot.y + lotHeight(floors)` and stay walkable, because goals and trellises depend on it.
 
 ## Open problems
 
