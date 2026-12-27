@@ -4,6 +4,12 @@ import { Random } from '../world/random.ts';
 import { towerVolumes, type Volume } from '../world/towers/volumes.ts';
 import type { TowerLift } from './towers.ts';
 
+interface Spot {
+  x: number;
+  y: number;
+  z: number;
+}
+
 /** A ring of light in the sky. Flying through it gives speed and wakes the streets below. */
 export interface Ring {
   id: number;
@@ -21,7 +27,8 @@ export interface Ring {
 
 export const RING_RADIUS = 5.2;
 export const RINGS_PER_TRAIL = 5;
-const TRAILS = 12;
+/** Trails between the towers. One more leads from the first heart into the city. */
+const TRAILS = 11;
 const GAP = 46;
 const DROP = 0.3;
 
@@ -83,12 +90,60 @@ class Air {
   }
 }
 
-/** Trails of rings that start at tall roofs and wind down between the towers. */
-export function createRings(plan: CityPlan, lifts: readonly TowerLift[]): Ring[] {
+type Path = Omit<Ring, 'id' | 'trail' | 'index'>[];
+
+/** Leads the very first flight from the meadow towards the nearest skyscraper. */
+function firstTrail(air: Air, from: Spot, lifts: readonly TowerLift[]): Path | undefined {
+  let best: Path | undefined;
+  let bestScore = Infinity;
+  const centre = Math.atan2(from.x, from.z);
+  for (let i = -14; i <= 14; i++) {
+    for (const bend of [-0.1, -0.05, 0, 0.05, 0.1]) {
+      for (const drop of [0.02, 0.05, 0.08, 0.11]) {
+        let yaw = centre + i * 0.05;
+        let { x, z } = from;
+        let y = from.y + 14;
+        const path: Path = [];
+        let clear = true;
+        for (let index = 0; index < RINGS_PER_TRAIL && clear; index++) {
+          const length = index === 0 ? 50 : 60;
+          yaw += index === 0 ? 0 : bend;
+          for (let t = 0; t < length && clear; t += 4) {
+            x -= Math.sin(yaw) * 4;
+            z -= Math.cos(yaw) * 4;
+            if (index > 0) y -= drop * 4;
+            if (index > 0 || t > 24) clear = air.free(x, y, z, RING_RADIUS + 1.5);
+          }
+          path.push({ x, y, z, yaw: yaw + bend / 2, pitch: index === 0 ? 0 : -drop });
+        }
+        if (!clear) continue;
+        const end = Math.min(...lifts.map(({ foot }) => Math.hypot(foot.x - x, foot.z - z)));
+        const score = end - drop * 200;
+        if (score < bestScore) {
+          bestScore = score;
+          best = path;
+        }
+      }
+    }
+  }
+  return best;
+}
+
+/**
+ * Trails of rings that start at tall roofs and wind down between the towers.
+ * The last trail starts at the first heart.
+ */
+export function createRings(plan: CityPlan, lifts: readonly TowerLift[], first: Spot): Ring[] {
   const air = new Air(plan);
   const rng = new Random(771);
   const rings: Ring[] = [];
   const starts: TowerLift[] = [];
+  const add = (path: Path): void => {
+    const trail = rings.length / RINGS_PER_TRAIL;
+    for (const [index, ring] of path.entries()) {
+      rings.push({ id: rings.length, trail, index, ...ring });
+    }
+  };
   const tall = lifts
     .filter(({ roof, foot }) => roof.y - foot.y > 78)
     .toSorted((a, b) => b.roof.y - b.foot.y - (a.roof.y - a.foot.y));
@@ -96,13 +151,13 @@ export function createRings(plan: CityPlan, lifts: readonly TowerLift[]): Ring[]
     if (rings.length >= TRAILS * RINGS_PER_TRAIL) break;
     if (starts.some(({ roof }) => Math.hypot(roof.x - lift.roof.x, roof.z - lift.roof.z) < 90))
       continue;
-    let best: Omit<Ring, 'id' | 'trail' | 'index'>[] | undefined;
+    let best: Path | undefined;
     let bestScore = -Infinity;
     for (let attempt = 0; attempt < 48; attempt++) {
       let yaw = (attempt / 48) * Math.PI * 2;
       const bend = rng.range(-0.4, 0.4);
       let { x, y, z } = lift.roof;
-      const path: Omit<Ring, 'id' | 'trail' | 'index'>[] = [];
+      const path: Path = [];
       let clear = true;
       for (let i = 0; i < RINGS_PER_TRAIL && clear; i++) {
         yaw += i === 0 ? 0 : bend;
@@ -129,11 +184,10 @@ export function createRings(plan: CityPlan, lifts: readonly TowerLift[]): Ring[]
     }
     if (!best) continue;
     starts.push(lift);
-    const trail = starts.length - 1;
-    for (const [index, ring] of best.entries()) {
-      rings.push({ id: rings.length, trail, index, ...ring });
-    }
+    add(best);
   }
+  const welcome = firstTrail(air, first, lifts);
+  if (welcome) add(welcome);
   return rings;
 }
 

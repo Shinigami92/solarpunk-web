@@ -30,7 +30,7 @@ export const CONFIG = {
     max: 30,
     /** Speed gained or lost by diving and climbing. */
     lift: 11,
-    drag: 0.012,
+    drag: 0.0085,
     sink: 1.1,
     turn: 1.9,
     /** Upward speed, seconds and forward speed of the gust over blooming ground. */

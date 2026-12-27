@@ -1,5 +1,5 @@
 import type { Player } from '../player/player.ts';
-import { DISTRICTS, SITES, type SiteId } from '../world/plan/layout.ts';
+import { DISTRICTS, SITES, START, type SiteId } from '../world/plan/layout.ts';
 import type { CityPlan } from '../world/plan/plan.ts';
 import { SpatialHash } from '../world/plan/raster.ts';
 import { districtAt } from '../world/plan/streets.ts';
@@ -103,7 +103,10 @@ export class Director {
     for (const seed of goals.seeds) this.seedCells.add(seed.x, seed.z, seed);
     for (const heart of goals.hearts) this.heartCells.add(heart.x, heart.z, heart);
     this.towers = createTowerLifts(plan);
-    this.rings = createRings(plan, this.towers);
+    const fromStart = ({ x, z }: { x: number; z: number }): number =>
+      Math.hypot(x - START.x, z - START.z);
+    const first = goals.hearts.reduce((a, b) => (fromStart(a) < fromStart(b) ? a : b));
+    this.rings = createRings(plan, this.towers, first);
     for (const ring of this.rings) this.ringCells.add(ring.x, ring.z, ring);
     this.placeControls();
     this.placeLifts();

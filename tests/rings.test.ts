@@ -45,7 +45,8 @@ describe('sky rings', () => {
   it('can be flown from the roof to the last ring on every trail', () => {
     const missed: string[] = [];
     const { director: all } = setup();
-    for (let trail = 0; trail < all.rings.length / RINGS_PER_TRAIL; trail++) {
+    // The last trail starts at the first heart and has its own test.
+    for (let trail = 0; trail < all.rings.length / RINGS_PER_TRAIL - 1; trail++) {
       const { player, director, flown } = setup();
       const rings = director.rings.filter((ring) => ring.trail === trail);
       const [first] = rings;
@@ -74,6 +75,35 @@ describe('sky rings', () => {
       if (next < rings.length) missed.push(`trail ${trail}: ${next} of ${rings.length}`);
     }
     expect(missed).toEqual([]);
+  });
+
+  it('leads the first flight from the meadow to a skyscraper', () => {
+    const { player, director, flown } = setup();
+    const rings = director.rings.slice(-RINGS_PER_TRAIL);
+    const start = (p: { x: number; z: number }): number => Math.hypot(p.x - START.x, p.z - START.z);
+    const heart = director.goals.hearts.reduce((a, b) => (start(a) < start(b) ? a : b));
+    // Players stand next to the heart, on the side of the meadow.
+    player.teleport(heart.x, plan.height.sample(heart.x, heart.z) + 0.1, heart.z);
+    player.awake = () => 1;
+    let next = 0;
+    let time = 0;
+    for (; time < 40 && next < rings.length; time += STEP) {
+      const goal = rings[next]!;
+      const { x, y, z } = player.position;
+      const yaw = Math.atan2(x - goal.x, z - goal.z);
+      const pitch = Math.atan2(goal.y - y + 0.6, Math.hypot(goal.x - x, goal.z - z)) + 0.05;
+      const jump = [0.4, 0.75].some((at) => Math.abs(time - at) < STEP / 2);
+      player.step(STEP, { ...IDLE, moveZ: 1, sprint: true, jump, jumpHeld: true }, yaw, pitch);
+      director.step(STEP, false, false, yaw);
+      while (next < rings.length && flown.includes(rings[next]!)) next++;
+    }
+    expect(next).toBe(RINGS_PER_TRAIL);
+    expect(time).toBeLessThan(25);
+    const { x, z } = rings.at(-1)!;
+    const tower = Math.min(
+      ...director.towers.map(({ foot }) => Math.hypot(foot.x - x, foot.z - z)),
+    );
+    expect(tower).toBeLessThan(120);
   });
 });
 
