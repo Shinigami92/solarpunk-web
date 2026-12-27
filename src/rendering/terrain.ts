@@ -230,7 +230,15 @@ export function createTerrainMaterial(options: TerrainOptions): MeshStandardNode
   const mossed = mix(paved, vec3(0.1, 0.17, 0.045), seam.mul(0.8));
   const petals = fallenPetals(place, street, awake, { fine, grain, medium, wide });
   // Trams run through lawn with an edge of pale stone.
-  const lawnEdge = fieldsAt(greens, place).x.toVar();
+  // The field has one value every two metres. The mean of four places turns its corners into curves.
+  const around = (x: number, z: number): Node<'float'> =>
+    fieldsAt(greens, place.add(vec2(x, z).mul(0.8))).x;
+  const lawnEdge = around(1, 1)
+    .add(around(-1, 1))
+    .add(around(1, -1))
+    .add(around(-1, -1))
+    .mul(0.25)
+    .toVar();
   const track = smoothstep(0.02, -0.02, lawnEdge.sub(road.height.mul(0.03))).toVar();
   const kerbstone = smoothstep(0.24, 0.22, lawnEdge).mul(track.oneMinus());
   const open = planted.max(track).toVar();
