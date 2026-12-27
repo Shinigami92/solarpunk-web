@@ -169,3 +169,16 @@ Still open from the review: wide empty paving in the foreground of some streets,
 Measured without agents at 06:41 (normal game, High, 1440p): 60.0 fps, no late frame. GPU at 06:59 per view: start 11.6, centre 14.9, canal 13.4, market 14.0, terraces 11.9, above 12.3 ms. Only `centre` is over the budget of 14 ms.
 
 Played after the changes to the streets (07:01 to 07:03): `scripts/play.ts` all 14 checks, the opening bot reaches the top of the first tower after 56 s, two crossings of the city without a frame over 33 ms (99th percentile 16.8 ms, 655 MB of GPU memory).
+
+## 07:25 Defects in the game logic
+
+A read-only agent looked for dead ends and lost progress. Fixed, each with a test or a run in the browser:
+
+- Rings, sun drops and records were lost when the player left in the air. Pausing saves always now, with the last safe place on the ground. Checked in the browser: leaving in mid-flight and reloading keeps the ring.
+- Puzzles that were begun started from zero after a reload. Their state is part of the save now (`puzzles` in `SaveData`). Older saves still load.
+- The back of an airship counted as a safe place, so falling into the river put the player back into empty air.
+- The garden objective and the compass pointed back to the site after the second blossom. They lead to the next blossom now.
+- A gamepad could open the pause menu and the map but not leave them (`src/ui/gamepad-menu.ts`). Tested with a simulated gamepad only.
+- Walking along a wall pulled the player up every trellis. Climbing needs a look towards the wall now.
+
+Also since 07:10: distant meadows have tufts and drifts of clover, shops glow more in the evening. The finale at 1440p takes 14.7 ms of GPU time. The production build is playable after 7.5 s with an empty cache, loads 2.25 MB and contacts no other address.
