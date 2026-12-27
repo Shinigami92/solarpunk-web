@@ -53,16 +53,18 @@ export function hexagons(place: Node<'vec2'>, size: number) {
 
 /**
  * Waves of small coloured stones with a pale border, like the promenades of the twentieth century,
- * and a ribbon of small glass tiles along the kerb. Alpha is the golden thread in the ribbon.
+ * and a ribbon of small glass tiles along the kerb. `gold` is the golden thread in the ribbon and
+ * `setts` tells where small stones and their border take the place of the slabs.
  */
 export function streetInlay(
   place: Node<'vec2'>,
+  aligned: Node<'vec2'>,
   street: Node<'float'>,
   slabs: Node<'float'>,
   steep: Node<'float'>,
   slope: Node<'float'>,
   wide: Node<'vec4'>,
-): Node<'vec4'> {
+): { color: Node<'vec3'>; gold: Node<'float'>; setts: Node<'float'> } {
   const middle = smoothstep(-1.03, -1.06, street);
   // The waves come and go, so that no street looks like the next one.
   const zone = smoothstep(-0.02, 0.02, wide.y.add(0.06));
@@ -78,15 +80,16 @@ export function streetInlay(
     .mul(Math.PI)
     .div(pace);
   const dark = step(0.5, fract(phase.div(Math.PI * 2)));
-  // Small stones in fan-shaped rows, in the warm or cool colour of the quarter.
-  const row = floor(aside.add(sin(along.mul(3.6)).mul(0.05)).div(0.14));
-  const sett = vec2(
-    along.div(0.17).add(row.mul(0.5)),
-    aside.add(sin(along.mul(3.6)).mul(0.05)).div(0.14),
-  );
+  // Small stones in rows along the slabs, in the warm or cool colour of the quarter.
+  const row = floor(aligned.y.div(0.13));
+  const sett = vec2(aligned.x.div(0.21).add(row.mul(0.5)), aligned.y.div(0.13));
   const inSett = abs(fract(sett).sub(0.5));
   const near = smoothstep(26, 9, positionView.z.negate());
-  const gap = smoothstep(0.36, 0.47, inSett.x.max(inSett.y)).mul(near);
+  const gap = smoothstep(
+    0.009,
+    0.004,
+    float(0.5).sub(inSett.x).mul(0.21).min(float(0.5).sub(inSett.y).mul(0.13)),
+  ).mul(near);
   const tone = hash(mod(floor(sett), 512))
     .sub(0.5)
     .mul(near);
@@ -102,7 +105,8 @@ export function streetInlay(
     vec3(0.42),
     joint.mul(near),
   );
-  const stone = mix(vec3(1), wave, zone.mul(middle).mul(slabs));
+  const here = zone.mul(middle).mul(slabs);
+  const stone = mix(vec3(1), wave, here);
 
   const tiles = place.div(0.045);
   const grain = hash(mod(floor(tiles), 512));
@@ -110,19 +114,27 @@ export function streetInlay(
   // Far away the joints are finer than a pixel.
   const close = smoothstep(9, 3, positionView.z.negate());
   const grout = smoothstep(0.38, 0.46, inTile.x.max(inTile.y)).mul(close).mul(0.55);
-  const curl = sin(place.x.add(place.y).mul(2.4)).mul(0.045);
+  const curl = sin(place.x.add(place.y).mul(0.9)).mul(0.03);
   // In bends the field is not a true distance. Its slope turns it into one, so lines stay narrow.
   const off = street.add(0.89).div(max(slope, 0.3)).toVar();
   const ribbon = smoothstep(0.14, 0.13, abs(off))
     .mul(smoothstep(0.55, 0.8, slope))
     // On slopes the lines of equal distance bend, so the ribbon ends before them.
     .mul(smoothstep(0.075, 0.045, steep));
-  const golden = smoothstep(0.034, 0.028, abs(off.add(curl)));
+  const golden = smoothstep(0.024, 0.017, abs(off.add(curl)));
   const glass = mix(vec3(0.3, 0.62, 0.62), vec3(0.42, 0.56, 0.72), step(0.6, grain));
   const mosaic = mix(glass, vec3(1.25, 0.98, 0.52), golden)
     .mul(grain.mul(0.5).add(0.68))
     .mul(grout.oneMinus());
-  return vec4(mix(stone, mosaic, ribbon), golden.mul(ribbon));
+  return {
+    color: mix(stone, mosaic, ribbon),
+    // On its last metres the light in the thread fades out.
+    gold: golden
+      .mul(ribbon)
+      .mul(smoothstep(0.06, 0.03, steep))
+      .mul(smoothstep(0.72, 0.95, slope)),
+    setts: here.mul(dark),
+  };
 }
 
 /** Noise that several parts of the ground share, from small to large. */

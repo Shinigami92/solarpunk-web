@@ -161,13 +161,27 @@ export function createTerrainMaterial(options: TerrainOptions): MeshStandardNode
     .mul(smoothstep(0.8, 0.9, slope))
     .toVar();
   const frame = smoothstep(0.05, 0.04, abs(street.add(1.48)).min(abs(street.add(2.06)))).mul(strip);
+  const inlay = streetInlay(
+    place,
+    aligned,
+    street,
+    isGravel.max(isHex).oneMinus(),
+    steep,
+    slope,
+    wide,
+  );
+  const setts = step(0.5, inlay.setts).toVar();
   const layer = select(
     curb.max(strip).greaterThan(0.5),
     float(surfaceId('limestone')),
     select(
       isGravel.greaterThan(0.5),
       float(surfaceId('cobble')),
-      select(isHex.greaterThan(0.5), float(surfaceId('plaster')), float(surfaceId('paving'))),
+      select(
+        isHex.max(setts).greaterThan(0.5),
+        float(surfaceId('plaster')),
+        float(surfaceId('paving')),
+      ),
     ),
   );
   const road = surfaces.sample(layer, mix(aligned, place, isHex.max(isGravel)));
@@ -186,14 +200,6 @@ export function createTerrainMaterial(options: TerrainOptions): MeshStandardNode
   const planted = step(PLANTED_HEX, hex.random)
     .mul(isHex)
     .mul(smoothstep(0.05, 0.08, hex.joint));
-  const inlay = streetInlay(
-    place,
-    street,
-    isGravel.max(isHex).oneMinus(),
-    steep,
-    slope,
-    wide,
-  ).toVar();
   // Feet polish the middle of the street, dust and damp gather along the kerb.
   const worn = medium.y.mul(0.6).add(fine.y.mul(0.4)).toVar();
   const damp = smoothstep(-1.9, -0.45, street.add(worn.mul(1.1)));
@@ -201,7 +207,8 @@ export function createTerrainMaterial(options: TerrainOptions): MeshStandardNode
   const paved = mix(
     road.albedo
       .mul(slab)
-      .mul(inlay.rgb)
+      .mul(inlay.color)
+      .mul(mix(1, 0.62, setts))
       .mul(stain)
       .mul(mix(vec3(1), vec3(0.42, 0.68, 0.66).mul(grain.z.add(1)), frame)),
     vec3(0.09, 0.1, 0.07),
@@ -263,7 +270,7 @@ export function createTerrainMaterial(options: TerrainOptions): MeshStandardNode
   const alive = smoothstep(0.55, 0.95, awake).mul(dusk);
   const seams = joint.mul(open.oneMinus()).mul(wave).mul(0.75);
   // At dusk the golden thread in the glass ribbon shows the way through every street.
-  const thread = inlay.a.mul(dusk).mul(mix(0.5, 1.5, awake).add(wave.mul(1.4)));
+  const thread = inlay.gold.mul(dusk).mul(mix(0.12, 0.4, awake).add(wave.mul(2)));
   material.emissiveNode = vec3(0.3, 1, 0.72)
     .mul(seams.add(guide.mul(wave.mul(1.6).add(0.35))))
     .mul(alive)
