@@ -109,6 +109,18 @@ function saddle(): BufferGeometry {
   return seat.translate(0, -0.365, 0.8);
 }
 
+/** Height of the eyes above the ground, and of the grips, and the way from the eyes to the grips. */
+const EYES = 1.72;
+const GRIPS = 1.28;
+const REACH = 0.7;
+/** Metres of a ride over which the slope is measured, so that kerbs don't throw the bicycle up. */
+const SLOPE_WAY = 0.8;
+const STEEPEST = 0.35;
+
+/** Height of the grips, relative to the eyes, at which both wheels stand on a slope. */
+export const gripsOn = (slope: number): number =>
+  REACH * Math.tan(slope) + GRIPS / Math.cos(slope) - EYES;
+
 /** What the player sees of the own gear: the solar wing and the bicycle. */
 export class Gear {
   readonly group = new Group();
@@ -122,6 +134,10 @@ export class Gear {
   private bicycleOut = 0;
   private turn = 0;
   private lastYaw = 0;
+  /** Slope of the ground in the direction of the bicycle, in radians, and where it was measured. */
+  private slope = 0;
+  private slopeGoal = 0;
+  private readonly measured = new Vector3();
 
   constructor() {
     this.group.add(this.wing, this.bicycle);
@@ -381,13 +397,30 @@ export class Gear {
     this.wing.scale.set(Math.max(this.wingOut, 0.05), this.wingOut, 1);
     this.wing.rotation.set(0, 0, player.lean * 1.1);
     this.bicycle.visible = this.bicycleOut > 0.01;
-    this.bicycle.position.set(0, -0.44 - (1 - this.bicycleOut) * 0.7, -0.7);
-    this.bicycle.rotation.z = player.lean * 0.5;
+    this.measureSlope(player, yaw);
+    this.slope += (this.slopeGoal - this.slope) * ease;
+    this.bicycle.position.set(0, gripsOn(this.slope) - (1 - this.bicycleOut) * 0.7, -REACH);
+    this.bicycle.rotation.set(this.slope, 0, player.lean * 0.5);
     this.steer.quaternion.setFromAxisAngle(HEAD_AXIS, this.turn);
     const way = player.groundSpeed * delta;
     for (const wheel of this.wheels) wheel.rotation.x -= way / WHEEL;
     this.crank.rotation.x -= (way / GEAR) * Math.PI * 2;
     // The feet keep the pedals level.
     for (const pedal of this.pedals) pedal.rotation.x = -this.crank.rotation.x;
+  }
+
+  /** The way of the player tells the slope, on streets as well as on bridges and ramps. */
+  private measureSlope({ position, grounded }: Player, yaw: number): void {
+    const { measured } = this;
+    const dx = position.x - measured.x;
+    const dz = position.z - measured.z;
+    const way = Math.hypot(dx, dz);
+    if (grounded && way < SLOPE_WAY) return;
+    const ahead = -Math.sin(yaw) * dx - Math.cos(yaw) * dz;
+    // Far jumps are teleports, and rolling sideways tells nothing.
+    const known = grounded && way < SLOPE_WAY * 4 && Math.abs(ahead) > way * 0.7;
+    const slope = known ? Math.atan((position.y - measured.y) / ahead) : 0;
+    this.slopeGoal = MathUtils.clamp(slope, -STEEPEST, STEEPEST);
+    measured.set(position.x, position.y, position.z);
   }
 }

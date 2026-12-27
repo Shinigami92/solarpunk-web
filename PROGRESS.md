@@ -190,11 +190,14 @@ Also since 07:10: distant meadows have tufts and drifts of clover, shops glow mo
 - Main pass: 455 draw calls in `canal`, 452 in `start`.
 - The report for 08:00 is in `REPORT.md`. Nothing new was started after 07:30.
 
-## 18:40 to 19:15 First part of the backlog
+## 18:40 to 19:25 First part of the backlog
 
 Fixed and built in one hour while a player used the same Mac, so no frame times were measured. `BACKLOG.md` lists what is done and what is left.
 
 - Loudness of an offline render at the normal setting (LUFS, about): asleep -30.5 before and -22.5 now, awake street -21.6 and -14.0, a restored site -18.6 and -13.0. The highest peak is -2.4 dB, nothing clips.
 - Quay walls had collision only on top. They reach down to the bed now, so that swimmers meet the wall they see.
 - Trunks come from the finished chunks, because placing the plants again on the main thread takes 10 ms per chunk.
+- Talks with residents take their hints from the compass, so distance and direction are true.
+- Warm air pulls with at most 2.4 m/s sideways. The pull is measured from the strength of the air 4 m to each side.
+- The bicycle takes the slope from the way of the player, because the height map doesn't know bridges. Streets rise and fall by up to 19 %.
 - `scripts/play.ts` passes all 14 checks. One test for speed (`furniture.test.ts`) failed once while the browser and the tests ran together, and passed alone.

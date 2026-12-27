@@ -7,7 +7,7 @@ Feedback from two players of the live game on 27 December 2026, sorted by priori
 - **Slow first start.** One of four loads of the live game with an empty cache took 47 s until playable, the others 10 to 12 s. The cause is unknown. Found by a measurement on 27 December 2026, not by playing.
 - **Frame times after the changes of the evening.** Nothing was measured, because a player used the same Mac. Compare with the values in `PROGRESS.md`, above all for solid tree trunks, the writing on signs and the thicker furniture.
 - **Rest of the glider lessons.** The hints explain diving, climbing and warm air now, but only as text. Teach it during the first flight, for example with collectibles that lead into rising air, and consider weak rising air from the start.
-- **Rest of the back sides.** Street furniture is covered by a test. The machines of the five sites still have some thin parts without a back side (0.5 to 4 % of the views). Stone flowers, lifts, trams and glider have their own materials and were not checked. The new bicycle doesn't tilt on slopes, so its front wheel can sink in uphill.
+- **Rest of the back sides.** Street furniture is covered by a test. The machines of the five sites still have some thin parts without a back side (0.5 to 4 % of the views). Stone flowers, lifts, trams and glider have their own materials and were not checked.
 
 ## Then: more to do and a livelier city
 
@@ -41,7 +41,7 @@ Feedback from two players of the live game on 27 December 2026, sorted by priori
 - Warm air draws the glider gently to its middle, shakes it a little, rushes louder and shows the climbed metres.
 - All 70 glass lifts end at a place with a way out, and the crowns are solid.
 - Tree trunks are solid.
-- Missing back sides of furniture, bridges and tower terraces, and a complete bicycle.
+- Missing back sides of furniture, bridges and tower terraces, and a complete bicycle that tilts with the ground.
 - The mix is about 8 dB louder at the same setting, with a slider for the music.
 - All controls in the pause menu, fullscreen with a button and F, a text size that grows with the window and can be set.
 - The compass names the mark in the middle. Sleeping stone flowers send up green light while the player carries seeds. The messages say how many seeds that are, instead of talking about a bag.
