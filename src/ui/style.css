@@ -343,6 +343,7 @@ kbd {
 .bag__seeds .icon {
   color: var(--amber);
 }
+.mark--lift,
 .mark--heart,
 .bag__hearts .icon {
   color: var(--mint);
@@ -396,10 +397,12 @@ kbd {
   font-weight: 400;
   opacity: 0.75;
 }
+.bag__seeds,
 .bag__hearts {
   position: relative;
   padding-left: 0.55rem;
 }
+.bag__seeds > svg:first-child,
 .bag__hearts > svg:first-child {
   position: absolute;
   left: 0;
@@ -409,11 +412,17 @@ kbd {
   stroke-width: 2;
   transform: rotate(-90deg);
 }
+.bag__seeds > svg:first-child circle + circle {
+  stroke: var(--amber);
+  stroke-linecap: round;
+  transition: stroke-dasharray 0.25s;
+}
 .bag__hearts > svg:first-child circle + circle {
   stroke: var(--mint);
   stroke-linecap: round;
   transition: stroke-dasharray 1.6s;
 }
+.bag__seeds .icon,
 .bag__hearts .icon {
   margin-right: 0.75rem;
 }

@@ -1,5 +1,6 @@
 import { SITES, type DistrictId, type SiteId } from '../world/plan/layout.ts';
 import { DISTRICTS } from '../world/plan/layout.ts';
+import { DROPS_PER_SEED } from './drops.ts';
 import type { Goals } from './goals.ts';
 
 export type Ability = 'sense' | 'updrafts' | 'vines' | 'lifts' | 'tram';
@@ -22,6 +23,8 @@ export interface SaveData {
   sites: SiteId[];
   /** Sky rings that were flown through. Older saves don't have them. */
   rings?: number[];
+  /** Sun drops that were collected. */
+  drops?: number[];
   /** Hints of the guide that are done. */
   learned?: { glided: number; lifts: number };
   finale: boolean;
@@ -45,6 +48,7 @@ export class Progress {
   readonly hearts = new Set<number>();
   readonly sites = new Set<SiteId>();
   readonly rings = new Set<number>();
+  readonly drops = new Set<number>();
   readonly learned = { glided: 0, lifts: 0 };
   finale = false;
   position: SaveData['position'] = null;
@@ -56,7 +60,17 @@ export class Progress {
 
   /** Seeds in the bag. */
   get carried(): number {
-    return this.seeds.size - this.hearts.size;
+    return this.seeds.size + this.grown - this.hearts.size;
+  }
+
+  /** Seeds that grew from sun drops. */
+  get grown(): number {
+    return Math.floor(this.drops.size / DROPS_PER_SEED);
+  }
+
+  /** How far the next one has grown, from 0 to 1. */
+  get growth(): number {
+    return (this.drops.size % DROPS_PER_SEED) / DROPS_PER_SEED;
   }
 
   has(ability: Ability): boolean {
@@ -102,6 +116,7 @@ export class Progress {
       hearts: [...this.hearts],
       sites: [...this.sites],
       rings: [...this.rings],
+      drops: [...this.drops],
       learned: this.learned,
       finale: this.finale,
       position: this.position,
@@ -121,6 +136,7 @@ export class Progress {
       const data = JSON.parse(storage.getItem(KEY) ?? 'null') as Partial<SaveData> | null;
       if (data?.version !== VERSION) return false;
       for (const seed of numbers(data.seeds, this.goals.seeds.length)) this.seeds.add(seed);
+      for (const drop of numbers(data.drops, 20000)) this.drops.add(drop);
       for (const heart of numbers(data.hearts, this.goals.hearts.length)) {
         if (this.carried > 0) this.hearts.add(heart);
       }

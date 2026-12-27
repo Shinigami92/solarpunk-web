@@ -5,9 +5,13 @@ import type { CityPlan } from '../plan/plan.ts';
 import { SpatialHash } from '../plan/raster.ts';
 import { CLEARINGS, districtAt } from '../plan/streets.ts';
 import { clamp, fbm2, hash, noise2, Random, smoothstep } from '../random.ts';
-import { PLANT_SIZE, type PlantKind, type PlantPlacement } from './kinds.ts';
+import { footprint } from '../street/kinds.ts';
+import { buildTracks } from '../life/tram.ts';
+import type { Furniture } from '../street/furniture.ts';
+import { PLANT_SIZE, TREE_KINDS, type PlantKind, type PlantPlacement } from './kinds.ts';
 
 const SEED = 52711;
+const ON_WALLS: ReadonlySet<PlantKind> = new Set(['ivy', 'bougainvillea', 'trailing']);
 
 /** Height of a facade. Must match the generator of the buildings. */
 export const facadeHeight = (floors: number): number => floors * 3.4 + 0.6;
@@ -23,10 +27,18 @@ interface Space {
 class Site {
   readonly plan: CityPlan;
   private readonly lots = new SpatialHash<Lot>(32);
+  private readonly objects = new SpatialHash<Furniture>(16);
+  private readonly rails = new SpatialHash<{ x: number; z: number }>(8);
 
   constructor(plan: CityPlan) {
     this.plan = plan;
     for (const lot of plan.lots) this.lots.add(lot.x, lot.z, lot);
+    for (const item of plan.furniture) {
+      if (item.kind !== 'paving') this.objects.add(item.x, item.z, item);
+    }
+    for (const { x, z } of buildTracks(plan)) {
+      for (let i = 0; i < x.length; i++) this.rails.add(x[i]!, z[i]!, { x: x[i]!, z: z[i]! });
+    }
   }
 
   /** Distance to the closest lot within the radius. Negative inside. */
@@ -38,6 +50,22 @@ class Site {
       return false;
     });
     return best;
+  }
+
+  /** Whether street furniture or a tram track already takes this place. */
+  taken(x: number, z: number, tree: boolean): boolean {
+    const wide = tree ? 2.6 : 1.7;
+    return (
+      this.rails.some(x, z, wide + 1.5, (r) => Math.hypot(r.x - x, r.z - z) < wide) ||
+      this.objects.some(x, z, 14, ({ kind, size, angle, x: fx, z: fz }) => {
+        const { hx, hz } = footprint(kind, size);
+        const c = Math.cos(angle);
+        const s = Math.sin(angle);
+        const dx = x - fx;
+        const dz = z - fz;
+        return Math.abs(dx * c + dz * s) < hx && Math.abs(dz * c - dx * s) < hz;
+      })
+    );
   }
 
   slope(x: number, z: number): number {
@@ -903,5 +931,8 @@ export function scatterChunk(
   openTrees(s);
   terraces(s);
   undergrowth(s);
-  return far ? s.plants.filter(({ kind }) => PLANT_SIZE[kind].height > 3) : s.plants;
+  const plants = s.plants.filter(
+    ({ kind, x, z }) => ON_WALLS.has(kind) || !site.taken(x, z, TREE_KINDS.includes(kind)),
+  );
+  return far ? plants.filter(({ kind }) => PLANT_SIZE[kind].height > 3) : plants;
 }

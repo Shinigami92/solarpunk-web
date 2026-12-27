@@ -20,6 +20,8 @@ export interface HudState {
   usable: boolean;
   seeds: number;
   carried: number;
+  /** How far the next seed has grown from sun drops, from 0 to 1. */
+  growth: number;
   hearts: number;
   heartTotal: number;
   sites: string[];

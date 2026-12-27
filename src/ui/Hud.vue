@@ -6,7 +6,7 @@ import GameIcon from './GameIcon.vue';
 const props = defineProps<{ game: GameHandle; state: HudState | undefined }>();
 
 const compass = useTemplateRef<HTMLElement>('compass');
-const KINDS = ['seed', 'heart', 'solar', 'wind', 'garden', 'water', 'tram'];
+const KINDS = ['seed', 'heart', 'lift', 'solar', 'wind', 'garden', 'water', 'tram'];
 /** Half of the horizontal angle that the compass shows. */
 const VIEW = 1.15;
 const POINTS = [
@@ -104,6 +104,16 @@ const bloom = computed(() =>
         <GameIcon name="ring" /> {{ state.rings }}<i>/{{ state.ringTotal }}</i>
       </span>
       <span title="Seeds in your bag" class="bag__seeds">
+        <svg viewBox="0 0 40 40" aria-hidden="true">
+          <circle cx="20" cy="20" r="17" />
+          <circle
+            cx="20"
+            cy="20"
+            r="17"
+            pathLength="100"
+            :stroke-dasharray="`${state.growth * 100} 100`"
+          />
+        </svg>
         <GameIcon name="seed" /> {{ state.carried }}
       </span>
       <span title="Blooming green hearts" class="bag__hearts">

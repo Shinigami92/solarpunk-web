@@ -173,6 +173,8 @@ export class Player {
 
     this.physics.setSnap(this.velocity.y <= 0 && this.mode !== 'glide');
     const { velocity } = this;
+    // Pressing down hard would keep the body from getting over low edges.
+    if (this.grounded && this.mode !== 'glide') velocity.y = Math.max(velocity.y, -0.5);
     const fall = velocity.y;
     this.physics.move(velocity.x * delta, velocity.y * delta, velocity.z * delta);
     const { movement } = this.physics;

@@ -7,6 +7,7 @@ import { BloomField } from './bloom.ts';
 import { ladderTest, wallTest, type Goals, type Heart, type Seed } from './goals.ts';
 import { LightChain, Sluices, Switches, VineTrail, WindHead } from './puzzles.ts';
 import { objective, type Objective } from './guide.ts';
+import { createDrops, type Drop } from './drops.ts';
 import { createRings, passes, type Ring } from './rings.ts';
 import { createTowerLifts, type TowerLift } from './towers.ts';
 import { ABILITY_OF, Progress, type Ability, type Storage } from './state.ts';
@@ -24,7 +25,7 @@ export interface Control {
 }
 
 export interface Hint {
-  kind: 'seed' | 'heart' | SiteId;
+  kind: 'seed' | 'heart' | 'lift' | SiteId;
   x: number;
   z: number;
   distance: number;
@@ -33,6 +34,10 @@ export interface Hint {
 export interface DirectorEvents {
   seed(seed: Seed): void;
   heart(heart: Heart): void;
+  /** `streak` counts drops that were collected quickly one after the other. */
+  drop(drop: Drop, streak: number): void;
+  /** Enough drops for a new seed. */
+  grown(): void;
   control(control: Control): void;
   solved(site: SiteId, ability: Ability): void;
   district(id: string, name: string): void;
@@ -47,6 +52,7 @@ export interface DirectorEvents {
 }
 
 const COLLECT_RADIUS = 1.9;
+const DROP_RADIUS = 1.9;
 const USE_RADIUS = 2.6;
 const SENSE_RADIUS = 190;
 /** Radius that wakes below a sky ring. */
@@ -72,6 +78,7 @@ export class Director {
   readonly towers: TowerLift[];
   /** Rings of light between the towers. */
   readonly rings: Ring[];
+  readonly drops: Drop[];
   /** Text for the key hint, or an empty string. */
   prompt = '';
   target: Control | Heart | undefined;
@@ -83,6 +90,9 @@ export class Director {
   private readonly seedCells = new SpatialHash<Seed>(16);
   private readonly heartCells = new SpatialHash<Heart>(16);
   private readonly ringCells = new SpatialHash<Ring>(32);
+  private readonly dropCells = new SpatialHash<Drop>(8);
+  private streak = 0;
+  private sinceDrop = Infinity;
   private walked = 0;
   private saveTimer = 0;
   private senseTimer = 0;
@@ -110,6 +120,8 @@ export class Director {
     const first = goals.hearts.reduce((a, b) => (fromStart(a) < fromStart(b) ? a : b));
     this.rings = createRings(plan, this.towers, first);
     for (const ring of this.rings) this.ringCells.add(ring.x, ring.z, ring);
+    this.drops = createDrops(plan, goals, this.towers);
+    for (const drop of this.drops) this.dropCells.add(drop.x, drop.z, drop);
     this.placeControls();
     this.placeLifts();
     // The garden at the start is awake and shows what the whole city can become.
@@ -140,7 +152,8 @@ export class Director {
       if (ring) this.bloom.add(ring.x, ring.z, RING_BLOOM, 0);
     }
     if (this.progress.finale) this.bloom.add(0, 0, 2600, 0);
-    return this.progress.seeds.size + this.progress.sites.size > 0;
+    const { seeds, sites, drops, rings } = this.progress;
+    return seeds.size + sites.size + drops.size + rings.size > 0;
   }
 
   /** Puts the puzzle of a restored site into its solved state. */
@@ -233,6 +246,7 @@ export class Director {
     const { x, y, z } = this.player.position;
     this.bloom.update(delta);
     this.collectSeeds(x, y, z);
+    this.collectDrops(delta, x, y, z);
     this.followVine(x, y, z);
     this.flyRings();
     if (this.player.mode === 'glide') this.progress.learned.glided += delta;
@@ -282,6 +296,23 @@ export class Director {
     });
   }
 
+  private collectDrops(delta: number, x: number, y: number, z: number): void {
+    const { progress } = this;
+    this.sinceDrop += delta;
+    const reach = DROP_RADIUS + Math.min(this.player.groundSpeed * 0.06, 0.9);
+    this.dropCells.some(x, z, reach, (drop) => {
+      if (progress.drops.has(drop.id)) return false;
+      if (Math.hypot(drop.x - x, drop.y - y - 1, drop.z - z) > reach) return false;
+      const { grown } = progress;
+      progress.drops.add(drop.id);
+      this.streak = this.sinceDrop < 1.6 ? this.streak + 1 : 0;
+      this.sinceDrop = 0;
+      this.events.drop?.(drop, this.streak);
+      if (progress.grown > grown) this.events.grown?.();
+      return false;
+    });
+  }
+
   /** Rings answer only to the glider. Each one pushes a little and wakes what lies below. */
   private flyRings(): void {
     const { player, progress } = this;
@@ -302,6 +333,11 @@ export class Director {
     });
   }
 
+  /** Feet of the skyscrapers whose lifts have power. */
+  private awakeLifts(): { x: number; z: number }[] {
+    return this.towers.filter((_, index) => this.liftRuns(index)).map(({ foot }) => foot);
+  }
+
   /** The next thing worth doing. */
   get objective(): Objective | undefined {
     const { progress } = this;
@@ -320,6 +356,7 @@ export class Director {
       sites: progress.sites,
       finale: progress.finale,
       site: site?.id,
+      liftReady: this.awakeLifts().length > 0,
     });
   }
 
@@ -473,6 +510,10 @@ export class Director {
             'heart',
             goals.hearts.filter((heart) => !progress.hearts.has(heart.id)),
           )
+        : []),
+      // The first ride to a sky garden is worth a hint.
+      ...(progress.learned.lifts === 0 && progress.hearts.size > 0
+        ? nearest('lift', this.awakeLifts())
         : []),
       ...SITES.filter(({ id }) => !progress.sites.has(id)).map(({ id, x: sx, z: sz }) => ({
         kind: id,

@@ -118,6 +118,7 @@ describe('guide', () => {
     rings: 0,
     sites: new Set(),
     finale: false,
+    liftReady: false,
     site: undefined,
   };
 

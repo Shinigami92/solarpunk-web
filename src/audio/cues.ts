@@ -99,6 +99,14 @@ export class Cues {
     mixer.play({ name: 'vine', bus: 'cues', gain: 0.06, rate: 1.5, place, near: 6 });
   }
 
+  /** A drop of sunlight: one small bell. A chain of them plays a run upwards. */
+  drop(streak: number): void {
+    const { mixer, music } = this;
+    const step = streak % 14;
+    const midi = chordTone(music.chord, 76, step < 8 ? step : 14 - step);
+    this.tone('glass', midi, 0.055, mixer.now, { pan: mixer.random.range(-0.2, 0.2) });
+  }
+
   /** A block wakes up: warmth from below, then a harp, leaves and glass rise with the wave. */
   plant(place?: Place): void {
     const { mixer, music } = this;

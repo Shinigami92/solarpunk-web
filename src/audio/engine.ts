@@ -305,6 +305,10 @@ export class AudioEngine {
     this.core?.cues.seed(index, place);
   }
 
+  drop(streak: number): void {
+    this.core?.cues.drop(streak);
+  }
+
   plant(place?: Place): void {
     this.core?.cues.plant(place);
   }

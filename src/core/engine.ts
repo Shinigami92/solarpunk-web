@@ -17,6 +17,8 @@ import { Motion } from '../rendering/motion.ts';
 import { refreshStill, useStillObjects } from '../rendering/still.ts';
 import { CityLife } from '../rendering/life/index.ts';
 import { Movers } from '../player/movers.ts';
+import { DROPS_PER_SEED } from '../gameplay/drops.ts';
+import { DropView } from '../rendering/drops.ts';
 import { createPrepass, Pipeline } from '../rendering/pipeline.ts';
 import { Effects } from '../rendering/effects.ts';
 import { SkyLife } from '../rendering/sky-life.ts';
@@ -129,6 +131,19 @@ export async function createGame(
       sound.audio.seed(director.progress.seeds.size);
       toast('Seed found');
     },
+    drop: ({ id }, streak) => {
+      drops.take(id);
+      sound.audio.drop(streak);
+      if (director.progress.drops.size === 1) {
+        toast('Sun drop', `${DROPS_PER_SEED} of them grow into a seed.`);
+      }
+    },
+    grown: () => {
+      const { x, y, z } = player.position;
+      motion.spark(x, y + 1.2, z, 0xffd27a, 0.6);
+      sound.audio.seed(director.progress.grown);
+      toast('A seed has grown', 'It is in your bag.');
+    },
     needSeed: () => {
       sound.audio.needSeed();
       toast('Your bag is empty', 'Look for a golden glow.');
@@ -229,9 +244,18 @@ export async function createGame(
   const effects = new Effects(fields, (place) => bloom.at(place), atmosphere.dusk, goals.seeds);
   for (const id of director.progress.seeds) effects.hideSeed(id);
   const sky = new SkyLife(director, fields, atmosphere.dusk);
+  const drops = new DropView(director.drops, atmosphere.dusk);
+  for (const id of director.progress.drops) if (director.drops[id]) drops.take(id, true);
   const gear = new Gear();
   const motion = new Motion();
-  scene.add(sky.group, effects.group, gear.group, motion.group, createSpaceElevator(atmosphere));
+  scene.add(
+    sky.group,
+    effects.group,
+    gear.group,
+    motion.group,
+    drops.mesh,
+    createSpaceElevator(atmosphere),
+  );
   const life = new CityLife(renderer, city.plan, {
     awake: (place) => bloom.at(place),
     dusk: atmosphere.dusk,
@@ -348,6 +372,7 @@ export async function createGame(
       usable: !passive,
       seeds: progress.seeds.size,
       carried: progress.carried,
+      growth: progress.growth,
       hearts: progress.hearts.size,
       heartTotal: goals.hearts.length,
       sites: [...progress.sites],
@@ -400,6 +425,7 @@ export async function createGame(
       player.mode === 'lift',
     );
     gear.update(camera, player, input.yaw, Math.min(delta / 1000, 0.1));
+    drops.update(step);
     motion.update(player, Math.min(delta / 1000, 0.1), rig.reducedMotion);
     sky.update(running ? Math.min(delta / 1000, 0.1) : 0);
     effects.update(Math.min(delta / 1000, 0.1));

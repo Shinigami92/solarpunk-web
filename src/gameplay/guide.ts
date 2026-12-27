@@ -13,6 +13,8 @@ export interface GuideState {
   finale: boolean;
   /** Site whose place the player is on, if it still waits. */
   site: SiteId | undefined;
+  /** Whether a skyscraper stands in an awake block. */
+  liftReady: boolean;
 }
 
 export interface Objective {
@@ -68,7 +70,9 @@ export function objective(state: GuideState): Objective | undefined {
   if (state.lifts === 0) {
     return {
       title: 'Up into the sky gardens',
-      text: 'Wake the block around a skyscraper, then take its glass lift to the top.',
+      text: state.liftReady
+        ? 'A glass lift is running again. The compass shows the way to it.'
+        : 'Wake the block around a skyscraper, then take its glass lift to the top.',
     };
   }
   if (state.rings < 3) {
