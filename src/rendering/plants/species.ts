@@ -151,7 +151,7 @@ const LOOKS: Record<PlantKind, Look> = {
   lavender: {
     leaf: [0x55664a, 0xa3b08a],
     dry: 0x8c8261,
-    flower: [0x6d57a8, 0xb09fe0],
+    flower: [0x5b3f9e, 0x9f86dc],
     bark: [0x6a7050, 0x8f9a70],
     through: 0.6,
     roughness: 0.75,
@@ -301,21 +301,35 @@ export const ROW = {
   leafLight: 1, // w: roughness
   dry: 2, // w: wind
   flowerA: 3, // w: share of mixed colours
-  flowerB: 4,
+  flowerB: 4, // w: 1 if single plants have copper leaves
   barkDark: 5,
   barkLight: 6,
   reach: 7, // middle level begins, its fade, far level begins, its fade
   size: 8, // radius, height, shadow distance, impostor row or -1
   clusters: 9, // first and count of the near level, first and count of the middle level
-  casters: 10, // first and count of the shadow level
+  casters: 10, // first and count of the shadow level, shapes to choose from, 1 for climbers
 } as const;
 export const ROWS = 11;
 
+/** Clusters of the first shape of a species. Its other shapes follow with the same count. */
 export interface ClusterRange {
+  variants: number;
   near: [first: number, count: number];
   middle: [first: number, count: number];
   shadow: [first: number, count: number];
 }
+
+/** Their plants grow into each other, so their colours change with the place and not per plant. */
+const CLIMBERS: ReadonlySet<PlantKind> = new Set(['ivy', 'bougainvillea', 'trailing']);
+
+/** Trees and shrubs that turn copper here and there. Copper herbs look like holes in a lawn. */
+const COPPER: ReadonlySet<PlantKind> = new Set([
+  ...TREE_KINDS,
+  'hydrangea',
+  'ivy',
+  'bougainvillea',
+  'trailing',
+]);
 
 export function createSpeciesTable(ranges: Record<PlantKind, ClusterRange>) {
   const rows: Vector4[] = [];
@@ -326,7 +340,7 @@ export function createSpeciesTable(ranges: Record<PlantKind, ClusterRange>) {
   };
   for (const kind of PLANT_KINDS) {
     const look = LOOKS[kind];
-    const { near, middle, shadow } = ranges[kind];
+    const { near, middle, shadow, variants } = ranges[kind];
     const { radius, height } = PLANT_SIZE[kind];
     const [from, far] = look.reach;
     rows.push(
@@ -334,13 +348,13 @@ export function createSpeciesTable(ranges: Record<PlantKind, ClusterRange>) {
       tint(look.leaf[1], look.roughness),
       tint(look.dry, look.wind),
       tint(look.flower[0], look.mixed ?? 0),
-      tint(look.flower[1]),
+      tint(look.flower[1], COPPER.has(kind) ? 1 : 0),
       tint(look.bark[0]),
       tint(look.bark[1]),
       new Vector4(from, from * 0.22, far, far * 0.18),
       new Vector4(radius, height, look.shadow, TREE_KINDS.indexOf(kind)),
       new Vector4(near[0], near[1], middle[0], middle[1]),
-      new Vector4(shadow[0], shadow[1], 0, 0),
+      new Vector4(shadow[0], shadow[1], variants, CLIMBERS.has(kind) ? 1 : 0),
     );
   }
   return uniformArray(rows, 'vec4');

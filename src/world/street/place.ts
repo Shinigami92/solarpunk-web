@@ -1,5 +1,5 @@
 import type { Lot } from '../plan/buildings.ts';
-import { DISTRICTS, START, type DistrictId } from '../plan/layout.ts';
+import { DISTRICTS, START, type District, type DistrictId } from '../plan/layout.ts';
 import type { CityPlan, PlannedStreet } from '../plan/plan.ts';
 import { SpatialHash } from '../plan/raster.ts';
 import { CLEARINGS, districtAt } from '../plan/streets.ts';
@@ -358,6 +358,10 @@ const SQUARES: Record<DistrictId, readonly Wish[]> = {
 /** The landmark, the rails around its northern side and the ring of the square leave a belt. */
 const BELT = { inner: 16.6, outer: 24.6 };
 
+/** Radius of the stone floor of a square. Between it and the street around it lies a lawn. */
+export const floorRadius = ({ id, square }: District): number =>
+  id === 'centre' ? BELT.outer : square - 4.9;
+
 interface Cell {
   x: number;
   z: number;
@@ -369,7 +373,8 @@ interface Cell {
 }
 
 function furnishSquare(free: FreeGround, index: number): void {
-  const { id, x, z, square } = DISTRICTS[index]!;
+  const district = DISTRICTS[index]!;
+  const { id, x, z, square } = district;
   const rng = new Random(hash(SEED, index));
   const centre = id === 'centre';
   const crossing = free.plan.streets.filter(
@@ -377,7 +382,7 @@ function furnishSquare(free: FreeGround, index: number): void {
       !closed && line.x.some((px, i) => Math.hypot(px - x, line.z[i]! - z) < square + 4),
   );
   // Paving first, so that it lies below everything
-  const outer = centre ? BELT.outer : square - 4.9;
+  const outer = floorRadius(district);
   const cuts = crossing.map(({ line, width, kind }) => {
     const cut = [kind === 'avenue' ? AISLE - 0.3 : width / 2 + 0.1];
     for (let i = 0; i < line.x.length; i++) {

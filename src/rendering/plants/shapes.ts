@@ -88,6 +88,15 @@ export class QuadList {
   }
 }
 
+/** Fills a list up to whole clusters with quads that have no size. */
+function fill(list: QuadList, quads: number): void {
+  if (list.count > quads) throw new Error(`${list.count} quads instead of ${quads}`);
+  for (let i = list.count; i < quads; i++) {
+    for (let k = 0; k < 4 * VERTEX_FLOATS; k++) list.vertices.push(0);
+    for (let k = 0; k < QUAD_FLOATS; k++) list.quads.push(0);
+  }
+}
+
 interface Card {
   pivot: Vec3;
   /** Direction in which the twig grows. */
@@ -264,12 +273,15 @@ export interface PlantShape {
   near: QuadList;
   middle: QuadList;
   shadow: QuadList;
+  /** Shapes that follow each other in each list, all with the same number of clusters. */
+  variants: number;
 }
 
 const shape = (): PlantShape => ({
   near: new QuadList(),
   middle: new QuadList(),
   shadow: new QuadList(),
+  variants: 1,
 });
 
 /** How deep a point lies inside the foliage: 0 at the outside, towards 1 in the middle. */
@@ -322,10 +334,10 @@ function crownCards(rng: Random, lobes: readonly Lobe[], options: CrownOptions):
     // Some twigs reach out of the mass, which breaks the round outline.
     const stray = !inside && rng.chance(options.stray ?? 0.16);
     const shell = inside
-      ? rng.range(0.35, 0.75)
+      ? rng.range(0.3, 0.7)
       : stray
-        ? rng.range(1.02, 1.24)
-        : rng.range(0.76, 1.02);
+        ? rng.range(1.05, 1.42)
+        : rng.range(0.62, 1.06);
     const p: Vec3 = [
       c[0] + direction[0] * r[0] * shell,
       c[1] + direction[1] * r[1] * shell,
@@ -429,7 +441,7 @@ function tree(spec: TreeSpec): PlantShape {
     path[0]!.r *= 1.75;
     path[1]!.r *= 1.18;
     // Above the fork the trunk runs out between the limbs instead of ending in a flat cut.
-    const crownTip: TubePoint[] = [0.45, 0.9, 1.3].map((up, i) => ({
+    const crownTip: TubePoint[] = [0.15, 0.3, 0.42].map((up, i) => ({
       p: add(fork, [Math.cos(turn) * 0.12 * up, up * radius * 3.2, Math.sin(turn) * 0.12 * up]),
       r: r * [0.42, 0.22, 0.03][i]!,
     }));
@@ -440,25 +452,35 @@ function tree(spec: TreeSpec): PlantShape {
     const coarse = [path[0]!, path[2]!, path[4]!, path[7]!];
     emitTube(target.middle, coarse, 5, layer, bend, { occlusion: 0.9 });
     emitTube(target.shadow, [path[0]!, path[7]!], 3, layer, bend);
+    /** Points from which more limbs can grow. */
+    const forks: TubePoint[] = [];
     for (const [i, lobe] of lobes.entries()) {
       if (i % stems !== s) continue;
       const to = add(lobe.c, [0, -lobe.r[1] * 0.25, 0]);
-      const start = path[rng.int(5, 7)]!;
-      const limb = bough(rng, start.p, to, Math.min(start.r * 0.78, r * 0.6), r * 0.05, 8, {
-        lift: 0.13,
-        wiggle,
-      });
-      emitTube(target.near, limb, 6, layer, bend, { occlusion: 0.62 });
-      emitTube(target.middle, [limb[0]!, limb[4]!, limb[8]!], 3, layer, bend, { occlusion: 0.6 });
+      const main = i < stems * 5;
+      let start = path[rng.int(i < stems * 2 ? 7 : 5, 7)]!;
+      if (!main) {
+        // Smaller limbs branch off from the closest one that is not above them.
+        const way = (point: TubePoint): number =>
+          Math.hypot(...sub(to, point.p)) + Math.max(0, point.p[1] - to[1] + 0.2) * 3;
+        start = forks.reduce((best, other) => (way(other) < way(best) ? other : best));
+      }
+      const thick = Math.min(start.r * 0.78, r * 0.6) * (lobes.length > 16 ? 0.8 : 1);
+      const limb = bough(rng, start.p, to, thick, r * 0.05, 6, { lift: 0.13, wiggle });
+      forks.push(...limb.slice(main ? 2 : 3, 6));
+      emitTube(target.near, limb, 5, layer, bend, { occlusion: 0.62 });
+      emitTube(target.middle, [limb[0]!, limb[3]!, limb[6]!], 3, layer, bend, { occlusion: 0.6 });
       for (let k = 0; k < twigs; k++) {
         const d = unit(add(randomUnit(rng), [0, 0.5, 0]));
+        // Some twigs reach out of the leaves.
+        const reach = k === 0 ? 1.3 : 0.88;
         const end: Vec3 = [
-          lobe.c[0] + d[0] * lobe.r[0] * 0.85,
-          lobe.c[1] + d[1] * lobe.r[1] * 0.85,
-          lobe.c[2] + d[2] * lobe.r[2] * 0.85,
+          lobe.c[0] + d[0] * lobe.r[0] * reach,
+          lobe.c[1] + d[1] * lobe.r[1] * reach,
+          lobe.c[2] + d[2] * lobe.r[2] * reach,
         ];
-        const from = limb[rng.int(4, 8)]!;
-        const twig = bough(rng, from.p, end, Math.max(0.018, from.r * 0.6), 0.004, 4, {
+        const from = limb[rng.int(3, 6)]!;
+        const twig = bough(rng, from.p, end, Math.max(0.018, from.r * 0.6), 0.004, 3, {
           lift: 0.1,
           wiggle: wiggle * 1.4,
         });
@@ -513,12 +535,12 @@ function cloud(
   return Array.from({ length: count }, (_, i) => {
     const t = (i + 0.5) / count;
     const angle = start + i * 2.39996 + rng.range(-0.3, 0.3);
-    const s = radius * lerp(size[0], size[1], t) * rng.range(0.82, 1.2);
+    const s = radius * lerp(size[0], size[1], t) * rng.range(0.72, 1.34);
     const y =
-      lerp(base + s * flat, top - s * flat, t ** 0.9) + rng.range(-0.05, 0.05) * (top - base);
+      lerp(base + s * flat, top - s * flat, t ** 0.9) + rng.range(-0.07, 0.07) * (top - base);
     // Wide below the middle and closing towards the top.
     const profile = Math.sqrt(Math.max(0, 1 - (Math.max(0, t - 0.18) / 0.86) ** 2));
-    const distance = Math.max(0, radius * profile - s * 0.85) * rng.range(0.78, 1.08);
+    const distance = Math.max(0, radius * profile - s * 0.85) * rng.range(0.66, 1.1);
     return {
       c: [Math.cos(angle) * distance, y, Math.sin(angle) * distance],
       r: [s, s * flat * rng.range(0.88, 1.12), s * rng.range(0.9, 1.1)],
@@ -765,6 +787,22 @@ function tuft(options: {
   return target;
 }
 
+/** Puts several shapes of one species into one. Every plant shows one of them. */
+function assortment(shapes: readonly PlantShape[]): PlantShape {
+  const target = shape();
+  target.variants = shapes.length;
+  for (const level of ['near', 'middle', 'shadow'] as const) {
+    const most = Math.max(...shapes.map((one) => one[level].count));
+    const size = Math.ceil(most / QUADS_PER_CLUSTER) * QUADS_PER_CLUSTER;
+    for (const [i, one] of shapes.entries()) {
+      for (const value of one[level].vertices) target[level].vertices.push(value);
+      for (const value of one[level].quads) target[level].quads.push(value);
+      fill(target[level], (i + 1) * size);
+    }
+  }
+  return target;
+}
+
 function wallVine(options: {
   seed: number;
   layer: LayerName;
@@ -781,33 +819,48 @@ function wallVine(options: {
   const target = shape();
   const still: Bend = () => 0.04;
   const paths: Vec3[][] = [];
-  for (let i = 0; i < 9; i++) {
+  // A few stems leave the ground close to each other and fan out. Shoots branch off from them.
+  const stems = 5;
+  for (let i = 0; i < stems + 8; i++) {
+    const shoot = i >= stems;
+    const parent = shoot ? paths[i % stems]! : undefined;
+    const fork = parent ? rng.int(2, 6) : 0;
+    const [, y0, z0] = parent ? parent[fork]! : [0, -0.1, rng.range(-0.75, 0.75)];
+    const steps = shoot ? 5 : 9;
+    const top = shoot
+      ? Math.min(height, y0 + height * rng.range(0.16, 0.4))
+      : height * [1, 0.62, 0.86, 0.5, 0.94][(i + seed) % stems]!;
+    let z = z0;
+    let drift = shoot
+      ? (rng.chance(0.5) ? 1 : -1) * rng.range(0.5, 1.1)
+      : (i / (stems - 1) - 0.5) * rng.range(0.5, 0.9);
     const points: TubePoint[] = [];
-    let z = rng.range(-0.9, 0.9);
-    let drift = rng.range(-0.35, 0.35);
-    const reach = height * rng.range(0.55, 1.02);
-    for (let k = 0; k <= 9; k++) {
-      drift += rng.range(-0.22, 0.22);
-      points.push({ p: [0.05, (reach * k) / 9 - 0.1, z], r: 0.034 * (1 - k / 12) });
-      z = clamp(z + drift * (reach / 9), -1.85, 1.85);
+    for (let k = 0; k <= steps; k++) {
+      points.push({
+        p: [0.05, lerp(y0, top, k / steps), z],
+        r: (shoot ? 0.018 : 0.034) * (1 - k / (steps + 3)),
+      });
+      drift += rng.range(-0.16, 0.16);
+      z = clamp(z + drift * ((top - y0) / steps), -1.85, 1.85);
     }
     paths.push(points.map(({ p }) => p));
-    emitTube(target.near, points, 3, layerId('barkFibre'), still, { occlusion: 0.6 });
+    emitTube(target.near, points, shoot ? 2 : 3, layerId('barkFibre'), still, { occlusion: 0.6 });
   }
   const list: Card[] = [];
   for (let i = 0; i < cards; i++) {
     // Leaves follow the stems, so the outline stays ragged and the wall shows in between.
-    const path = rng.pick(paths);
-    const f = rng.next() ** 0.85 * (path.length - 1.01);
+    const path = rng.chance(0.62) ? paths[rng.int(0, stems - 1)]! : rng.pick(paths);
+    const f = rng.next() ** 0.8 * (path.length - 1.01);
     const j = Math.floor(f);
     const on = mixVec(path[j]!, path[j + 1]!, f - j);
     const thin = 1 - 0.55 * (on[1] / height);
     const p: Vec3 = [
       0.05 + bulge * rng.next() * thin,
-      clamp(on[1] + rng.range(-0.4, 0.4), 0.1, height),
-      clamp(on[2] + rng.range(-0.55, 0.55) * thin, -2, 2),
+      clamp(on[1] + rng.range(-0.22, 0.22), 0.1, height),
+      clamp(on[2] + rng.range(-1, 1) * rng.next() * 0.62 * thin, -2, 2),
     ];
-    const s = rng.range(...size) * (0.75 + 0.25 * thin);
+    // Young leaves at the ends of the shoots are small.
+    const s = rng.range(...size) * (1.08 - 0.5 * (f / (path.length - 1)));
     const depth = (p[0] - 0.05) / bulge;
     const up = unit([0.35, rng.range(0.2, 1), rng.range(-0.7, 0.7)]);
     list.push({
@@ -834,64 +887,154 @@ function wallVine(options: {
   return target;
 }
 
+/** Strands that hang together: place along the edge, width and length in metres. */
+type Lock = readonly [z: number, width: number, length: number];
+
+/**
+ * Silhouettes of the hanging plants, each about 2 m wide. Long tails, short fringes and bare edge
+ * take turns, so that neighbours never add up to a straight hem.
+ */
+const TRAILING: readonly (readonly Lock[])[] = [
+  [
+    [-0.66, 0.5, 2.45],
+    [-0.1, 0.24, 0.8],
+    [0.72, 0.3, 1.25],
+  ],
+  [
+    [-0.7, 0.34, 0.7],
+    [0.3, 0.62, 1.7],
+  ],
+  [
+    [-0.84, 0.2, 1.1],
+    [-0.32, 0.2, 2.6],
+    [0.2, 0.42, 0.55],
+    [0.86, 0.18, 1.9],
+  ],
+  [
+    [-0.36, 0.7, 1.15],
+    [0.64, 0.26, 2.2],
+  ],
+  [
+    [-0.74, 0.26, 0.45],
+    [-0.12, 0.3, 0.9],
+    [0.58, 0.4, 0.6],
+  ],
+];
+
 function trailing(): PlantShape {
-  const rng = new Random(717);
   const target = shape();
-  const list: Card[] = [];
+  target.variants = TRAILING.length;
   const bend: Bend = (p) => clamp(-p[1] / 2.6, 0, 1) * 0.3;
-  for (let i = 0; i < 38; i++) {
-    const z = -1 + (2 * (i + rng.next())) / 38;
-    const pieces = 1 + Math.floor(3.4 * rng.next() ** 1.7);
-    const width = rng.range(0.24, 0.5);
-    const own = rng.next();
-    const threshold = rng.range(-0.5, -0.1);
-    const face = unit([1, 0, rng.range(-0.5, 0.5)]);
-    let p: Vec3 = [rng.range(0.02, 0.22), 0.14, z];
-    for (let k = 0; k < pieces; k++) {
-      const next: Vec3 = [
-        p[0] + (k === 0 ? 0.12 : 0.015),
-        p[1] - 0.58,
-        p[2] + rng.range(-0.05, 0.05),
-      ];
-      list.push({
-        pivot: next,
-        up: sub(p, next),
-        face,
-        soft: unit([1, 0.5, face[2] * 0.5]),
-        width: width * (1 - 0.12 * k),
-        height: 0.68,
-        chained: true,
-        layer: layerId(k === pieces - 1 ? 'trailingTip' : 'trailing'),
-        kind: LEAF,
-        occlusion: rng.range(0.75, 1),
-        threshold: threshold + k * 0.16,
-        flutter: 0.5,
-        random: own,
-        curl: 0.03,
-      });
-      p = next;
-    }
-  }
-  // Foliage on the edge from which the strands hang.
-  for (let i = 0; i < 34; i++) {
-    const s = rng.range(0.32, 0.5);
-    const up = unit([rng.range(-0.1, 0.9), 0.8, rng.range(-0.5, 0.5)]);
-    list.push({
-      pivot: [rng.range(-0.12, 0.16), rng.range(-0.05, 0.12), rng.range(-1.05, 1.05)],
-      up,
-      face: unit([1, 0.8, rng.range(-0.8, 0.8)]),
-      soft: unit([0.7, 1, 0]),
-      width: s,
-      height: s,
-      layer: layerId('laurel'),
-      kind: LEAF,
-      occlusion: rng.range(0.6, 1),
-      threshold: rng.range(-0.8, 0.3),
-      flutter: 0.7,
-      random: rng.next(),
+  for (const [variant, locks] of TRAILING.entries()) {
+    const rng = new Random(717 + variant * 31);
+    const near: Card[] = [];
+    const middle: Card[] = [];
+    const area = locks.reduce((sum, [, width, length]) => sum + width * (length + 0.5), 0);
+    const strands = locks.flatMap((lock) => {
+      const count = Math.max(3, Math.round((25 * lock[1] * (lock[2] + 0.5)) / area));
+      return Array.from({ length: count }, (_, i) => ({ lock, u: ((i + 0.5) / count) * 2 - 1 }));
     });
+    for (const [i, { lock, u }] of strands.entries()) {
+      // Every second strand hangs further back, in the shade of the others.
+      const back = i % 2 === 1;
+      const [z0, width, reach] = lock;
+      const taper = 1 - 0.5 * Math.abs(u) ** 1.4;
+      const long = Math.max(0.28, reach * taper * rng.range(0.42, 1.08) * (back ? 0.8 : 1));
+      const pieces = Math.max(1, Math.round(long / 0.62));
+      const step = long / pieces;
+      const wide = rng.range(0.15, 0.3) * (back ? 1.15 : 1);
+      const own = rng.next();
+      const threshold = rng.range(-0.5, -0.1);
+      const face = unit([1, 0, rng.range(-0.55, 0.55)]);
+      const occlusion = back ? rng.range(0.34, 0.52) : rng.range(0.78, 1);
+      const drift = rng.range(-0.07, 0.07) - u * 0.02;
+      let p: Vec3 = [
+        back ? rng.range(0, 0.07) : rng.range(0.12, 0.26),
+        rng.range(-0.06, 0.04),
+        z0 + (u * width) / 2 + rng.range(-0.04, 0.04),
+      ];
+      const start = p;
+      for (let k = 0; k < pieces; k++) {
+        const next: Vec3 = [
+          p[0] + (k === 0 ? 0.1 : 0.012),
+          p[1] - step,
+          p[2] + drift + rng.range(-0.05, 0.05),
+        ];
+        const tip = k === pieces - 1;
+        const height = step * 1.14;
+        near.push({
+          pivot: next,
+          up: sub(p, next),
+          face,
+          soft: unit([1, 0.5, face[2] * 0.7 + u * 0.35]),
+          width: wide * (1 - 0.1 * k),
+          height,
+          chained: true,
+          layer: layerId(tip ? 'trailingTip' : 'trailing'),
+          kind: LEAF,
+          occlusion: occlusion * lerp(0.82, 1, Math.min(1, k / 2)),
+          threshold: threshold + k * 0.13,
+          flutter: 0.5,
+          random: own,
+          curl: 0.03,
+          // Short pieces show a part of the texture, so that leaves keep their size.
+          span: [1, 1 - clamp(height / 0.7, 0.45, 1)],
+        });
+        p = next;
+      }
+      const parts = long > 1.3 ? 2 : 1;
+      for (let k = 0; k < parts; k++) {
+        const from = mixVec(start, p, k / parts);
+        const to = mixVec(start, p, (k + 1) / parts);
+        const [card] = near.slice(-1);
+        middle.push({
+          ...card!,
+          pivot: to,
+          up: sub(from, to),
+          width: wide * 1.2,
+          height: (long / parts) * 1.06,
+          occlusion,
+          layer: layerId(k === parts - 1 ? 'trailingTip' : 'trailing'),
+          span: [1, 1 - clamp(long / parts / 0.7, 0.45, 1)],
+        });
+      }
+    }
+    // Foliage on the edge from which the strands hang, with gaps between the locks.
+    const span = locks.reduce((sum, [, width]) => sum + width + 0.12, 0);
+    for (const [z0, width] of locks) {
+      const count = Math.round((44 * (width + 0.12)) / span);
+      for (let i = 0; i < count; i++) {
+        const s = rng.range(0.2, 0.4);
+        const up = unit([rng.range(-0.1, 0.9), 0.8, rng.range(-0.7, 0.7)]);
+        const card: Card = {
+          pivot: [
+            rng.range(-0.1, 0.18),
+            rng.range(-0.16, 0.04),
+            z0 + (((i + rng.next()) / count) * 2 - 1) * 0.56 * (width + 0.1),
+          ],
+          up,
+          face: unit([1, 0.8, rng.range(-0.8, 0.8)]),
+          soft: unit([0.7, 1, 0]),
+          width: s,
+          height: s,
+          layer: layerId('laurel'),
+          kind: LEAF,
+          occlusion: rng.range(0.6, 1),
+          threshold: rng.range(-0.8, 0.3),
+          flutter: 0.7,
+          random: rng.next(),
+        };
+        near.push(card);
+        if (i % 2 === 0) middle.push(card);
+      }
+    }
+    for (const card of near) emitCard(target.near, card, bend);
+    for (const card of middle) {
+      emitCard(target.middle, card, bend, card.layer === layerId('laurel') ? 1.45 : 1);
+    }
+    fill(target.near, (variant + 1) * 2 * QUADS_PER_CLUSTER);
+    fill(target.middle, (variant + 1) * QUADS_PER_CLUSTER);
   }
-  emitLevels(target, list, bend, 34, 16);
   return target;
 }
 
@@ -1081,28 +1224,34 @@ export function buildShapes(): Record<PlantKind, PlantShape> {
       seed: 101,
       height: 14.5,
       trunk: { radius: 0.36, top: 4.6, lean: 0.35, bark: 'barkMottled' },
-      lobes: (rng) => cloud(rng, 19, 4, 14.4, 5.5, [0.33, 0.3], 0.8),
-      crown: { cards: 2300, size: [0.72, 1.15], layers: leaf('plane'), flutter: 1.1 },
-      middle: 560,
-      shadow: 130,
-      twigs: 5,
+      lobes: (rng) => cloud(rng, 33, 4, 14.3, 5.5, [0.225, 0.19], 0.74),
+      crown: {
+        cards: 1950,
+        size: [0.62, 1.05],
+        layers: leaf('plane'),
+        flutter: 1.1,
+        stray: 0.2,
+      },
+      middle: 720,
+      shadow: 150,
+      twigs: 3,
     }),
     olive: tree({
       seed: 202,
       height: 5.4,
       trunk: { radius: 0.34, top: 1.5, lean: 0.42, stems: 2, bark: 'barkRough' },
-      lobes: (rng) => cloud(rng, 13, 1.55, 5.35, 2.9, [0.36, 0.34], 0.88),
+      lobes: (rng) => cloud(rng, 22, 1.6, 5.3, 2.9, [0.25, 0.23], 0.8),
       crown: {
-        cards: 1750,
-        size: [0.5, 0.86],
+        cards: 1450,
+        size: [0.42, 0.76],
         layers: leaf('olive'),
         rise: 0.45,
         flutter: 1,
         stray: 0.3,
       },
-      middle: 400,
-      shadow: 110,
-      twigs: 5,
+      middle: 520,
+      shadow: 120,
+      twigs: 3,
       wiggle: 0.13,
     }),
     cypress: cypress(),
@@ -1110,10 +1259,10 @@ export function buildShapes(): Record<PlantKind, PlantShape> {
       seed: 404,
       height: 6.4,
       trunk: { radius: 0.2, top: 1.7, lean: 0.12, bark: 'barkBanded' },
-      lobes: (rng) => cloud(rng, 13, 2, 6.4, 3.75, [0.33, 0.29], 0.72),
+      lobes: (rng) => cloud(rng, 24, 2, 6.35, 3.75, [0.23, 0.2], 0.7),
       crown: {
-        cards: 1850,
-        size: [0.5, 0.85],
+        cards: 1600,
+        size: [0.44, 0.78],
         layers: [
           { layer: 'blossom', share: 0.82, kind: FLOWER, sleeping: 'cherryLeaf' },
           { layer: 'cherryLeaf', share: 0.18, kind: LEAF },
@@ -1121,9 +1270,9 @@ export function buildShapes(): Record<PlantKind, PlantShape> {
         rise: 0.2,
         inner: 0.1,
       },
-      middle: 430,
-      shadow: 110,
-      twigs: 6,
+      middle: 540,
+      shadow: 120,
+      twigs: 3,
       wiggle: 0.09,
     }),
     jacaranda: tree({
@@ -1137,24 +1286,24 @@ export function buildShapes(): Record<PlantKind, PlantShape> {
           9.4,
           4.8,
           [
-            { count: 7, at: 0.25, reach: 0.68, size: 0.31 },
-            { count: 5, at: 0.68, reach: 0.4, size: 0.32 },
-            { count: 1, at: 0.92, reach: 0.05, size: 0.32 },
+            { count: 11, at: 0.2, reach: 0.76, size: 0.215 },
+            { count: 8, at: 0.55, reach: 0.52, size: 0.22 },
+            { count: 5, at: 0.85, reach: 0.24, size: 0.22 },
           ],
           0.6,
         ),
       crown: {
-        cards: 1900,
-        size: [0.62, 1.05],
+        cards: 1650,
+        size: [0.54, 0.95],
         layers: [
           { layer: 'jacaranda', share: 0.72, kind: FLOWER, sleeping: 'jacarandaLeaf' },
           { layer: 'jacarandaLeaf', share: 0.28, kind: LEAF },
         ],
         rise: 0.4,
       },
-      middle: 440,
-      shadow: 120,
-      twigs: 5,
+      middle: 560,
+      shadow: 130,
+      twigs: 3,
       wiggle: 0.08,
     }),
     willow: willow(),
@@ -1169,23 +1318,23 @@ export function buildShapes(): Record<PlantKind, PlantShape> {
           13,
           4.9,
           [
-            { count: 8, at: 0.2, reach: 0.66, size: 0.32 },
-            { count: 5, at: 0.62, reach: 0.34, size: 0.34 },
-            { count: 1, at: 0.8, reach: 0.02, size: 0.34 },
+            { count: 12, at: 0.15, reach: 0.74, size: 0.22 },
+            { count: 8, at: 0.5, reach: 0.44, size: 0.235 },
+            { count: 3, at: 0.85, reach: 0.14, size: 0.24 },
           ],
-          0.42,
+          0.46,
         ),
       crown: {
-        cards: 2300,
-        size: [0.46, 0.76],
+        cards: 1900,
+        size: [0.44, 0.74],
         layers: leaf('pine'),
         rise: 0.75,
         inner: 0.08,
         flutter: 0.5,
       },
-      middle: 560,
-      shadow: 120,
-      twigs: 5,
+      middle: 660,
+      shadow: 130,
+      twigs: 3,
       wiggle: 0.05,
     }),
     citrus: tree({
@@ -1199,14 +1348,15 @@ export function buildShapes(): Record<PlantKind, PlantShape> {
           3.8,
           1.75,
           [
-            { count: 5, at: 0.3, reach: 0.45, size: 0.5 },
-            { count: 3, at: 0.72, reach: 0.25, size: 0.48 },
+            { count: 7, at: 0.2, reach: 0.58, size: 0.36 },
+            { count: 5, at: 0.55, reach: 0.44, size: 0.36 },
+            { count: 3, at: 0.88, reach: 0.2, size: 0.34 },
           ],
-          0.88,
+          0.86,
         ),
       crown: {
-        cards: 1150,
-        size: [0.4, 0.62],
+        cards: 950,
+        size: [0.34, 0.56],
         layers: [
           { layer: 'laurel', share: 0.62, kind: LEAF },
           { layer: 'citrus', share: 0.38, kind: LEAF },
@@ -1280,12 +1430,12 @@ export function buildShapes(): Record<PlantKind, PlantShape> {
     lavender: tuft({
       seed: 333,
       layer: 'lavender',
-      cards: 30,
-      radius: 0.34,
-      size: [0.62, 0.86],
-      aspect: 0.85,
-      lean: 0.75,
-      middle: 9,
+      cards: 64,
+      radius: 0.36,
+      size: [0.56, 0.86],
+      aspect: 0.4,
+      lean: 0.72,
+      middle: 26,
     }),
     fern: fern(),
     broom: tuft({
@@ -1298,27 +1448,35 @@ export function buildShapes(): Record<PlantKind, PlantShape> {
       lean: 0.62,
       middle: 12,
     }),
-    ivy: wallVine({
-      seed: 555,
-      layer: 'ivy',
-      cards: 620,
-      height: 6,
-      size: [0.42, 0.7],
-      bulge: 0.3,
-      middle: 130,
-      shadow: 40,
-    }),
-    bougainvillea: wallVine({
-      seed: 666,
-      layer: 'bougainvillea',
-      cards: 560,
-      height: 5,
-      size: [0.45, 0.75],
-      flower: true,
-      bulge: 0.5,
-      middle: 125,
-      shadow: 40,
-    }),
+    ivy: assortment(
+      [555, 556, 559].map((seed) =>
+        wallVine({
+          seed,
+          layer: 'ivy',
+          cards: 560,
+          height: 6,
+          size: [0.34, 0.66],
+          bulge: 0.3,
+          middle: 190,
+          shadow: 40,
+        }),
+      ),
+    ),
+    bougainvillea: assortment(
+      [666, 667].map((seed) =>
+        wallVine({
+          seed,
+          layer: 'bougainvillea',
+          cards: 520,
+          height: 5,
+          size: [0.38, 0.7],
+          flower: true,
+          bulge: 0.42,
+          middle: 190,
+          shadow: 40,
+        }),
+      ),
+    ),
     trailing: trailing(),
     reed: tuft({
       seed: 777,

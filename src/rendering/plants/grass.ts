@@ -22,7 +22,6 @@ import {
   length,
   Loop,
   max,
-  min,
   mix,
   normalize,
   positionPrevious,
@@ -47,10 +46,12 @@ import {
   BufferGeometry,
   Color,
   DataTexture,
+  DataUtils,
   DoubleSide,
   FloatType,
   Frustum,
   Group,
+  HalfFloatType,
   IndirectStorageBufferAttribute,
   LinearFilter,
   Matrix4,
@@ -67,12 +68,11 @@ import {
   type PerspectiveCamera,
   type WebGPURenderer,
 } from 'three/webgpu';
-import type { Lot } from '../../world/plan/buildings.ts';
-import { TERRAIN_HALF } from '../../world/plan/layout.ts';
+import { DISTRICTS, TERRAIN_HALF } from '../../world/plan/layout.ts';
 import type { CityPlan } from '../../world/plan/plan.ts';
-import { CELL, SIDE } from '../../world/plan/raster.ts';
-import { CLEARINGS } from '../../world/plan/streets.ts';
-import { RAILS } from '../../world/life/greens.ts';
+import { CELL, SIDE, stampSegment } from '../../world/plan/raster.ts';
+import { buildTracks, GAUGE, TRACK } from '../../world/life/tram.ts';
+import { floorRadius } from '../../world/street/place.ts';
 import { fieldsAt, HEX_SIZE, hexagons, PLANTED_HEX } from '../paving.ts';
 import { distanceToLot, grassGrowth } from '../../world/vegetation/scatter.ts';
 import { sway } from '../wind.ts';
@@ -122,13 +122,14 @@ const grassTone = Fn(([place, awake]: [V2, F]) => {
  * without a visible border. `awake` is the value from the bloom map.
  */
 export const grassGroundColor = Fn(([place, awake]: [V2, F]) => {
-  // Close to the camera the ground lies in the shade of the blades above it.
+  // Close to the camera the ground lies in the shade of the blades above it. It must not get much
+  // darker than their feet, otherwise it shows between them.
   const shade = smoothstep(7, 32, length(place.sub(cameraPosition.xz)))
-    .mul(0.62)
-    .add(0.38);
+    .mul(0.4)
+    .add(0.6);
   // Leaf light is warmer than light on earth, see LeafLighting. This is its average.
   return grassTone(place, awake)
-    .mul(vec3(0.86, 1.02, 0.54))
+    .mul(vec3(0.94, 1.04, 0.5))
     .mul(shade);
 });
 
@@ -153,8 +154,8 @@ interface Layer {
 }
 
 const LAYERS: readonly Layer[] = [
-  { side: 416, spacing: 0.035, capacity: 80000, fade: [-2, -1, 4, 7.2], width: 0.0031 },
-  { side: 512, spacing: 0.074, capacity: 80000, fade: [3, 6.6, 12, 18.8], width: 0.0062 },
+  { side: 416, spacing: 0.035, capacity: 80000, fade: [-2, -1, 4, 7.2], width: 0.0042 },
+  { side: 512, spacing: 0.074, capacity: 80000, fade: [3, 6.6, 12, 18.8], width: 0.0074 },
   { side: 400, spacing: 0.305, capacity: 80000, fade: [10.5, 18, 40, 61], width: 0.014 },
   { side: 176, spacing: 0.62, capacity: 16000, fade: [-2, -1, 34, 54], width: 0.02 },
 ];
@@ -167,46 +168,89 @@ const BLADES_PER_INSTANCE = 8;
 const TUFT = 0.23;
 const FLOATS_PER_BLADE = 12;
 
-/** Distance to everything that keeps grass away, and the height, as one texture for the GPU. */
+/** Calls back for all cells of the terrain around a place. */
+function stamp(
+  x: number,
+  z: number,
+  radius: number,
+  visit: (cell: number, x: number, z: number) => void,
+): void {
+  const from = (value: number): number =>
+    Math.max(0, Math.floor((value - radius + TERRAIN_HALF) / CELL));
+  const to = (value: number): number =>
+    Math.min(SIDE - 1, Math.ceil((value + radius + TERRAIN_HALF) / CELL));
+  for (let iz = from(z); iz <= to(z); iz++) {
+    for (let ix = from(x); ix <= to(x); ix++) {
+      visit(iz * SIDE + ix, ix * CELL - TERRAIN_HALF, iz * CELL - TERRAIN_HALF);
+    }
+  }
+}
+
+/** Height and distance to streets and water as one texture for the GPU. */
 function groundTexture(plan: CityPlan): DataTexture {
   const data = new Float32Array(SIDE * SIDE * 2);
-  const { height, streetEdge, water, lots } = plan;
+  const { height, streetEdge, water } = plan;
   for (let i = 0; i < SIDE * SIDE; i++) {
     data[i * 2] = height.data[i]!;
     data[i * 2 + 1] = Math.min(20, streetEdge.data[i]! - 0.15, water.edge.data[i]! - 0.7);
   }
-  const stamp = (
-    x: number,
-    z: number,
-    radius: number,
-    distance: (x: number, z: number) => number,
-  ) => {
-    const from = (value: number): number =>
-      Math.max(0, Math.floor((value - radius + TERRAIN_HALF) / CELL));
-    const to = (value: number): number =>
-      Math.min(SIDE - 1, Math.ceil((value + radius + TERRAIN_HALF) / CELL));
-    for (let iz = from(z); iz <= to(z); iz++) {
-      for (let ix = from(x); ix <= to(x); ix++) {
-        const at = (iz * SIDE + ix) * 2 + 1;
-        const value = distance(ix * CELL - TERRAIN_HALF, iz * CELL - TERRAIN_HALF);
-        data[at] = Math.min(data[at]!, value);
-      }
-    }
-  };
-  const around = (lot: Lot): void =>
-    stamp(
-      lot.x,
-      lot.z,
-      Math.hypot(lot.width, lot.depth) / 2 + 5,
-      (x, z) => distanceToLot(lot, x, z) - 0.1,
-    );
-  for (const lot of lots) if (lot.floors > 0) around(lot);
-  for (const { id, x, z, radius } of CLEARINGS) {
-    if (!id.startsWith('square-')) continue;
-    stamp(x, z, radius + 4, (px, pz) => Math.hypot(px - x, pz - z) - radius);
-  }
   const result = new DataTexture(data, SIDE, SIDE, RGFormat, FloatType);
   result.minFilter = result.magFilter = NearestFilter;
+  result.needsUpdate = true;
+  return result;
+}
+
+/** Half the width of the stone in which a rail lies. */
+const BED = 0.17;
+/** The floor of a square covers this much of the edges of an avenue that runs through it. */
+const FLOOR_OVERLAP = 3.3;
+/** Width of the floor around the landmark, whose base covers the rest of the avenues. */
+const FLOOR_RING = 9.2;
+
+/**
+ * Distance to the middle between the two tracks of a street, with a sign for the side, and the
+ * distance to the next house or floor of a square. The values run straight through rails and walls.
+ * The smallest of several distances would have a bend in narrow strips, which a cell of 2 m can't
+ * show. Houses and floors share a value because they never stand close to each other.
+ */
+function edgeTexture(plan: CityPlan): DataTexture {
+  const reach = 8;
+  const track = new Float32Array(SIDE * SIDE).fill(reach);
+  const house = new Float32Array(SIDE * SIDE).fill(reach);
+  for (const line of buildTracks(plan)) {
+    for (let i = 0; i < line.x.length - 1; i++) {
+      const ax = line.x[i]!;
+      const az = line.z[i]!;
+      const dx = line.x[i + 1]! - ax;
+      const dz = line.z[i + 1]! - az;
+      stampSegment(line, i, reach, (cell, distance) => {
+        if (distance >= Math.abs(track[cell]!)) return;
+        const x = (cell % SIDE) * CELL - TERRAIN_HALF - ax;
+        const z = Math.floor(cell / SIDE) * CELL - TERRAIN_HALF - az;
+        track[cell] = dx * z - dz * x < 0 ? -distance : distance;
+      });
+    }
+  }
+  for (const lot of plan.lots) {
+    if (lot.floors === 0) continue;
+    stamp(lot.x, lot.z, Math.hypot(lot.width, lot.depth) / 2 + 5, (cell, x, z) => {
+      house[cell] = Math.min(house[cell]!, distanceToLot(lot, x, z));
+    });
+  }
+  for (const district of DISTRICTS) {
+    const radius = floorRadius(district);
+    stamp(district.x, district.z, radius + reach, (cell, x, z) => {
+      const distance = Math.hypot(x - district.x, z - district.z) - radius;
+      house[cell] = Math.min(house[cell]!, distance);
+    });
+  }
+  const data = new Uint16Array(SIDE * SIDE * 2);
+  for (let i = 0; i < SIDE * SIDE; i++) {
+    data[i * 2] = DataUtils.toHalfFloat(track[i]!);
+    data[i * 2 + 1] = DataUtils.toHalfFloat(house[i]!);
+  }
+  const result = new DataTexture(data, SIDE, SIDE, RGFormat, HalfFloatType);
+  result.minFilter = result.magFilter = LinearFilter;
   result.needsUpdate = true;
   return result;
 }
@@ -295,7 +339,8 @@ export class GrassField {
     this.density.value = options.density ?? 1;
     const ground = groundTexture(plan);
     const growth = growthTexture();
-    this.disposables.push(ground, growth);
+    const edges = edgeTexture(plan);
+    this.disposables.push(ground, growth, edges);
     const geometries = [bladeGeometry(4), bladeGeometry(3), bladeGeometry(1), flowerGeometry()];
     const args = new Uint32Array(LAYERS.length * 5);
     for (const [i, geometry] of geometries.entries()) args[i * 5] = geometry.index!.count;
@@ -313,7 +358,7 @@ export class GrassField {
         4,
       );
       buffers.push(blades);
-      this.kernels.push(this.placeKernel(i, layer, blades, ground, growth, options));
+      this.kernels.push(this.placeKernel(i, layer, blades, { ground, growth, edges }, options));
       const geometry = geometries[i]!;
       geometry.setIndirect(this.args, i * 5 * 4);
       const material =
@@ -357,8 +402,7 @@ export class GrassField {
     index: number,
     layer: Layer,
     blades: StorageBufferAttribute,
-    ground: DataTexture,
-    growth: DataTexture,
+    { ground, growth, edges }: Record<'ground' | 'growth' | 'edges', DataTexture>,
     { awake, fields, greens }: GrassFieldOptions,
   ): Node {
     const { side, spacing, capacity, fade, width } = layer;
@@ -442,26 +486,32 @@ export class GrassField {
       const c = g01.toVar();
       const e = g11.toVar();
       const here = mix(mix(a, b, f.x), mix(c, e, f.x), f.y).toVar();
-      const clear = here.y.toVar();
+      const edge = texture(edges, place.div(CELL * SIDE).add(0.5)).rg.toVar();
+      const clear = here.y.min(edge.y.sub(0.06)).toVar();
       const ragged = random(3).toVar();
       if (fields && greens) {
         // A slab is open if nothing but the street keeps the grass away.
         If(clear.lessThan(-0.4), () => {
           const field = fieldsAt(fields, place).toVar();
+          const crossing = field.x.lessThan(-FLOOR_OVERLAP).and(edge.y.greaterThan(-FLOOR_RING));
+          const paved = here.y
+            .greaterThan(field.x.sub(0.3))
+            .and(edge.y.greaterThan(0.06).or(crossing))
+            .toVar();
           const hex = hexagons(place, HEX_SIZE);
           const open = hex.random
             .greaterThan(PLANTED_HEX)
             .and(hex.joint.greaterThan(0.085))
             .and(field.w.lessThan(0.5))
-            .and(clear.greaterThan(field.x.sub(0.3)));
+            .and(paved);
           If(open, () => {
             clear.assign(0.75);
           });
           // It is mown, so that the rails stay visible.
           const lawn = fieldsAt(greens, place).xy.toVar();
-          const beside = min(lawn.y.sub(RAILS[0]).abs(), lawn.y.sub(RAILS[1]).abs());
-          const grows = lawn.x.lessThan(ragged.mul(-0.12).sub(0.02)).and(beside.greaterThan(0.2));
-          If(grows.and(clear.greaterThan(field.x.sub(0.3))), () => {
+          const beside = edge.x.abs().sub(TRACK).abs().sub(GAUGE).abs();
+          const grows = lawn.x.lessThan(ragged.mul(-0.08)).and(beside.greaterThan(BED));
+          If(grows.and(paved), () => {
             clear.assign(0.31);
           });
         });
@@ -503,15 +553,15 @@ export class GrassField {
         .add(0.5)
         .toVar();
       // Mown next to the paths, higher in the open.
-      const lush = smoothstep(0, 1.8, clear).mul(0.55).add(0.45);
+      const lush = smoothstep(0, 1.5, clear).mul(0.45).add(0.55);
       const thin = smoothstep(fade[0], fade[1], d)
         .mul(smoothstep(fade[3], fade[2], d))
         .toVar();
       const keep = random(5).toVar();
       const share = this.density
         .mul(mix(0.45, 1, smoothstep(0, 0.5, grown)))
-        .mul(mix(0.7, 1, smoothstep(0.02, 0.3, wild)));
-      const high = mix(0.125, 0.4, wild)
+        .mul(mix(0.7, 1, smoothstep(0.02, 0.12, wild)));
+      const high = mix(0.15, 0.4, wild)
         .mul(mix(0.7, 1.25, clump))
         .mul(mix(0.65, 1.15, random(6)))
         .mul(lush)
@@ -550,6 +600,10 @@ export class GrassField {
         Return();
       });
       const at = slot.mul(3).toVar();
+      // Mown grass is broad and dense, so that no ground shows between its short blades.
+      const wide = float(width)
+        .mul(mix(0.75, 1.3, random(10)))
+        .mul(index === FLOWER_LAYER ? float(1) : mix(1.75, 1, smoothstep(0.08, 0.3, high)));
       const shrink = index >= FLOWER_LAYER - 1 ? smoothstep(fade[3], fade[2], d) : float(1);
       out.element(at).assign(vec4(position, high.mul(shrink)));
       out.element(at.add(1)).assign(
@@ -561,9 +615,7 @@ export class GrassField {
           mix(0.3, 1.05, random(9)).mul(mix(0.7, 1.2, fromHeart)),
         ),
       );
-      out
-        .element(at.add(2))
-        .assign(vec4(slope, tone, max(float(width).mul(mix(0.75, 1.3, random(10))), d.mul(PIXEL))));
+      out.element(at.add(2)).assign(vec4(slope, tone, max(wide, d.mul(PIXEL))));
     })().compute(side * side, [64]);
   }
 
@@ -630,7 +682,7 @@ export class GrassField {
       const ground = grassTone(root.xz as unknown as V2, b.z).toVar();
       const vary = mix(vec3(0.78, 0.9, 0.7), vec3(1.3, 1.16, 0.92), b.y);
       const tip = mix(vec3(1.2, 1.12, 0.92), vec3(1.42, 1.4, 1.05), b.z);
-      const blade = ground.mul(vary).mul(mix(vec3(0.34, 0.4, 0.34), tip, t.pow(0.8)));
+      const blade = ground.mul(vary).mul(mix(vec3(0.46, 0.52, 0.4), tip, t.pow(0.85)));
       // Single dry blades make the green look natural.
       const straw = mix(
         blade,

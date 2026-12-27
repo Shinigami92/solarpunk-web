@@ -70,9 +70,9 @@ import {
   cardFacing,
   coverageBoost,
   crossFade,
-  ditherPattern,
   growthOf,
   LeafMaterial,
+  leafShadowPosition,
   openness,
   plantColors,
   setLeafLight,
@@ -248,11 +248,16 @@ export class PlantField {
       const radius = length(vec2(height.mul(0.55), size.x.mul(scale).mul(1.2))).toVar();
       const d = plantDistance(a.xyz as unknown as V3, this.eye as unknown as V3)
         .div(this.detail)
-        .toVar();
-      const farEnd = reach.z.add(reach.w);
-      If(d.greaterThan(select(tree, this.distance as unknown as F, farEnd)), () => {
+        .toVar() as unknown as F;
+      const seed = b.z;
+      const toMiddle = crossFade(d, reach.x, reach.y, seed).toVar();
+      const toFar = crossFade(d, reach.z, reach.w, seed).toVar();
+      const beyond = select(tree, d.greaterThan(this.distance), toFar.greaterThanEqual(1));
+      If(beyond, () => {
         Return();
       });
+      // Species that grow side by side have several shapes.
+      const variant = floor(fract(seed.mul(11.7)).mul(casters.z)).toVar() as unknown as F;
 
       const emit = (
         draw: number,
@@ -273,7 +278,7 @@ export class PlantField {
       };
 
       If(d.mul(this.detail).lessThan(size.z), () => {
-        emit(1, shadow, SHADOW_LIST_SIZE, casters.x, casters.y);
+        emit(1, shadow, SHADOW_LIST_SIZE, casters.x.add(variant.mul(casters.y)), casters.y);
       });
 
       const visible = float(1).toVar();
@@ -286,13 +291,13 @@ export class PlantField {
       If(visible.lessThan(0.5), () => {
         Return();
       });
-      If(d.lessThan(reach.x.add(reach.y)), () => {
-        emit(0, main, LIST_SIZE, clusters.x, clusters.y);
+      If(toMiddle.lessThan(1), () => {
+        emit(0, main, LIST_SIZE, clusters.x.add(variant.mul(clusters.y)), clusters.y);
       });
-      If(d.greaterThan(reach.x).and(d.lessThan(farEnd)), () => {
-        emit(0, main, LIST_SIZE, clusters.z, clusters.w);
+      If(toMiddle.greaterThan(0).and(toFar.lessThan(1)), () => {
+        emit(0, main, LIST_SIZE, clusters.z.add(variant.mul(clusters.w)), clusters.w);
       });
-      If(tree.and(d.greaterThan(reach.z)), () => {
+      If(tree.and(toFar.greaterThan(0)), () => {
         const at = atomicAdd(counter(2), uint(1)) as unknown as U;
         trees.element(at).assign(id);
       });
@@ -344,11 +349,12 @@ export class PlantField {
     const vLayer = varyingProperty('float', 'plantLayer');
     const vNormal = varyingProperty('vec3', 'plantNormal');
     const vSurface = varyingProperty('vec4', 'plantSurface'); // occlusion, kind, through, roughness
-    const vFade = varyingProperty('vec3', 'plantFade'); // fade in, fade out, open flowers
+    const vOpen = varyingProperty('float', 'plantOpen'); // open flowers
     const vColors = Array.from({ length: 6 }, (_, i) => varyingProperty('vec3', `plantColor${i}`));
 
     const material = new LeafMaterial();
     material.side = DoubleSide;
+    material.receivedShadowPositionNode = leafShadowPosition;
     material.positionNode = Fn(() => {
       const entry = list.element(instanceIndex).toVar() as unknown as U;
       const id = entry.bitAnd(uint(2 ** PLANT_BITS - 1));
@@ -425,16 +431,23 @@ export class PlantField {
           overrideNode(node: Node, value: () => Node): V3;
         }
       ).overrideNode(positionWorld, () => place);
-      const windy = place.add(moved.mul(dry.w));
+      const windy = place.add(moved.mul(dry.w)).toVar();
 
       vUv.assign(v2.xy);
       vLayer.assign(select(sleeping.and(turnover.lessThan(0.5)), v2.w.sub(1), q0.w));
       vNormal.assign(rotate(v1.xyz as unknown as V3));
-      const near = speciesRow(table, species, ROW.reach);
       if (!shadow) {
-        const colors = plantColors(table, species, seed, grown, root.xz as unknown as V2);
-        vColors[0]!.assign(colors.dark);
-        vColors[1]!.assign(colors.light);
+        const near = speciesRow(table, species, ROW.reach);
+        const climber = speciesRow(table, species, ROW.casters).w;
+        const colors = plantColors(table, species, seed, grown, root.xz as unknown as V2, {
+          share: climber,
+          at: root.add(rotate(pivot).mul(size)) as unknown as V3,
+          own: q1.w,
+        });
+        // Every twig has a green of its own.
+        const twig = mix(vec3(0.84, 0.91, 0.8), vec3(1.17, 1.09, 1.04), fract(q1.w.mul(7.7)));
+        vColors[0]!.assign(colors.dark.mul(twig));
+        vColors[1]!.assign(colors.light.mul(twig));
         vColors[2]!.assign(colors.flower);
         vColors[3]!.assign(colors.flowerLight);
         vColors[4]!.assign(colors.barkDark);
@@ -448,10 +461,18 @@ export class PlantField {
           ),
         );
         const d = plantDistance(root, this.eye as unknown as V3).div(detail);
-        const first = crossFade(d as unknown as F, near.x, near.y, seed);
-        const last = crossFade(d as unknown as F, near.z, near.w, seed);
+        const middle = crossFade(d as unknown as F, near.x, near.y, seed);
+        const far = crossFade(d as unknown as F, near.z, near.w, seed);
         const isNear = float(cluster).lessThan(speciesRow(table, species, ROW.clusters).z);
-        vFade.assign(vec3(select(isNear, vec2(1, first), vec2(first, last)), openness(grown)));
+        vOpen.assign(openness(grown));
+        // Twigs of both levels take turns. Those that are not shown have no size.
+        const rank = select(wood, float(0.5), fract(q1.w.mul(13.7)).mul(0.98).add(0.01));
+        const shown = select(
+          isNear,
+          rank.greaterThanEqual(middle),
+          rank.lessThan(middle).and(rank.greaterThanEqual(far)),
+        );
+        windy.assign(select(shown, windy, root));
       }
       positionPrevious.assign(windy);
       return windy;
@@ -471,16 +492,14 @@ export class PlantField {
 
     const surface = vSurface as unknown as V4;
     const isCard = surface.y.greaterThan(LEAF - 0.5);
-    const fade = vFade as unknown as V3;
+    const open = vOpen as unknown as F;
     material.maskNode = Fn(() => {
-      const noise = ditherPattern();
       const cover = texel.a.mul(coverageBoost(uv, 512)).mul(mix(0.35, 1, cardFacing()));
-      const shown = noise.lessThan(fade.x).and(noise.greaterThanEqual(fade.y));
       // Closed flowers are not there yet. Their random value lets them open one by one.
       const petal = texel.b.greaterThan(texel.a.mul(0.5));
-      const closed = petal.and(fade.z.lessThanEqual(texel.g.div(max(texel.a, 0.01)).mul(0.9)));
+      const closed = petal.and(open.lessThanEqual(texel.g.div(max(texel.a, 0.01)).mul(0.9)));
       const flowering = surface.y.greaterThan(FLOWER - 0.5);
-      return shown.and(isCard.not().or(cover.greaterThan(0.42).and(closed.not().or(flowering))));
+      return isCard.not().or(cover.greaterThan(0.42).and(closed.not().or(flowering)));
     })();
     const color = Fn(() => {
       const plain = texel.rgb.div(max(texel.a, 0.01)).clamp();
@@ -540,6 +559,7 @@ export class PlantField {
     const vColors = Array.from({ length: 6 }, (_, i) => varyingProperty('vec3', `treeColor${i}`));
     const material = new LeafMaterial();
     material.side = DoubleSide;
+    material.receivedShadowPositionNode = leafShadowPosition;
     material.positionNode = Fn(() => {
       const slot = instanceIndex.mul(uint(TREES_PER_INSTANCE)).add(vertexIndex.div(uint(4)));
       const entry = list.element(slot).toVar() as unknown as U;
@@ -630,7 +650,8 @@ export class PlantField {
     const relief = sample(impostors.normal).toVar() as unknown as V4;
     const plain = texel.rgb.div(max(texel.a, 0.01)).clamp();
     material.maskNode = Fn(() => {
-      const noise = ditherPattern();
+      // The leaves appear one by one while those of the near tree go.
+      const noise = plain.y.mul(0.98);
       // Dormant trees keep only a part of their leaves.
       const bare = mix(0.5, 1.05, smoothstep(0, 0.45, turn.w));
       const leafless = plain.x.greaterThan(0.18).and(plain.y.greaterThan(bare));

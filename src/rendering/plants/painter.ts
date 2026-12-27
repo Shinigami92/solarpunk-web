@@ -59,6 +59,8 @@ export const layerId = (name: LayerName): number => LAYERS.indexOf(name);
 
 const SIDE = 512;
 const SLOPE_SIDE = 256;
+/** Empty texels at the borders of the leaf textures. */
+const BORDER = 5;
 type Context = OffscreenCanvasRenderingContext2D;
 
 const WOOD = 0.07;
@@ -79,6 +81,7 @@ interface LeafStyle {
 /** Draws on the shade and the slope canvas at the same time, in units from 0 to 1. */
 class Painter {
   readonly rng: Random;
+  private height = 1;
   private readonly shade: Context;
   private readonly slope: Context;
 
@@ -94,6 +97,12 @@ class Painter {
     };
     this.shade = context(SIDE);
     this.slope = context(SLOPE_SIDE);
+  }
+
+  /** For textures of narrow cards. From here on, y goes to `height` and leaves keep their shape. */
+  stretch(height: number): void {
+    this.height = height;
+    this.each((c) => c.scale(1, 1 / height));
   }
 
   private each(draw: (context: Context, slope: boolean) => void): void {
@@ -271,11 +280,11 @@ class Painter {
     const c = this.shade;
     c.save();
     c.globalCompositeOperation = 'source-atop';
-    const gradient = c.createLinearGradient(0, 1, 0, 0.4);
+    const gradient = c.createLinearGradient(0, this.height, 0, this.height * 0.4);
     gradient.addColorStop(0, `rgba(0,0,0,${amount})`);
     gradient.addColorStop(1, 'rgba(0,0,0,0)');
     c.fillStyle = gradient;
-    c.fillRect(0, 0, 1, 1);
+    c.fillRect(0, 0, 1, this.height);
     c.restore();
   }
 
@@ -332,7 +341,9 @@ function spray(
   const order = Array.from({ length: twigs }, (_, i) => i).toSorted(() => rng.next() - 0.5);
   for (const i of order) {
     const t = twigs === 1 ? 0 : (i / (twigs - 1)) * 2 - 1;
-    const line = stem(rng, 0.5, 0.97, UP + t * spread, reach * rng.range(0.85, 1.12));
+    // Twigs at the sides are shorter, otherwise the border would cut their leaves off.
+    const long = reach * (1 - 0.42 * t * t) * rng.range(0.82, 1.1);
+    const line = stem(rng, 0.5, 0.97, UP + t * spread, long);
     p.twig(line, 0.012);
     for (let k = 0; k < perTwig; k++) {
       const at = 0.18 + (0.82 * (k + 1)) / perTwig;
@@ -357,12 +368,12 @@ function spray(
 const PAINT: Partial<Record<LayerName, (p: Painter) => void>> = {
   plane(p) {
     spray(p, {
-      twigs: 8,
-      spread: 1.15,
-      perTwig: 9,
-      leaf: { length: 0.125, width: 0.72, shape: 'palm', veins: 3 },
+      twigs: 9,
+      spread: 1.25,
+      perTwig: 11,
+      leaf: { length: 0.112, width: 0.74, shape: 'palm', veins: 3 },
       lean: 1.05,
-      fill: 44,
+      fill: 16,
     });
   },
   olive(p) {
@@ -372,7 +383,7 @@ const PAINT: Partial<Record<LayerName, (p: Painter) => void>> = {
       perTwig: 13,
       leaf: { length: 0.15, width: 0.25, shape: 'lance', veins: 0 },
       lean: 0.72,
-      fill: 26,
+      fill: 8,
     });
   },
   cypress(p) {
@@ -476,7 +487,7 @@ const PAINT: Partial<Record<LayerName, (p: Painter) => void>> = {
       spread: 1,
       perTwig: 8,
       leaf: { length: 0.17, width: 0.5, shape: 'ovate', veins: 5 },
-      fill: 18,
+      fill: 8,
     });
   },
   willow: (p) => willowStrands(p, false),
@@ -511,7 +522,7 @@ const PAINT: Partial<Record<LayerName, (p: Painter) => void>> = {
       spread: 1.05,
       perTwig: 8,
       leaf: { length: 0.18, width: 0.46, shape: 'ovate', veins: 4 },
-      fill: 26,
+      fill: 12,
     });
     p.disc(0.34, 0.42, 0.075, 0.68, true, 0.3);
     p.disc(0.66, 0.58, 0.07, 0.62, true, 0.7);
@@ -523,7 +534,7 @@ const PAINT: Partial<Record<LayerName, (p: Painter) => void>> = {
       spread: 1.15,
       perTwig: 9,
       leaf: { length: 0.16, width: 0.42, shape: 'ovate', veins: 4 },
-      fill: 30,
+      fill: 12,
     });
   },
   hydrangea(p) {
@@ -582,39 +593,51 @@ const PAINT: Partial<Record<LayerName, (p: Painter) => void>> = {
   },
   lavender(p) {
     const { rng } = p;
-    for (let i = 0; i < 24; i++) {
-      p.leaf(rng.range(0.25, 0.75), 0.99, UP + rng.range(-0.5, 0.5), {
-        length: rng.range(0.25, 0.45),
-        width: 0.055,
+    // The card is slim: a few stalks that can be told apart, each with rings of small flowers.
+    p.stretch(2.5);
+    for (let i = 0; i < 15; i++) {
+      const x = rng.range(0.2, 0.8);
+      p.leaf(x, 2.48, UP + (x - 0.5) * 1.1 + rng.range(-0.25, 0.25), {
+        length: rng.range(0.55, 1.15),
+        width: 0.075,
         shape: 'lance',
-        shade: rng.range(0.4, 0.75),
+        shade: rng.range(0.32, 0.72),
         veins: 0,
       });
     }
-    for (let i = 0; i < 15; i++) {
-      const t = (i + 0.5) / 15;
+    p.shadeBase(0.25);
+    for (let i = 0; i < 6; i++) {
+      const t = (i + 0.5) / 6;
       const line = stem(
         rng,
         0.3 + t * 0.4,
-        0.99,
-        UP + (t - 0.5) * 0.95,
-        rng.range(0.72, 0.95),
-        0.18,
+        2.48,
+        UP + (t - 0.5) * 0.42,
+        rng.range(1.85, 2.38),
+        0.1,
       );
-      p.twig(line, 0.007, 0.35);
-      for (let k = 0; k < 22; k++) {
-        const f = (0.58 + 0.42 * (k / 22)) * (line.length - 1.01);
+      p.twig(line, 0.018, 0.34);
+      const tone = rng.next();
+      const rings = 9;
+      for (let k = 0; k < rings; k++) {
+        // The lowest ring stands apart from the others.
+        const at = k === 0 ? 0.62 : 0.69 + 0.31 * ((k - 1) / (rings - 2));
+        const f = at * (line.length - 1.01);
         const j = Math.floor(f);
         const x = line[j]![0] + (line[j + 1]![0] - line[j]![0]) * (f - j);
         const y = line[j]![1] + (line[j + 1]![1] - line[j]![1]) * (f - j);
-        for (const side of [-1, 1]) {
-          p.leaf(x, y, UP + side * rng.range(0.4, 1.1), {
-            length: rng.range(0.028, 0.045) * (1.25 - (k / 22) * 0.6),
-            width: 0.6,
+        const size = 1.15 - 0.55 * (k / rings);
+        for (let n = 0; n < 7; n++) {
+          const side = (n / 6) * 2 - 1;
+          const front = 1 - Math.abs(side);
+          p.leaf(x + side * 0.012, y + front * 0.012, UP + side * 1.25, {
+            length: rng.range(0.05, 0.068) * size,
+            width: 0.58,
             shape: 'ovate',
-            shade: rng.range(0.45, 0.9),
+            shade: 0.4 + front * 0.2 + (n % 2) * 0.22 + rng.range(-0.06, 0.08),
             petal: true,
-            veins: 0,
+            veins: 1,
+            tone: tone * 0.6 + rng.next() * 0.4,
           });
         }
       }
@@ -680,15 +703,22 @@ const PAINT: Partial<Record<LayerName, (p: Painter) => void>> = {
   },
   ivy(p) {
     const { rng } = p;
-    for (let i = 0; i < 4; i++) p.twig(stem(rng, 0.5, 0.95, UP + (i - 1.5) * 0.7, 0.8, 0.9), 0.012);
-    for (let i = 0; i < 52; i++) {
-      const a = rng.range(0, Math.PI * 2);
-      const r = Math.sqrt(rng.next()) * 0.38;
-      p.leaf(0.5 + Math.cos(a) * r, 0.47 + Math.sin(a) * r, Math.PI / 2 + rng.range(-0.9, 0.9), {
-        length: rng.range(0.13, 0.2),
-        width: 0.72,
+    // Shoots of different length with leaves that hang over each other like roof tiles.
+    const reach = [0.55, 0.92, 0.7, 0.98, 0.6];
+    const shoots = reach.map((long, i) =>
+      stem(rng, 0.5 + (i - 2) * 0.05, 0.96, UP + (i - 2) * 0.42, long * 0.76, 0.6),
+    );
+    for (const line of shoots) p.twig(line, 0.012);
+    for (let i = 0; i < 46; i++) {
+      const line = shoots[i % shoots.length]!;
+      const [x, y] = line[1 + Math.floor((1 - (i / 46) ** 1.2) * (line.length - 1.01))]!;
+      const px = Math.min(0.82, Math.max(0.18, x + rng.range(-0.085, 0.085)));
+      const py = Math.min(0.78, Math.max(0.06, y + rng.range(-0.06, 0.05)));
+      p.leaf(px, py, Math.PI / 2 + rng.range(-0.8, 0.8) + (px - 0.5) * -0.9, {
+        length: rng.range(0.13, 0.21),
+        width: 0.74,
         shape: 'ivy',
-        shade: 0.32 + (i / 52) * 0.45 + rng.range(-0.05, 0.07),
+        shade: 0.32 + (i / 46) * 0.45 + rng.range(-0.05, 0.07),
         veins: 3,
       });
     }
@@ -903,37 +933,40 @@ function willowStrands(p: Painter, tip: boolean): void {
   }
 }
 
+/** Height of a piece of a strand, in widths of its card. */
+const STRAND = 2.7;
+
 function trailingStrands(p: Painter, tip: boolean): void {
   const { rng } = p;
-  for (let i = 0; i < 11; i++) {
-    const x = 0.08 + (0.84 * (i + 0.5)) / 11;
-    const sway = rng.range(-0.02, 0.02);
-    const end = tip ? rng.range(0.25, 0.97) : 1;
+  p.stretch(STRAND);
+  const strands = 5;
+  for (let i = 0; i < strands; i++) {
+    const x = 0.16 + (0.68 * (i + 0.5)) / strands;
+    const sway = rng.range(-0.05, 0.05);
+    const end = STRAND * (tip ? [0.55, 0.97, 0.72, 0.86, 0.38][i]! : 1);
+    // It ends where it starts, so that the pieces of a strand join.
+    const at = (y: number): number => x + sway * Math.sin((y / STRAND) * Math.PI * 2);
     p.twig(
-      [
-        [x, 0],
-        [x + sway, 0.35 * end],
-        [x - sway, 0.7 * end],
-        [x, end],
-      ],
-      0.006,
+      Array.from({ length: 9 }, (_, k): Point => [at((end * k) / 8), (end * k) / 8]),
+      0.014,
       0.3,
     );
-    const count = Math.round(17 * end);
+    const count = Math.round(end / 0.088);
     for (let k = 0; k < count; k++) {
-      const y = (k + rng.next() * 0.7) / 17;
-      const young = tip ? 1 - 0.5 * (k / count) ** 2 : 1;
-      for (const side of [-1, 1]) {
-        if (rng.chance(0.13)) p.flower(x + side * 0.02, y, 0.03, 5, rng.range(0.55, 0.9), 0.95);
-        else
-          p.leaf(x, y, Math.PI / 2 - side * rng.range(0.4, 1.2), {
-            length: rng.range(0.045, 0.075) * young,
-            width: 0.72,
-            shape: 'round',
-            shade: rng.range(0.4, 0.85),
-            veins: 0,
-          });
+      const y = ((k + rng.next() * 0.7) / count) * end;
+      const young = tip ? 1 - 0.55 * (y / end) ** 2.5 : 1;
+      const side = k % 2 ? 1 : -1;
+      if (rng.chance(0.025)) {
+        p.flower(at(y) + side * 0.05, y, 0.05, 5, rng.range(0.6, 0.9), 0.95);
+        continue;
       }
+      p.leaf(at(y), y, Math.PI / 2 - side * rng.range(0.35, 1.15), {
+        length: rng.range(0.15, 0.24) * young,
+        width: rng.range(0.6, 0.8),
+        shape: 'ovate',
+        shade: rng.range(0.36, 0.88),
+        veins: 2,
+      });
     }
   }
 }
@@ -1048,8 +1081,12 @@ export async function paintTextures(): Promise<LeafTextures> {
     const painter = new Painter(500 + index);
     paint(painter);
     const image = painter.read();
+    // Textures repeat, so whatever touches a border would show again on the other side.
+    const open = name.startsWith('willow') || name.startsWith('trailing') || name === 'fern';
     for (let i = 0; i < image.shade.length; i += 4) {
-      const a = image.shade[i + 3]!;
+      const x = (i / 4) % SIDE;
+      const edge = x < BORDER || x >= SIDE - BORDER || (!open && i < BORDER * SIDE * 4);
+      const a = edge ? 0 : image.shade[i + 3]!;
       shadeLayer[i] = (image.shade[i]! * a) / 255;
       shadeLayer[i + 1] = (image.shade[i + 1]! * a) / 255;
       shadeLayer[i + 2] = (image.shade[i + 2]! * a) / 255;

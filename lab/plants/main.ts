@@ -98,7 +98,23 @@ if (query.get('scene') === 'park') {
     xs.push(x);
     x += radius + 0.7;
   }
-  for (const [i, kind] of kinds.entries()) {
+  // `row=5` shows one kind several times, to see its shapes and colours side by side.
+  const row = number('row', 0);
+  for (let i = 0; i < row; i++) {
+    const wall = ['ivy', 'bougainvillea', 'trailing'].includes(kinds[0]!);
+    const gap = PLANT_SIZE[kinds[0]!].radius * 2 + number('gap', 0.6);
+    placements.push({
+      kind: kinds[0]!,
+      x: (i - (row - 1) / 2) * gap,
+      y: kinds[0] === 'trailing' ? 3 : 0,
+      z: 0,
+      yaw: wall ? Math.PI / 2 : i,
+      scale: 1,
+      stretch: 1,
+      seed: ((i + 0.5) / row + i * 0.0137) % 1,
+    });
+  }
+  for (const [i, kind] of row ? [] : kinds.entries()) {
     const wall = ['ivy', 'bougainvillea', 'trailing'].includes(kind);
     for (const z of only ? [0] : [0, -70, -190]) {
       placements.push({

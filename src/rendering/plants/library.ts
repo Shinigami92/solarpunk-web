@@ -47,6 +47,7 @@ import {
   QUAD_FLOATS,
   QUADS_PER_CLUSTER,
   VERTEX_FLOATS,
+  type PlantShape,
   type QuadList,
 } from './shapes.ts';
 import { createSpeciesTable, type ClusterRange, type SpeciesTable } from './species.ts';
@@ -78,7 +79,7 @@ export interface PlantLibrary {
 }
 
 /** Copies the quads of all levels into one buffer and remembers where each level starts. */
-function pack(shapes: Record<PlantKind, { near: QuadList; middle: QuadList; shadow: QuadList }>) {
+function pack(shapes: Record<PlantKind, PlantShape>) {
   const lists = PLANT_KINDS.flatMap((kind) => [
     shapes[kind].near,
     shapes[kind].middle,
@@ -88,20 +89,25 @@ function pack(shapes: Record<PlantKind, { near: QuadList; middle: QuadList; shad
   const vertices = new Float32Array(clusters * VERTICES_PER_CLUSTER * VERTEX_FLOATS);
   const quads = new Float32Array(clusters * QUADS_PER_CLUSTER * QUAD_FLOATS);
   let next = 0;
-  const place = (list: QuadList): [number, number] => {
+  const place = (list: QuadList, variants: number): [number, number] => {
     vertices.set(list.vertices, next * VERTICES_PER_CLUSTER * VERTEX_FLOATS);
     quads.set(list.quads, next * QUADS_PER_CLUSTER * QUAD_FLOATS);
     const first = next;
     const count = Math.ceil(list.count / QUADS_PER_CLUSTER);
     next += count;
-    return [first, count];
+    return [first, count / variants];
   };
   const ranges = Object.fromEntries(
     PLANT_KINDS.map((kind) => {
-      const { near, middle, shadow } = shapes[kind];
+      const { near, middle, shadow, variants } = shapes[kind];
       return [
         kind,
-        { near: place(near), middle: place(middle), shadow: place(shadow) } satisfies ClusterRange,
+        {
+          variants,
+          near: place(near, variants),
+          middle: place(middle, variants),
+          shadow: place(shadow, variants),
+        } satisfies ClusterRange,
       ];
     }),
   ) as Record<PlantKind, ClusterRange>;
@@ -264,8 +270,12 @@ export async function createPlantLibrary(
 
   const triangles = Object.fromEntries(
     PLANT_KINDS.map((kind) => {
-      const { near, middle, shadow } = shapes[kind];
-      return [kind, { near: near.count * 2, middle: middle.count * 2, shadow: shadow.count * 2 }];
+      const { near, middle, shadow, variants } = shapes[kind];
+      const each = 2 / variants;
+      return [
+        kind,
+        { near: near.count * each, middle: middle.count * each, shadow: shadow.count * each },
+      ];
     }),
   ) as PlantLibrary['triangles'];
 

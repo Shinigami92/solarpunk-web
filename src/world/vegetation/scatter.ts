@@ -417,14 +417,19 @@ function garden(s: Scatter, lot: Lot): void {
   }
 }
 
-/** Plants that share a bed at the foot of a house. */
+/**
+ * Plants that share a bed at the foot of a house. The first one has leaves all year, so that the
+ * bed is never bare, and the second one brings colour when the quarter wakes up. The last two grow
+ * tall and would hide the windows towards the street.
+ */
 const BEDS: readonly (readonly [PlantKind, PlantKind])[] = [
-  ['lavender', 'daisy'],
+  ['fern', 'lavender'],
   ['hydrangea', 'fern'],
-  ['lavender', 'poppy'],
-  ['fern', 'daisy'],
+  ['fern', 'poppy'],
   ['hydrangea', 'lavender'],
-  ['oleander', 'lavender'],
+  ['fern', 'daisy'],
+  ['laurel', 'fern'],
+  ['oleander', 'fern'],
 ];
 
 /** Vines on the walls, plants that hang from flat roofs and bushes at the foot of the house. */
@@ -456,8 +461,9 @@ function facade(s: Scatter, lot: Lot): void {
       lot.z + Math.sin(yaw) * (half + out) + Math.cos(yaw) * side,
     ];
     // The street side keeps its doors and windows free, so vines only climb at its corners.
+    // Towers stand on columns there, so vines would climb in the air.
     const count =
-      !mural && rng.chance(lush * (i === 0 ? 0.55 : 1))
+      !mural && lot.roof !== 'tower' && rng.chance(lush * (i === 0 ? 0.55 : 1))
         ? i === 0
           ? 1
           : Math.max(1, Math.round(span / 3))
@@ -496,16 +502,16 @@ function facade(s: Scatter, lot: Lot): void {
     }
     // Beds at the wall, where there is ground between house and street. Somebody planned them:
     // two kinds take turns in longer drifts, and the door stays free.
-    const bed = BEDS[Math.floor(rng.next() * BEDS.length)]!;
+    const bed = BEDS[Math.floor(rng.next() * (i === 0 ? BEDS.length - 2 : BEDS.length))]!;
     const [fx, fz] = place(1.4, 0);
     const tended = i === 0 || plan.streetEdge.sample(fx, fz) < 2.5 ? 0.92 : 0.34;
     let side = -span + 0.7;
     while (side <= span - 0.7) {
-      const kind = bed[noise2(lot.seed % 991, side / 2.6 + i * 5, SEED + 32) > 0 ? 0 : 1];
+      const kind = bed[noise2(lot.seed % 991, side / 2.6 + i * 5, SEED + 32) > -0.12 ? 0 : 1];
       // The strip is narrow, so plants get as wide as it is and stand in its middle.
       const [wx, wz] = place(0.02, side);
-      const strip = i === 0 ? clamp(plan.streetEdge.sample(wx, wz), 0.5, 1.5) : 1.3;
-      const { radius } = PLANT_SIZE[kind];
+      const strip = clamp(plan.streetEdge.sample(wx, wz), 0.5, i === 0 ? 1.5 : 1.3);
+      const { radius, height } = PLANT_SIZE[kind];
       const full = clamp((strip * 0.62) / radius, 0.42, 0.82) * rng.range(0.85, 1.12);
       const scale = mural ? Math.max(0.37, full * 0.62) : full;
       const r = radius * scale;
@@ -514,7 +520,9 @@ function facade(s: Scatter, lot: Lot): void {
       if (!rng.chance(tended) || (i === 0 && Math.abs(spot) < 1.5)) continue;
       const [x, z] = place(strip * 0.46, spot);
       if (!s.site.free(x, z, { street: 0.26, building: 0.22, water: 0.6 })) continue;
-      s.add(kind, x, z, rng, { scale });
+      // In front of windows nothing gets higher than about 65 cm.
+      const stretch = i === 0 ? clamp(0.65 / (height * scale), 0.6, 1) : 1;
+      s.add(kind, x, z, rng, { scale, stretch });
     }
   }
 }
