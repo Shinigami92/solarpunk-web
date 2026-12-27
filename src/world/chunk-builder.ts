@@ -4,6 +4,7 @@ import { buildBuilding, type PlantAnchor } from './architecture/building.ts';
 import { buildQuay } from './architecture/quay.ts';
 import type { CityPlan } from './plan/plan.ts';
 import { CELL } from './plan/raster.ts';
+import { buildFurniture } from './street/furniture.ts';
 import { buildLamp } from './street/lamps.ts';
 import { SurfaceBuilder, type SurfaceMesh } from './surface.ts';
 import { buildLandmark } from './towers/landmark.ts';
@@ -43,6 +44,7 @@ export function buildChunk(plan: CityPlan, key: number, lod: number): ChunkData 
   }
   for (const bridge of plan.skybridges) if (here(bridge.from)) buildSkybridge(out, bridge, level);
   for (const lamp of plan.lamps) if (here(lamp)) buildLamp(out, lamp, level);
+  for (const item of plan.furniture) if (here(item)) buildFurniture(out, item, level);
   if (here({ x: 0, z: 0 })) buildLandmark(out, level, ground(0, 0));
   for (const bridge of plan.bridges) if (here(bridge)) buildBridge(out, bridge, level);
   for (const quay of plan.quays) if (here(quay)) buildQuay(out, quay, level);

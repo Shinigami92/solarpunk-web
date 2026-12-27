@@ -16,6 +16,7 @@ import {
   chunkKey,
   chunkOrigin,
 } from '../world/chunks.ts';
+import { furnitureVolumes } from '../world/street/furniture.ts';
 import type { Quay } from '../world/architecture/quay.ts';
 import { forEachDeck, lotHeight } from '../world/greybox.ts';
 import { landmarkVolumes } from '../world/towers/landmark.ts';
@@ -165,6 +166,10 @@ export class Physics {
     }
     if (chunkIndex(0) === cx && chunkIndex(0) === cz) {
       result.push(...landmarkVolumes(plan.height.sample(0, 0)).map(cuboid));
+    }
+    for (const item of plan.furniture) {
+      if (chunkIndex(item.x) !== cx || chunkIndex(item.z) !== cz) continue;
+      result.push(...furnitureVolumes(item).map(cuboid));
     }
     for (const lot of plan.lots) {
       if (lot.floors === 0 || chunkIndex(lot.x) !== cx || chunkIndex(lot.z) !== cz) continue;

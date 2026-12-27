@@ -5,6 +5,7 @@ import type { Lot } from './plan/buildings.ts';
 import type { CityPlan, PlannedStreet } from './plan/plan.ts';
 import { Raster } from './plan/raster.ts';
 import type { Water } from './plan/streets.ts';
+import type { Furniture } from './street/furniture.ts';
 import type { Lamp } from './street/lamps.ts';
 import type { Skybridge } from './towers/skybridge.ts';
 
@@ -22,6 +23,7 @@ export interface PackedPlan {
   lamps: Lamp[];
   bridges: Bridge[];
   quays: Quay[];
+  furniture: Furniture[];
 }
 
 export type WorkerRequest = { type: 'plan' } | { type: 'chunk'; key: number; lod: number };
@@ -55,4 +57,5 @@ export const unpackPlan = (packed: PackedPlan): CityPlan => ({
   lamps: packed.lamps,
   bridges: packed.bridges,
   quays: packed.quays,
+  furniture: packed.furniture,
 });

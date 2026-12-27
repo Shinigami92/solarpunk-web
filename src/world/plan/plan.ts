@@ -1,5 +1,6 @@
 import { planBridges, type Bridge } from '../architecture/bridge.ts';
 import { planQuays, type Quay } from '../architecture/quay.ts';
+import { planFurniture, type Furniture } from '../street/furniture.ts';
 import { placeLamps, type Lamp } from '../street/lamps.ts';
 import { planSkybridges, type Skybridge } from '../towers/skybridge.ts';
 import { lerp, smoothstep } from '../random.ts';
@@ -37,6 +38,7 @@ export interface CityPlan {
   lamps: Lamp[];
   bridges: Bridge[];
   quays: Quay[];
+  furniture: Furniture[];
 }
 
 function smooth(values: Float32Array, radius: number): Float32Array {
@@ -169,7 +171,7 @@ export function createPlan(): CityPlan {
   }
 
   const lots = buildLots(streets, { height, street: streetEdge, water });
-  return {
+  const plan = {
     height,
     streetEdge,
     water,
@@ -181,4 +183,5 @@ export function createPlan(): CityPlan {
     bridges: planBridges({ streets }),
     quays: planQuays({ waters, height, streetEdge }),
   };
+  return { ...plan, furniture: planFurniture(plan) };
 }
