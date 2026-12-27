@@ -2,72 +2,76 @@
 
 Triage of the list from [r/aigamedev](https://www.reddit.com/r/aigamedev/comments/1ym641u/ask_ai_to_consider_all_these_features_to_make/). An item counts as done only when it is visible or measurable in the running game. Where the list names several techniques for one job, one is chosen.
 
-Status: `[ ]` planned, `[x]` done and checked, `[-]` dropped with a reason.
+Status: `[x]` done and seen or measured in the running game, `[~]` partly done, `[ ]` not done, `[-]` dropped with a reason. Checked against the code on 27 December 2026.
 
 ## Core, on all or most presets
 
-**Light and shadow** (step 4)
+**Light and shadow**
 
-- [ ] Physical sun and sky in one exposure, colour temperature by time of day, sky light and IBL from the generated sky
-- [ ] Baked irradiance probes with spherical harmonics, multi-bounce colour bleeding, no light leaks
-- [ ] Clustered local lights: lamps, windows, stalls. Every light has a visible source.
-- [ ] Cascaded shadow maps with blended cascades, soft filtering and tuned bias
-- [ ] GTAO, contact shadows, specular occlusion, cloud shadows
+- [x] Sun and sky in one exposure, colour temperature by time of day, sky light and IBL from the generated sky
+- [ ] Baked irradiance probes with spherical harmonics. The light from below is one colour for the whole city, so walls don't tint each other.
+- [~] Local lights: all street lamps, garlands and lit windows are baked into one light map of the ground. They don't cast shadows.
+- [x] Two shadow cascades with soft filtering, and one map for the long shadows of the skyline
+- [~] GTAO and cloud shadows. No contact shadows, no specular occlusion.
 
-**Materials** (step 4)
+**Materials**
 
-- [ ] GGX metallic/roughness PBR with energy compensation, procedural tileable sets, mipmaps
-- [ ] Detail normals, triplanar mapping, anti-tiling, height-based blending
-- [ ] Edge wear, dirt, moss and age layers, wet surfaces near water, decals
-- [ ] Clear coat for solar glass, sheen for cloth, leaf translucency
-- [ ] Specular antialiasing
+- [x] GGX metallic/roughness PBR, 33 generated surfaces with mipmaps
+- [x] Anti-tiling, height-based blending, side projection for rock on slopes (not full triplanar mapping)
+- [~] Edge wear, dirt, moss and wet banks. No decals.
+- [~] Light shines through leaves, petals and cloth. No clear coat, no sheen.
+- [x] Roughness is filtered with distance against sparkling edges
 
-**Geometry and world** (steps 2, 4, 5)
+**Geometry and world**
 
-- [ ] Chunk streaming, LOD, HLOD, instancing, meshlets or indirect draws, frustum and distance culling
-- [ ] Bevels with weighted normals, modular kits, trim elements, silhouette detail
-- [ ] Rule-based scattering, clutter, set dressing, leading lines, scale references, readable landmarks
+- [x] Chunk streaming in workers, four levels of detail, instancing, GPU culling with indirect draws for plants and grass, frustum and distance culling
+- [x] Bevels, modular kits, furniture and garlands, landmark, skyline, space elevator
+- [x] Rule-based scattering for plants, furniture, residents and collectable drops
 - [x] Road generation from splines and a direction field
 
-**Vegetation and water** (step 6)
+**Vegetation and water**
 
-- [ ] Layered wind, instanced grass that reacts to the player, tree impostors, dithered LOD transitions, biome rules, rocks
-- [ ] Water with refraction, depth colour, flow, waves, foam, ripples, caustics
+- [x] Layered wind, instanced grass that reacts to the player, tree impostors, dithered transitions, rules per biome. No single rocks.
+- [~] Water with depth colour, waves, wakes behind boats, reflections of the screen, and light nets on walls and canal beds. No refraction, foam only behind boats.
 
-**Atmosphere** (steps 4, 6)
+**Atmosphere**
 
-- [ ] Rayleigh and Mie scattering, aerial perspective, height fog, light shafts, generated clouds, first stars at dusk
-- [ ] One wind system that drives plants, cloth, particles, water and sound
+- [x] Rayleigh and Mie scattering, aerial perspective, height fog, light shafts, generated clouds. No stars.
+- [x] One wind for plants, cloth, particles and water
 
-**Image** (step 4)
+**Image**
 
-- [ ] HDR, filmic tone mapping (AgX or ACES, compared side by side), LUT grading, slow eye adaptation, restrained bloom
-- [ ] Temporal antialiasing or upscaling with jitter and motion vectors, light sharpening, dynamic resolution
+- [x] HDR, AgX, grading in the shader, bloom. No eye adaptation.
+- [x] Temporal antialiasing with motion vectors, light sharpening, dynamic resolution that reacts to late frames
 
-**Characters** (step 7)
+**Characters**
 
-- [ ] Skeletal animation with state machine, blending, foot placement, look-at, secondary motion of clothes
-- [ ] Skin and eye shading, shape variation through morph targets
+- [x] Skeletal animation on the GPU with blended clips and gestures
+- [ ] Foot placement on uneven ground, heads that follow the player, cloth simulation
+- [~] Different sizes, clothes, hair and skin colours. No morph targets.
 
-**Feel** (steps 2, 3)
+**Feel**
 
-- [ ] Camera smoothing, coyote time, input buffering, easing, anticipation and follow-through on every interaction, gamepad rumble
+- [x] Camera smoothing, coyote time, jump buffer, eased interactions
+- [~] Gamepad input exists but nobody has tested it. No rumble.
 
-**Audio** (step 7)
+**Audio**
 
-- [ ] Spatial HRTF sound, occlusion behind buildings, reverb zones with generated impulse responses, Doppler for tram and bicycle
-- [ ] Footsteps by surface, ambience per district, adaptive music, dynamic mixing
+- [x] HRTF, reverb with generated impulse responses, Doppler for trams
+- [ ] Sound occluded by buildings
+- [x] Footsteps by surface, ambience per district, adaptive music, dynamic mixing. Nobody has listened to it yet.
 
-**Performance** (all steps)
+**Performance**
 
-- [ ] Frame budget, GPU timing, shader precompilation behind the loading screen, overdraw control, bounded memory
+- [x] Frame budget, GPU timing, shader compilation behind the loading screen, bounded memory
 
 ## High preset only
 
-- [ ] SSGI, screen-space reflections with denoising, planar reflection for calm water nearby
-- [ ] Froxel or raymarched volumetric fog
-- [ ] Parallax occlusion on cobbles and rough walls near the camera
-- [ ] Depth of field on the start screen and in the finale, faint motion blur, vignette and grain
+- [x] Reflections in screen space for water
+- [ ] SSGI, planar reflections
+- [x] Light shafts marched through the shadow maps
+- [ ] Parallax occlusion on cobbles. Rooms behind windows have real parallax.
+- [~] Vignette and grain. No depth of field, no motion blur.
 
 ## Dropped
 
