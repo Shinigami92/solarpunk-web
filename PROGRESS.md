@@ -28,6 +28,12 @@ Read this first when starting or resuming. The task is in `prompt.md`.
 - Step 3: complete loop in greybox with seeds, 60 hearts, 5 sites, abilities, map, saving and a basic finale. `scripts/play.ts` plays it in the browser up to the finale and a reload.
 - Climbing: a test climbs 40 trellises to the roof.
 
+- Step 4 to 6: light, sky, materials, skyscrapers, houses, water, vegetation and street furniture run in the game. The normal game held 60 fps at 2560 x 1440 for 36 s at full resolution on this M1 Max (one late frame, 03:30). Main pass 466 of 500 draw calls. Without the frame limit it reaches between 60 and 86 fps, because macOS changes the clock of the graphics chip.
+- Step 7: residents, trams, boats, airships, drones and birds, sound and music (nobody has listened to it yet).
+- `scripts/play.ts` at 03:20: all 14 checks ok, with furniture, residents and sun drops.
+- The opening, played by a bot with real keys: first seed after 2 s, first bloom after 6 s, flight after 9 s, second heart after 44 s, sky garden on a skyscraper after 52 s.
+- 162 tests passed at 03:16.
+
 ## Tools
 
 - `node scripts/render-map.ts` draws the city plan to `.screenshots/map.png`
@@ -56,6 +62,18 @@ Read this first when starting or resuming. The task is in `prompt.md`.
 - 02:30 The garden ability lets players climb any wall of a blooming house. Before, it only existed as a text.
 - 02:36 Towers and houses hand their planting places to the plant system up to 260 m. Farther away the towers keep modelled plants.
 
+- 02:47 The first flight has its own ring trail from the first heart to the nearest skyscraper. One gust per jump lifts the glider where the ground is awake.
+- 02:58 Chunk meshes are marked `static` and skip updates (`src/rendering/still.ts`). Call `refreshStill()` after changing a uniform or texture that they read. Values that change every frame need `.setGroup(renderGroup)`.
+- 03:09 The start is a planted garden. Trams stand still until the tram site runs.
+- 03:14 Sun drops: chains of small lights on streets, quays, trellises, bridges and roofs. 40 of them grow into a seed.
+- 03:17 A seed, a heart and a lift wait where the first flight ends.
+- 03:30 The resolution guard looks at late frames instead of GPU time. On weak chips it also thins out plants.
+- 03:36 The visible sky is darker by day, haze is blue, clouds throw shadows.
+- 03:42 The street agent rebuilds the five puzzle sites as real places (`src/world/sites/`), until 05:30.
+
 ## Open problems
 
-None yet.
+- The five puzzle sites look empty (in work).
+- Lawns are dark at full dusk.
+- Not tested: pointer lock, gamepad, the deploy workflow, a base M1.
+- Sound and fun can only be judged by a person.
