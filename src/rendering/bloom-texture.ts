@@ -1,5 +1,5 @@
-import { DataTexture, LinearFilter, RedFormat, UnsignedByteType } from 'three/webgpu';
-import { positionWorld, texture } from 'three/tsl';
+import { DataTexture, LinearFilter, RedFormat, UnsignedByteType, type Node } from 'three/webgpu';
+import { float, positionWorld, texture } from 'three/tsl';
 import { BLOOM_SIDE, type BloomField } from '../gameplay/bloom.ts';
 import { TERRAIN_HALF } from '../world/plan/layout.ts';
 
@@ -16,8 +16,13 @@ export class BloomTexture {
   }
 
   /** Bloom at the shaded point, from 0 to 1. */
-  node() {
+  node(): Node<'float'> {
     return texture(this.texture, positionWorld.xz.div(2 * TERRAIN_HALF).add(0.5)).r;
+  }
+
+  /** Bloom at any place. Also works in the vertex stage. */
+  at(place: Node<'vec2'>): Node<'float'> {
+    return texture(this.texture, place.div(2 * TERRAIN_HALF).add(0.5)).level(float(0)).r;
   }
 
   update(): void {

@@ -2,6 +2,7 @@
  * Takes screenshots of the running game from fixed viewpoints and prints the measurements.
  *
  * node scripts/shoot.ts <label> [view,view,...] [--size=1600x900] [--port=47920] [--query=a=1]
+ *   [--dusk=1] [--run="debugGame.solve()"] [--wait=1200]
  */
 import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright-core';
@@ -16,6 +17,8 @@ const url = `http://127.0.0.1:${option('port', '47920')}/solarpunk-web/?debug&${
 mkdirSync('.screenshots', { recursive: true });
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 const page = await browser.newPage({ viewport: { width, height } });
+// Without live updates from Vite, changes to other files can't reload the page meanwhile.
+await page.routeWebSocket(/.*/, () => {});
 const problems: string[] = [];
 page.on('console', (message) => {
   if (['error', 'warning'].includes(message.type())) problems.push(message.text().slice(0, 600));
@@ -39,11 +42,15 @@ try {
 }
 console.log(`ready after ${Math.round(performance.now() - started)} ms`);
 await page.locator('button').first().click();
+const dusk = Number(option('dusk', '0'));
+if (dusk > 0) await page.evaluate((value) => window.debugGame!.dusk(value), dusk);
 const views = only?.split(',') ?? (await page.evaluate(() => window.debugGame!.views()));
 for (const view of views) {
   await page.evaluate((name) => window.debugGame!.view(name), view);
   const settled = await page.evaluate(() => window.debugGame!.settle());
-  await page.waitForTimeout(1200);
+  const run = option('run', '');
+  if (run) await page.evaluate(run);
+  await page.waitForTimeout(Number(option('wait', '1200')));
   const stats = await page.evaluate(() => window.debugGame!.stats());
   await page.screenshot({ path: `.screenshots/${label}-${view}.png` });
   console.log(

@@ -9,6 +9,8 @@ import { chromium } from 'playwright-core';
 const crossings = Number(process.argv[2] ?? 2);
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
+// Without live updates from Vite, changes to other files can't reload the page meanwhile.
+await page.routeWebSocket(/.*/, () => {});
 await page.goto('http://127.0.0.1:47920/solarpunk-web/?debug');
 await page.waitForFunction(() => window.debugGame !== undefined, undefined, { timeout: 60000 });
 await page.locator('button').first().click();

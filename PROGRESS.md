@@ -13,6 +13,7 @@ Read this first when starting or resuming. The task is in `prompt.md`.
   - skyscrapers (started 01:51): `src/world/towers/`, `lab/towers/`, port 47935
 - **Wish of the user from 01:49: skyscrapers and a futuristic look.** Done so far: 71 tower lots in the plan (`roof: 'tower'`, see `SKYLINES` in `src/world/plan/buildings.ts`), surfaces `ceramic`, `curtain`, `lightline`, art direction passed on to the agents
 - **Done in the main session:** atmosphere, light shafts, image pipeline, water. Next: terrain material with crisp streets, then integration of the agents' work
+- **Wish of the user from 01:59:** a space elevator in the distance, scenery only, optional. Done, see `src/rendering/elevator.ts`
 - **After that:** integrate their results, then an agent for street furniture, stalls, tram and boats, and one for residents
 - **Known flaws:** houses block the view from the start terrace, river banks show 2 m steps, the river gap at the western border shows the sky, toasts cover the map
 
@@ -53,6 +54,8 @@ Read this first when starting or resuming. The task is in `prompt.md`.
 - Roofs of kind `terrace` lie exactly at `lot.y + lotHeight(floors)` and stay walkable, because goals and trellises depend on it.
 
 - `src/rendering/atmosphere.ts` keeps a small map of the sky for haze, reflections and ambient light. Set the render target before drawing a `QuadMesh`, or it draws to the canvas.
+- Format only your own files while agents are working (`npx oxfmt <files>`), never the whole `src`.
+- Screenshot scripts block Vite's live updates, because file changes by agents reload the page.
 - URL switches for measurements: `?debug&off=occlusion,shafts,bloom`.
 
 ## Open problems

@@ -12,6 +12,8 @@ const url = `http://127.0.0.1:${port}/solarpunk-web/?debug`;
 mkdirSync('.screenshots', { recursive: true });
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 const page = await browser.newPage({ viewport: { width: 1600, height: 900 } });
+// Without live updates from Vite, changes to other files can't reload the page meanwhile.
+await page.routeWebSocket(/.*/, () => {});
 const problems: string[] = [];
 page.on('console', (m) => ['error', 'warning'].includes(m.type()) && problems.push(m.text()));
 page.on('pageerror', (error) => problems.push(error.message));

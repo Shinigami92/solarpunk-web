@@ -159,9 +159,15 @@ export class Atmosphere {
     // Exponential height fog, integrated along the view ray. It is thickest over the water.
     const scale = float(1 / 90);
     const rise = ray.y.mul(scale);
-    const slope = float(1)
-      .sub(exp(rise.negate()))
-      .div(rise.abs().lessThan(0.001).select(float(0.001), rise));
+    const slope = rise
+      .abs()
+      .lessThan(0.002)
+      .select(
+        float(1).sub(rise.mul(0.5)),
+        float(1)
+          .sub(exp(rise.negate()))
+          .div(rise.abs().lessThan(0.002).select(float(1), rise)),
+      );
     const depth = distance
       .mul(this.haze)
       .mul(exp(max(cameraPosition.y, -4).mul(scale).negate()))

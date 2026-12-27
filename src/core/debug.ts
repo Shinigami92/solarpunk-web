@@ -28,6 +28,7 @@ export const VIEWPOINTS: Record<string, Viewpoint> = {
   energy: { x: -400, z: -530, up: 0, yaw: yawTo(-400, -530, -500, -690), pitch: 0.1 },
   wetlands: { x: -210, z: 690, up: 0, yaw: yawTo(-210, 690, -330, 790), pitch: 0 },
   river: { x: -168, z: 60, up: 0, yaw: yawTo(-168, 60, -215, 240), pitch: 0 },
+  sea: { x: 60, z: 930, up: 25, yaw: yawTo(60, 930, 330, 4300), pitch: 0.12 },
   above: { x: 420, z: 620, up: 190, yaw: yawTo(420, 620, 0, 0), pitch: -0.3 },
 };
 

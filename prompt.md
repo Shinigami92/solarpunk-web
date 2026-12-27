@@ -120,6 +120,7 @@ The sites are in different districts. Guide the player with sightlines, landmark
 
 - Textures: build layered height maps (stone, plaster, timber, copper, tiles, soil, bark, leaves, fabric) with compute shaders or TSL, and derive normal, roughness and AO from the same height data so that they match
 - Skyline (added by the user during the night): there are skyscrapers and the city looks futuristic. Slender, curved towers of white ceramic, solar glass and hanging gardens stand in the centre and the market quarter, joined by sky bridges.
+- Space elevator (wish of the user, optional): it stands far out at sea as scenery and has no role in the gameplay loop.
 - Architecture: profiles, sweeps, lofts and arches with bevels, combined by rules per district. The Three.js `CityGenerator` makes skyscraper grids, so don't use its look.
 - Plants: grow branch structures (`TreeGenerator` makes branches only) and add generated leaves, flowers and vines that follow surfaces
 - Residents: one well-made generated body with a skeleton and smooth skinning, varied by proportions, clothing, hair and colour. Use procedural animation with foot placement. Loose clothes, hats and bags help to hide weak spots.

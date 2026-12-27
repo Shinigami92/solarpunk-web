@@ -6,7 +6,7 @@ export const CONFIG = {
     /** Upper bound of simulated steps per rendered frame, so that a stall can't spiral. */
     maxSteps: 5,
   },
-  camera: { fov: 72, near: 0.08, far: 6000, eyeHeight: 1.68 },
+  camera: { fov: 72, near: 0.08, far: 20000, eyeHeight: 1.68 },
   look: { mouse: 0.0021, stick: 2.6, maxPitch: 1.5 },
   walk: {
     speed: 4.8,

@@ -13,12 +13,15 @@ import { Physics } from '../player/physics.ts';
 import { Player } from '../player/player.ts';
 import { City } from '../world/city.ts';
 import { Director } from '../gameplay/director.ts';
-import { createGoals } from '../gameplay/goals.ts';
+import { BLOOM_RADIUS, createGoals } from '../gameplay/goals.ts';
 import { Progress, type Ability } from '../gameplay/state.ts';
 import { Atmosphere } from '../rendering/atmosphere.ts';
 import { BloomTexture } from '../rendering/bloom-texture.ts';
+import { Gear } from '../rendering/gear.ts';
 import { GoalView } from '../rendering/goal-view.ts';
 import { createPrepass, Pipeline } from '../rendering/pipeline.ts';
+import { Effects } from '../rendering/effects.ts';
+import { createSpaceElevator } from '../rendering/elevator.ts';
 import { createFlatSurfaces } from '../rendering/flat-surfaces.ts';
 import { createFieldTexture, createTerrainMaterial } from '../rendering/terrain.ts';
 import { createWater } from '../rendering/water.ts';
@@ -94,10 +97,14 @@ export async function createGame(
   const toast = (title: string, text = '', big = false): void =>
     events.emit('toast', { title, text, big });
   const director = new Director(city.plan, goals, player, window.localStorage, {
-    seed: () => toast('Seed found'),
+    seed: ({ id }) => {
+      effects.hideSeed(id);
+      toast('Seed found');
+    },
     needSeed: () => toast('Your bag is empty', 'Look for a golden glow.'),
-    heart: () => {
+    heart: ({ x, y, z }) => {
       view.refresh();
+      effects.burst(x, y, z, BLOOM_RADIUS);
       toast('The block wakes up');
     },
     control: () => view.refresh(),
@@ -108,7 +115,10 @@ export async function createGame(
     district: (_, name) => toast(name),
     districtBloomed: (id) =>
       toast(DISTRICTS.find((d) => d.id === id)!.name, 'The whole district is in bloom.', true),
-    sense: (seeds) => toast(seeds.length > 0 ? `${seeds.length} seeds nearby` : 'No seeds nearby'),
+    sense: (seeds) => {
+      if (seeds.length > 0) effects.sense.value = 1;
+      toast(seeds.length > 0 ? `${seeds.length} seeds nearby` : 'No seeds nearby');
+    },
     finale: () => toast('The city is awake', 'Stay as long as you like.', true),
     travel: ({ x, z }) => {
       const here = DISTRICTS.find((d) => Math.hypot(d.x - x, d.z - z) < d.square * 1.5)?.id;
@@ -128,21 +138,26 @@ export async function createGame(
   const awake = bloom.node();
   const surfaces = createFlatSurfaces();
   const structures = new MeshStandardNodeMaterial({ roughness: 0.8 });
-  const kind = attribute<'vec4'>('surface', 'vec4');
+  const mark = attribute<'vec4'>('surface', 'vec4');
   structures.colorNode = surfaces
-    .sample(kind.x, uv())
+    .sample(mark.x, uv())
     .albedo.mul(attribute<'vec3'>('color', 'vec3'))
     .mul(mix(0.8, 1.1, awake));
+  const fields = createFieldTexture(city.plan);
   city.setMaterials({
     terrain: createTerrainMaterial({
       surfaces,
-      fields: createFieldTexture(city.plan),
+      fields,
       awake,
       dusk: atmosphere.dusk,
     }),
     structures,
   });
   const view = new GoalView(director);
+  const effects = new Effects(fields, (place) => bloom.at(place), atmosphere.dusk, goals.seeds);
+  for (const id of director.progress.seeds) effects.hideSeed(id);
+  const gear = new Gear();
+  scene.add(effects.group, gear.group, createSpaceElevator(atmosphere));
   const prepass = createPrepass(scene, camera);
   const water = createWater(atmosphere, { steps: 26, depth: prepass.depth as never, awake });
   scene.add(view.group, water);
@@ -262,6 +277,8 @@ export async function createGame(
     rig.update(player, alpha, input.yaw, input.pitch, Math.min(delta / 1000, 0.1));
     city.update(player.position.x, player.position.z);
     bloom.update();
+    gear.update(camera, player, input.yaw, Math.min(delta / 1000, 0.1));
+    effects.update(Math.min(delta / 1000, 0.1));
     view.update(running ? Math.min(delta / 1000, 0.1) : 0);
     publishHud(now);
     atmosphere.update(camera);
