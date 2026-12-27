@@ -13,6 +13,8 @@ const SEED = 6021;
 export const BLOOM_RADIUS = 85;
 export const SEEDS_PER_DISTRICT = 11;
 export const HEARTS_PER_DISTRICT = 10;
+/** Where the rings of the first flight end. */
+const LANDING = { x: 151, z: -309 };
 /** Number of roofs that the vine crosses. */
 export const VINE_LENGTH = 6;
 
@@ -193,6 +195,35 @@ export function createGoals(plan: CityPlan): Goals {
   };
   Object.assign(nearest(seeds.filter(({ place }) => place === 'street')), ahead(13, 0.6));
   Object.assign(nearest(hearts), ahead(27, -4.5));
+  // The next pair waits at the skyscraper where the first flight ends.
+  const landing = buildings
+    .filter(({ roof }) => roof === 'tower')
+    .reduce((a, b) =>
+      Math.hypot(a.x - LANDING.x, a.z - LANDING.z) < Math.hypot(b.x - LANDING.x, b.z - LANDING.z)
+        ? a
+        : b,
+    );
+  const front = {
+    x: landing.x + Math.cos(landing.facing) * (landing.depth / 2 + 4),
+    z: landing.z + Math.sin(landing.facing) * (landing.depth / 2 + 4),
+  };
+  const area = spots.get(districtAt(front.x, front.z).id)!;
+  const bring = <T extends Seed | Heart>(items: readonly T[], places: readonly Spot[]): void => {
+    const gap = (spot: Spot): number => Math.hypot(spot.x - front.x, spot.z - front.z);
+    const closest = <S extends Spot>(list: readonly S[]): S =>
+      list.reduce((a, b) => (gap(a) < gap(b) ? a : b));
+    const spot = closest(places.filter((place) => gap(place) > 7));
+    Object.assign(closest(items), spot);
+  };
+  const home = districtAt(front.x, front.z).id;
+  bring(
+    hearts.filter(({ district }) => district === home),
+    area.heart,
+  );
+  bring(
+    seeds.filter(({ district, place }) => district === home && place === 'street'),
+    area.street,
+  );
 
   const vineLots = findRoofTrail(terraces);
   const access = new Set<Lot>([vineLots[0]!]);

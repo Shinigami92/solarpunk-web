@@ -118,6 +118,7 @@ export function createDebugApi(host: DebugHost) {
     audio: host.audio,
     /** Lets the lanterns of the finale rise. */
     lanterns: () => host.release(),
+    drops: () => director.drops,
     /** Trams, airships, boats and bicycles. */
     vehicles: () => host.vehicles,
     /** Restores a site without its puzzle. */
@@ -129,6 +130,7 @@ export function createDebugApi(host: DebugHost) {
       hearts: [...director.progress.hearts],
       sites: [...director.progress.sites],
       rings: [...director.progress.rings],
+      drops: [...director.progress.drops],
       finale: director.progress.finale,
       prompt: director.prompt,
       vine: director.vine.reached,

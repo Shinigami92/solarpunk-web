@@ -1,6 +1,10 @@
 import type { CityPlan } from '../world/plan/plan.ts';
 import { hash, Random } from '../world/random.ts';
+import { SpatialHash } from '../world/plan/raster.ts';
+import { furnitureVolumes } from '../world/street/furniture.ts';
+import { landmarkVolumes } from '../world/towers/landmark.ts';
 import { bridgeHeight, bridgeLength } from '../world/towers/skybridge.ts';
+import { towerVolumes, type Volume } from '../world/towers/volumes.ts';
 import type { Goals } from './goals.ts';
 import type { TowerLift } from './towers.ts';
 
@@ -17,12 +21,42 @@ export const DROPS_PER_SEED = 40;
 const PER_CHAIN = 7;
 const GAP = 2.4;
 const ABOVE = 1.05;
+/** Free space around a drop. */
+const SPACE = 0.45;
+
+/** Tells whether a drop would touch the landmark, a skyscraper or street furniture. */
+function solids(plan: CityPlan): (x: number, y: number, z: number) => boolean {
+  const cells = new SpatialHash<Volume>(32);
+  const volumes = [
+    ...landmarkVolumes(plan.height.sample(0, 0)),
+    ...plan.lots.filter(({ roof, floors }) => roof === 'tower' && floors > 0).flatMap(towerVolumes),
+    ...plan.furniture.flatMap(furnitureVolumes),
+  ];
+  let reach = 0;
+  for (const volume of volumes) {
+    cells.add(volume.x, volume.z, volume);
+    reach = Math.max(reach, Math.hypot(volume.width, volume.depth) / 2);
+  }
+  return (x, y, z) =>
+    cells.some(x, z, reach + SPACE, (v) => {
+      if (y + SPACE < v.bottom || y - SPACE > v.top) return false;
+      const c = Math.cos(v.angle);
+      const s = Math.sin(v.angle);
+      const dx = x - v.x;
+      const dz = z - v.z;
+      return (
+        Math.abs(dx * c + dz * s) < v.depth / 2 + SPACE &&
+        Math.abs(dz * c - dx * s) < v.width / 2 + SPACE
+      );
+    });
+}
 
 /** Chains along streets and quays, up the trellises, over the skybridges and around the lifts. */
 export function createDrops(plan: CityPlan, goals: Goals, lifts: readonly TowerLift[]): Drop[] {
   const drops: Drop[] = [];
+  const solid = solids(plan);
   const add = (x: number, y: number, z: number): void => {
-    drops.push({ id: drops.length, x, y, z });
+    if (!solid(x, y, z)) drops.push({ id: drops.length, x, y, z });
   };
   const ground = (x: number, z: number): number => plan.height.sample(x, z) + ABOVE;
 

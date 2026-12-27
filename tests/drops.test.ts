@@ -55,6 +55,23 @@ describe('sun drops', () => {
     expect(inside).toEqual([]);
   });
 
+  it('can be reached: a player standing there can walk away', () => {
+    const { player, director } = setup();
+    const stuck: number[] = [];
+    // Drops of the streets come first.
+    for (let i = 0; i < 2400; i += 40) {
+      const { id, x, z } = director.drops[i]!;
+      let far = 0;
+      for (const yaw of [0, 2, 4]) {
+        player.teleport(x, plan.height.sample(x, z) + 0.1, z);
+        for (let n = 0; n < 40; n++) player.step(STEP, { ...IDLE, moveZ: 1 }, yaw, 0);
+        far = Math.max(far, Math.hypot(player.position.x - x, player.position.z - z));
+      }
+      if (far < 1.5) stuck.push(id);
+    }
+    expect(stuck).toEqual([]);
+  });
+
   it('are collected in a run along a street', () => {
     const { player, director, log } = setup();
     const [first, second, third] = director.drops;
