@@ -1,0 +1,164 @@
+import { lerp, smoothstep } from '../random.ts';
+import { buildLots, type Lot } from './buildings.ts';
+import { CELL, Raster, SIDE, stampSegment } from './raster.ts';
+import {
+  buildStreets,
+  buildWaterField,
+  buildWaters,
+  CLEARINGS,
+  type Street,
+  type Water,
+  type WaterField,
+} from './streets.ts';
+import { naturalHeight } from './terrain.ts';
+import { TERRAIN_HALF } from './layout.ts';
+
+export interface PlannedStreet extends Street {
+  /** Height of the surface at each point. */
+  y: Float32Array;
+  /** 1 where the point is carried by a bridge. */
+  bridge: Uint8Array;
+}
+
+/** Everything the renderer, the physics, the map and the game logic know about the city. */
+export interface CityPlan {
+  height: Raster;
+  streetEdge: Raster;
+  water: WaterField;
+  waters: Water[];
+  streets: PlannedStreet[];
+  lots: Lot[];
+}
+
+function smooth(values: Float32Array, radius: number): Float32Array {
+  const result = new Float32Array(values.length);
+  for (let i = 0; i < values.length; i++) {
+    let sum = 0;
+    let weight = 0;
+    for (let j = -radius; j <= radius; j++) {
+      const value = values[Math.min(values.length - 1, Math.max(0, i + j))]!;
+      const w = radius + 1 - Math.abs(j);
+      sum += value * w;
+      weight += w;
+    }
+    result[i] = sum / weight;
+  }
+  return result;
+}
+
+function profile(street: Street, water: WaterField, natural: Raster): PlannedStreet {
+  const { x, z } = street.line;
+  const count = x.length;
+  const bridge = new Uint8Array(count);
+  let y: Float32Array = new Float32Array(count);
+  for (let i = 0; i < count; i++) {
+    bridge[i] = water.edge.sample(x[i]!, z[i]!) < 1.5 ? 1 : 0;
+    y[i] = Math.max(1.5, natural.sample(x[i]!, z[i]!));
+  }
+  if (street.closed) y.fill(y.reduce((sum, value) => sum + value, 0) / count);
+  else y = smooth(smooth(y, 6), 4);
+  // Bridges rise in a gentle arch between their banks.
+  for (let i = 0; i < count; i++) {
+    if (!bridge[i]) continue;
+    let end = i;
+    while (end < count && bridge[end]) end++;
+    const from = y[Math.max(0, i - 1)]!;
+    const to = y[Math.min(count - 1, end)]!;
+    const span = end - i + 1;
+    for (let j = i; j < end; j++) {
+      const t = (j - i + 1) / span;
+      const deck = Math.max(lerp(from, to, t), 2);
+      y[j] = deck + Math.sin(t * Math.PI) * Math.min(1.6, span * 0.16);
+    }
+    i = end;
+  }
+  return { ...street, y, bridge };
+}
+
+/** Evaluates the land at every second cell only. It is smooth enough to interpolate the rest. */
+function sampleNaturalHeight(): Raster {
+  const raster = new Raster();
+  const { data } = raster;
+  for (let iz = 0; iz < SIDE; iz += 2) {
+    const row = iz * SIDE;
+    for (let ix = 0; ix < SIDE; ix += 2) {
+      data[row + ix] = naturalHeight(ix * CELL - TERRAIN_HALF, iz * CELL - TERRAIN_HALF);
+    }
+    for (let ix = 1; ix < SIDE; ix += 2) {
+      data[row + ix] = (data[row + ix - 1]! + data[row + ix + 1]!) / 2;
+    }
+  }
+  for (let iz = 1; iz < SIDE; iz += 2) {
+    const row = iz * SIDE;
+    for (let ix = 0; ix < SIDE; ix++) {
+      data[row + ix] = (data[row + ix - SIDE]! + data[row + ix + SIDE]!) / 2;
+    }
+  }
+  return raster;
+}
+
+export function createPlan(): CityPlan {
+  const natural = sampleNaturalHeight();
+  const waters = buildWaters();
+  const water = buildWaterField(waters);
+  const streets = buildStreets(waters, water).map((street) => profile(street, water, natural));
+
+  const streetEdge = Raster.far();
+  const weights = new Float32Array(SIDE * SIDE);
+  const levels = new Float32Array(SIDE * SIDE);
+  const strongest = new Float32Array(SIDE * SIDE);
+  const shoulder = 9;
+  for (const { line, width, y, bridge } of streets) {
+    const half = width / 2;
+    for (let s = 0; s < line.x.length - 1; s++) {
+      const carried = bridge[s]! + bridge[s + 1]! > 0;
+      const level = (y[s]! + y[s + 1]!) / 2;
+      stampSegment(line, s, half + 24, (cell, distance) => {
+        const edge = distance - half;
+        if (edge < streetEdge.data[cell]!) streetEdge.data[cell] = edge;
+        if (carried || edge > shoulder) return;
+        const influence = 1 - smoothstep(0.5, shoulder, edge);
+        const weight = influence * influence + 1e-5;
+        weights[cell]! += weight;
+        levels[cell]! += weight * level;
+        strongest[cell] = Math.max(strongest[cell]!, influence);
+      });
+    }
+  }
+
+  const height = new Raster();
+  for (let cell = 0; cell < height.data.length; cell++) {
+    let h = natural.data[cell]!;
+    if (weights[cell]! > 0) h = lerp(h, levels[cell]! / weights[cell]!, strongest[cell]!);
+    height.data[cell] = h;
+  }
+  for (const { x, z, radius } of CLEARINGS) {
+    const ring = streets.find(
+      (s) => s.closed && Math.hypot(s.line.x[0]! - x - radius, s.line.z[0]! - z) < 0.1,
+    );
+    const level = ring ? ring.y[0]! : height.sample(x, z);
+    const reach = Math.ceil((radius + 10) / CELL);
+    const cx = Math.round((x + TERRAIN_HALF) / CELL);
+    const cz = Math.round((z + TERRAIN_HALF) / CELL);
+    for (let iz = cz - reach; iz <= cz + reach; iz++) {
+      for (let ix = cx - reach; ix <= cx + reach; ix++) {
+        const distance = Math.hypot(ix * CELL - TERRAIN_HALF - x, iz * CELL - TERRAIN_HALF - z);
+        const cell = iz * SIDE + ix;
+        const t = 1 - smoothstep(radius, radius + 8, distance);
+        height.data[cell] = lerp(height.data[cell]!, level, t);
+      }
+    }
+  }
+  for (let cell = 0; cell < height.data.length; cell++) {
+    const index = water.index[cell]!;
+    if (index < 0) continue;
+    const { kind, bed } = waters[index]!;
+    const edge = water.edge.data[cell]!;
+    const bank = kind === 'river' ? smoothstep(-7, 2, edge) : smoothstep(-1.4, 0.8, edge);
+    const land = height.data[cell]!;
+    height.data[cell] = lerp(Math.min(bed, land), land < 0 ? land : Math.max(land, 1.4), bank);
+  }
+
+  const lots = buildLots(streets, { height, street: streetEdge, water });
+  return { height, streetEdge, water, waters, streets, lots };
+}

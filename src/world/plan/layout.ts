@@ -1,0 +1,304 @@
+import type { Points } from '../polyline.ts';
+
+/** Authored skeleton of the city. Everything between these lines is generated. */
+
+/** The playable city reaches from -HALF to +HALF on both axes. */
+export const HALF = 1000;
+/** The heightmap continues beyond the city, so that hills hide the border. */
+export const TERRAIN_HALF = 1280;
+export const WATER_LEVEL = 0;
+
+export type DistrictId = 'centre' | 'canals' | 'terraces' | 'market' | 'energy' | 'wetlands';
+
+export interface District {
+  id: DistrictId;
+  name: string;
+  x: number;
+  z: number;
+  /** Reach of the district when it competes with its neighbours for a place. */
+  reach: number;
+  /** How streets run: along a fixed direction, around the centre, or along the contour lines. */
+  streets: { kind: 'grid'; angle: number } | { kind: 'radial' } | { kind: 'contour' };
+  /** Distance between parallel streets. */
+  spacing: number;
+  lot: { width: [number, number]; depth: [number, number]; gap: [number, number] };
+  floors: [number, number];
+  /** Share of the frontage that gets a building. The rest becomes gardens. */
+  density: number;
+  square: number;
+}
+
+export const DISTRICTS: readonly District[] = [
+  {
+    id: 'centre',
+    name: 'Old Centre',
+    x: 0,
+    z: 0,
+    reach: 300,
+    streets: { kind: 'radial' },
+    spacing: 52,
+    lot: { width: [10, 18], depth: [11, 15], gap: [0, 1.5] },
+    floors: [3, 6],
+    density: 0.94,
+    square: 34,
+  },
+  {
+    id: 'canals',
+    name: 'Canal Quarter',
+    x: -470,
+    z: 270,
+    reach: 300,
+    streets: { kind: 'grid', angle: 0.22 },
+    spacing: 56,
+    lot: { width: [8, 14], depth: [10, 14], gap: [0, 2.5] },
+    floors: [2, 4],
+    density: 0.88,
+    square: 24,
+  },
+  {
+    id: 'terraces',
+    name: 'Terrace Gardens',
+    x: 400,
+    z: -560,
+    reach: 380,
+    streets: { kind: 'contour' },
+    spacing: 74,
+    lot: { width: [11, 18], depth: [10, 14], gap: [5, 14] },
+    floors: [2, 3],
+    density: 0.68,
+    square: 24,
+  },
+  {
+    id: 'market',
+    name: 'Market and Workshops',
+    x: 430,
+    z: 270,
+    reach: 330,
+    streets: { kind: 'grid', angle: 0.62 },
+    spacing: 66,
+    lot: { width: [13, 26], depth: [13, 20], gap: [0.5, 5] },
+    floors: [2, 4],
+    density: 0.86,
+    square: 38,
+  },
+  {
+    id: 'energy',
+    name: 'Energy Park',
+    x: -440,
+    z: -600,
+    reach: 350,
+    streets: { kind: 'contour' },
+    spacing: 104,
+    lot: { width: [14, 26], depth: [12, 20], gap: [10, 30] },
+    floors: [1, 3],
+    density: 0.42,
+    square: 28,
+  },
+  {
+    id: 'wetlands',
+    name: 'Wetlands and Farms',
+    x: -300,
+    z: 770,
+    reach: 380,
+    streets: { kind: 'grid', angle: -0.35 },
+    spacing: 112,
+    lot: { width: [10, 18], depth: [9, 14], gap: [12, 36] },
+    floors: [1, 2],
+    density: 0.36,
+    square: 20,
+  },
+];
+
+export interface WaterLine {
+  id: string;
+  kind: 'river' | 'canal';
+  halfWidth: number;
+  /** Height of the bed. */
+  bed: number;
+  control: Points;
+}
+
+export const WATERS: readonly WaterLine[] = [
+  {
+    id: 'river',
+    kind: 'river',
+    halfWidth: 17,
+    bed: -3.4,
+    control: [
+      [-1300, -330],
+      [-980, -250],
+      [-620, -170],
+      [-300, -90],
+      [-195, 90],
+      [-225, 300],
+      [-190, 480],
+      [-60, 660],
+      [90, 860],
+      [120, 1080],
+      [120, 1300],
+    ],
+  },
+  {
+    id: 'canal-outer',
+    kind: 'canal',
+    halfWidth: 4.5,
+    bed: -1.9,
+    control: [
+      [-197, 60],
+      [-350, 60],
+      [-540, 110],
+      [-655, 260],
+      [-600, 430],
+      [-430, 500],
+      [-200, 450],
+    ],
+  },
+  {
+    id: 'canal-cross',
+    kind: 'canal',
+    halfWidth: 4,
+    bed: -1.9,
+    control: [
+      [-650, 290],
+      [-540, 320],
+      [-410, 285],
+      [-222, 270],
+    ],
+  },
+  {
+    id: 'canal-link',
+    kind: 'canal',
+    halfWidth: 3.5,
+    bed: -1.9,
+    control: [
+      [-400, 68],
+      [-385, 170],
+      [-410, 285],
+      [-385, 400],
+      [-395, 498],
+    ],
+  },
+];
+
+export type StreetKind = 'avenue' | 'promenade' | 'street' | 'lane';
+
+export const STREET_WIDTH: Record<StreetKind, number> = {
+  avenue: 15,
+  promenade: 7,
+  street: 7.5,
+  lane: 4.2,
+};
+
+export const AVENUES: readonly { id: string; tram: boolean; control: Points }[] = [
+  {
+    id: 'sun-avenue',
+    tram: true,
+    control: [
+      [-960, 20],
+      [-760, 10],
+      [-560, 30],
+      [-360, 10],
+      [-160, 0],
+      [0, 0],
+      [170, 50],
+      [310, 170],
+      [430, 270],
+      [640, 330],
+      [960, 330],
+    ],
+  },
+  {
+    id: 'garden-road',
+    tram: false,
+    control: [
+      [0, 0],
+      [70, -150],
+      [70, -310],
+      [190, -420],
+      [330, -430],
+      [400, -560],
+      [330, -690],
+      [420, -800],
+      [600, -840],
+    ],
+  },
+  {
+    id: 'wind-road',
+    tram: false,
+    control: [
+      [0, 0],
+      [-70, -170],
+      [-190, -300],
+      [-330, -420],
+      [-440, -600],
+      [-420, -760],
+      [-520, -900],
+    ],
+  },
+  {
+    id: 'farm-road',
+    tram: true,
+    control: [
+      [0, 0],
+      [40, 190],
+      [20, 390],
+      [-100, 560],
+      [-210, 690],
+      [-300, 770],
+      [-520, 860],
+      [-760, 880],
+    ],
+  },
+  {
+    id: 'east-ring',
+    tram: false,
+    control: [
+      [400, -560],
+      [560, -420],
+      [600, -200],
+      [560, 20],
+      [430, 270],
+      [330, 480],
+      [170, 560],
+      [-10, 470],
+    ],
+  },
+  {
+    id: 'west-ring',
+    tram: false,
+    control: [
+      [-440, -600],
+      [-600, -430],
+      [-690, -230],
+      [-700, -60],
+      [-730, 160],
+      [-740, 400],
+      [-620, 600],
+      [-440, 690],
+      [-300, 770],
+    ],
+  },
+];
+
+export type SiteId = 'solar' | 'wind' | 'garden' | 'water' | 'tram';
+
+export interface SiteSpec {
+  id: SiteId;
+  name: string;
+  district: DistrictId;
+  x: number;
+  z: number;
+  /** Open space kept free of generated buildings. */
+  radius: number;
+}
+
+export const SITES: readonly SiteSpec[] = [
+  { id: 'solar', name: 'Solar Array', district: 'terraces', x: 455, z: -640, radius: 30 },
+  { id: 'wind', name: 'Wind Turbine', district: 'energy', x: -500, z: -690, radius: 34 },
+  { id: 'garden', name: 'Rooftop Garden', district: 'centre', x: 62, z: 62, radius: 22 },
+  { id: 'water', name: 'Water Channel', district: 'canals', x: -432, z: 318, radius: 24 },
+  { id: 'tram', name: 'Tram Stop', district: 'market', x: 385, z: 205, radius: 20 },
+];
+
+/** The game opens on this terrace, looking over the river towards the evening sun. */
+export const START = { x: 172, z: -404, yaw: 0.95, radius: 20 } as const;
