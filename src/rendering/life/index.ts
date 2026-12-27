@@ -38,7 +38,7 @@ export interface Vehicle {
 export class CityLife {
   readonly group = new Group();
   readonly crowd: Crowd;
-  private readonly actors = new Actors();
+  readonly actors = new Actors();
   private readonly people: PeopleView;
   /** Trams come first, one entry for each of their sections. */
   readonly vehicles: readonly Vehicle[];

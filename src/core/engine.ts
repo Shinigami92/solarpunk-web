@@ -538,6 +538,7 @@ export async function createGame(
       },
       release: () => sky.release(),
       vehicles: life.vehicles,
+      people: () => life.actors.where(),
       audio: sound.audio,
     });
     window.debugGame = debug;

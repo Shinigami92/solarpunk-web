@@ -69,6 +69,17 @@ export class Actors {
     while (this.end > 0 && this.used[this.end - 1] === 0) this.end--;
   }
 
+  /** Where everybody near the camera is. Used for pictures and checks. */
+  where(): { x: number; y: number; z: number; yaw: number; scale: number }[] {
+    const result = [];
+    for (let slot = 0; slot < this.end; slot++) {
+      if (this.used[slot] === 0) continue;
+      const [x, y, z, yaw, scale] = this.data.subarray(slot * STRIDE_FLOATS);
+      result.push({ x: x!, y: y!, z: z!, yaw: yaw!, scale: scale! });
+    }
+    return result;
+  }
+
   place(slot: number, x: number, y: number, z: number, yaw: number): void {
     const at = slot * STRIDE_FLOATS;
     this.data[at] = x;

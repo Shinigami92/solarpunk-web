@@ -448,6 +448,10 @@ export class PeopleView {
           ),
         );
         color.assign(mix(color, other, amount.mul(select(near(REGION.legs), float(0), float(1)))));
+        // Deep colours would turn black in the shade.
+        const light = color.dot(vec3(0.2126, 0.7152, 0.0722));
+        color.mulAssign(smoothstep(0.16, 0.01, light).mul(1.3).add(1));
+        color.addAssign(smoothstep(0.1, 0, light).mul(0.012));
         const weave = sin(p.x.add(p.z).mul(900)).mul(sin(p.y.mul(900)));
         color.mulAssign(
           weave
@@ -478,18 +482,20 @@ export class PeopleView {
         const blush = smoothstep(0.024, 0.004, vec2(x.sub(0.042), y.sub(1.588)).length());
         color.assign(mix(color, color.mul(vec3(1.12, 0.66, 0.6)), blush.mul(0.45)));
         const open = mix(float(0.0098), 0.0016, vKind.z);
-        const white = inside(ellipse(0.0315, 1.6245, 0.0135, open.mul(0.92)));
-        color.assign(mix(color, vec3(0.66, 0.62, 0.57), white));
-        const iris = inside(ellipse(0.031, 1.6248, 0.0086, open.mul(1.02)));
+        const white = inside(ellipse(0.0315, 1.624, 0.0138, open.mul(0.8)));
+        // The upper lid shades the eye, so the white is never bright.
+        const shaded = smoothstep(1.633, 1.618, y).mul(0.3).add(0.2);
+        color.assign(mix(color, vec3(1.02, 0.96, 0.88).mul(shaded), white));
+        const iris = inside(ellipse(0.0312, 1.6245, 0.0096, open.mul(0.93)));
         color.assign(mix(color, vec3(0.035, 0.02, 0.013), iris));
-        const shine = inside(ellipse(0.0338, 1.629, 0.0022, open.mul(0.2)));
+        const shine = inside(ellipse(0.0342, 1.6278, 0.002, open.mul(0.18)));
         color.assign(mix(color, vec3(1), shine));
         // Upper lid, brow and a small smile.
         const curve = x.sub(0.0315).div(0.0165);
         const lid = y
-          .sub(float(1.6355).sub(curve.mul(curve).mul(0.0062)))
+          .sub(float(1.634).sub(curve.mul(curve).mul(0.0068)))
           .abs()
-          .sub(0.0016);
+          .sub(0.0023);
         color.assign(
           mix(color, color.mul(0.22), inside(lid as unknown as F).mul(step(curve.abs(), 1))),
         );
@@ -507,9 +513,9 @@ export class PeopleView {
               .mul(0.85),
           ),
         );
-        const smile = x.div(0.021);
+        const smile = x.div(0.0245);
         const mouth = y
-          .sub(float(1.5515).add(smile.mul(smile).mul(0.0042)))
+          .sub(float(1.5515).add(smile.mul(smile).mul(0.0062)))
           .abs()
           .sub(0.0016);
         color.assign(

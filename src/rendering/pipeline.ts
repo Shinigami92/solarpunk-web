@@ -11,6 +11,8 @@ import {
   mix,
   mrt,
   normalViewGeometry,
+  positionViewDirection,
+  select,
   pass,
   pow,
   renderOutput,
@@ -59,7 +61,10 @@ export function createPrepass(scene: Scene, camera: PerspectiveCamera) {
   before.transparent = false;
   // The camera also sees the layer of the grass, which would cost its time twice.
   before.setLayers(new Layers());
-  before.setMRT(mrt({ output: normalViewGeometry, velocity }));
+  // Thin cloth is seen from behind too. A normal that points away would count as fully occluded.
+  const towards = normalViewGeometry.dot(positionViewDirection).lessThan(-0.15);
+  const seen = select(towards, normalViewGeometry.negate(), normalViewGeometry);
+  before.setMRT(mrt({ output: seen, velocity }));
   return {
     pass: before,
     depth: before.getTextureNode('depth'),

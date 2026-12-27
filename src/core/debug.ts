@@ -50,6 +50,7 @@ export interface DebugHost {
   cut(): void;
   release(): void;
   vehicles: readonly Vehicle[];
+  people(): { x: number; y: number; z: number; yaw: number; scale: number }[];
   audio: AudioEngine;
 }
 
@@ -121,6 +122,7 @@ export function createDebugApi(host: DebugHost) {
     drops: () => director.drops,
     /** Trams, airships, boats and bicycles. */
     vehicles: () => host.vehicles,
+    people: () => host.people(),
     /** Restores a site without its puzzle. */
     solve: (site: SiteId) => director.finish(site),
     /** Lets an area bloom at once, for pictures. */
