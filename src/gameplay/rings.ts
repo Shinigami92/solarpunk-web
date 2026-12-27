@@ -76,6 +76,11 @@ class Air {
         return false;
       }
     }
+    return this.open(x, y, z, margin);
+  }
+
+  /** Whether no part of a tower is in the way. */
+  open(x: number, y: number, z: number, margin: number): boolean {
     return !this.cells.some(x, z, 60, (v) => {
       if (y < v.bottom - margin || y > v.top + margin) return false;
       const c = Math.cos(v.angle);
@@ -162,12 +167,14 @@ export function createRings(plan: CityPlan, lifts: readonly TowerLift[], first: 
       for (let i = 0; i < RINGS_PER_TRAIL && clear; i++) {
         yaw += i === 0 ? 0 : bend;
         const length = i === 0 ? 34 : GAP;
-        for (let t = 4; t <= length && clear; t += 4) {
+        for (let t = 2; t <= length && clear; t += 2) {
           const px = x - Math.sin(yaw) * t;
           const pz = z - Math.cos(yaw) * t;
           const py = y + 2 - t * (i === 0 ? 0.1 : DROP);
           // The first metres lead over the edge of the roof.
           if (i > 0 || t > 14) clear = air.free(px, py, pz, RING_RADIUS + 1.2);
+          // Crowns and domes leave only some ways to the edge.
+          else clear = air.open(px, y + 1.4, pz, 0.7);
         }
         x -= Math.sin(yaw) * length;
         z -= Math.cos(yaw) * length;

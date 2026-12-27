@@ -35,6 +35,10 @@ function setup() {
   return { player, director, flown };
 }
 
+type Spot = { x: number; y: number; z: number };
+const offStart = (roof: Spot, ring: Spot): number =>
+  Math.abs(Math.hypot(roof.x - ring.x, roof.z - ring.z) - 34) + Math.abs(roof.y - ring.y - 1.4);
+
 describe('sky rings', () => {
   it('has many complete trails', () => {
     const { director } = setup();
@@ -52,12 +56,8 @@ describe('sky rings', () => {
       const [first] = rings;
       const roof = director.towers
         .map((lift) => lift.roof)
-        .reduce((a, b) =>
-          Math.hypot(a.x - first!.x, a.z - first!.z, a.y - first!.y) <
-          Math.hypot(b.x - first!.x, b.z - first!.z, b.y - first!.y)
-            ? a
-            : b,
-        );
+        // The first ring floats 34 m in front of the roof. Another tower may stand closer.
+        .reduce((a, b) => (offStart(a, first!) < offStart(b, first!) ? a : b));
       player.teleport(roof.x, roof.y + 0.1, roof.z);
       let next = 0;
       for (let t = 0; t < 40 && next < rings.length; t += STEP) {

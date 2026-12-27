@@ -233,7 +233,8 @@ describe('tower volumes', () => {
   it('are few, upright and reach the roof', () => {
     for (const lot of towers) {
       const volumes = towerVolumes(lot);
-      expect(volumes.length).toBeLessThanOrEqual(14);
+      // The petals around the roof of a lily tower are walls of their own.
+      expect(volumes.length).toBeLessThanOrEqual(familyOf(lot) === 'lily' ? 21 : 14);
       for (const v of volumes) {
         expect(Object.values(v).every((x) => typeof x === 'boolean' || Number.isFinite(x))).toBe(
           true,

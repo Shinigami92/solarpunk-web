@@ -51,4 +51,24 @@ describe('tower lifts', () => {
     }
     expect(wrong).toEqual([]);
   });
+
+  it('ends where the player can see the city and walk to the edge', async () => {
+    const physics = await Physics.create(plan);
+    const trapped: string[] = [];
+    for (const { foot, roof } of lifts) {
+      let ways = 0;
+      for (let i = 0; i < 24; i++) {
+        const yaw = (i / 24) * Math.PI * 2;
+        const player = new Player(physics);
+        player.teleport(roof.x, roof.y + 0.1, roof.z);
+        // Straight ahead without climbing: whoever leaves the roof falls.
+        for (let t = 0; t < 5 && player.position.y > roof.y - 2; t += STEP) {
+          player.step(STEP, { ...IDLE, moveZ: 1, sprint: true }, yaw, 0);
+        }
+        if (player.position.y <= roof.y - 2) ways++;
+      }
+      if (ways < 2) trapped.push(`lift at ${foot.x.toFixed(0)}, ${foot.z.toFixed(0)}: ${ways}`);
+    }
+    expect(trapped).toEqual([]);
+  });
 });

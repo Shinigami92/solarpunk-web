@@ -1,6 +1,6 @@
 import { clamp, type Random } from '../random.ts';
 import type { Vec3 } from '../surface.ts';
-import { BASE, type Design } from './design.ts';
+import { BASE, domeOf, LILY_GATE, lilyReach, petalRadius, type Design } from './design.ts';
 import type { Draft, Tint } from './draft.ts';
 import { tree } from './foliage.ts';
 import { locate, spot, type Plan } from './shape.ts';
@@ -24,16 +24,11 @@ export function crown(d: Draft, design: Design, rng: Random): void {
     sailRoof(d, design, roof, height, clamp(lift * 0.17, 8, 30), -1);
     sailRoof(d, design, low, terraces[1]!.y, clamp(lift * 0.1, 7, 16), 1);
   } else if (family === 'pods') {
-    const r = Math.min(roof.hx, roof.hz) * 0.44;
-    const c = Math.cos(roof.turn);
-    const n = Math.sin(roof.turn);
-    const back = roof.hx - r - 1.2;
-    const x = roof.x - back * c;
-    const z = roof.z - back * n;
+    const { x, z, r } = domeOf(design);
     dome(d, design, x, height, z, r, rng);
     mast(d, design, x, height + r * 1.15, z, clamp(lift * 0.15, 8, 26));
   } else if (family === 'lily') {
-    const reach = Math.min(design.hx, design.hz) + 2.3;
+    const reach = lilyReach(design);
     petals(
       d,
       design,
@@ -44,6 +39,8 @@ export function crown(d: Draft, design: Design, rng: Random): void {
       reach,
       0.5,
       0.75,
+      undefined,
+      LILY_GATE,
     );
     petals(
       d,
@@ -55,6 +52,8 @@ export function crown(d: Draft, design: Design, rng: Random): void {
       reach * 0.72,
       0,
       0.45,
+      undefined,
+      LILY_GATE,
     );
   } else if (family === 'sail') {
     fin(d, design, clamp(lift * 0.21, 10, 42));
@@ -326,6 +325,8 @@ export function petals(
   open = 0.7,
   /** Radius of the lines of light along the edges, 0 for none. */
   line = d.lod < 2 ? 0.09 : 0,
+  /** Half angle around the front in which no petal grows. */
+  gate = 0,
 ): void {
   const { shell, glow } = design.palette;
   const rows = d.by(9, 6, 3, 2);
@@ -333,15 +334,14 @@ export function petals(
   const r0 = stem.hx + 0.6;
   for (let k = 0; k < count; k++) {
     const a = ((k + offset) / count) * TAU;
+    if (Math.min(a, TAU - a) < gate) continue;
     const c = Math.cos(a);
     const n = Math.sin(a);
     const wide = ((TAU * (r0 + (reach - r0) * 0.55)) / count) * 0.6;
     const sheet = (i: number, j: number, p: Float64Array): void => {
       const t = Math.min(1, Math.max(0, j / rows));
       const w = (i / across) * 2 - 1;
-      const bud = Math.sin(t * 2.05) - 0.2 * t * t;
-      const lily = 0.55 * Math.sin(t * 1.5708) + 0.45 * t ** 2.6;
-      const r = r0 + (reach - r0) * (bud + (lily - bud) * open);
+      const r = petalRadius(t, r0, reach, open);
       const half = wide * (0.4 + 0.75 * Math.sin(t * 2.4)) * (1 - t ** 4) ** 0.8 + 0.04;
       const cup = w * w * half * 0.34;
       const flat = t * 0.72 + t * t * 0.28;

@@ -178,6 +178,26 @@ export const boneWave = (height: number): number =>
 
 export const topOf = (lot: Lot): number => lot.floors * FLOOR + 0.6;
 
+/** Glass dome at the back of the roof of a `pods` tower. */
+export function domeOf({ height, terraces }: Design): { x: number; z: number; r: number } {
+  const roof = terraces.find(({ y }) => y === height)!.outline;
+  const r = Math.min(roof.hx, roof.hz) * 0.44;
+  const back = roof.hx - r - 1.2;
+  return { x: roof.x - back * Math.cos(roof.turn), z: roof.z - back * Math.sin(roof.turn), r };
+}
+
+/** Half angle of the gap in the crown of a `lily` tower. The lift arrives through it. */
+export const LILY_GATE = 0.45;
+/** Radius that the tips of the outer petals of a `lily` tower reach. */
+export const lilyReach = ({ hx, hz }: Design): number => Math.min(hx, hz) + 2.3;
+
+/** Distance of a petal from the stem, from its foot (`t` = 0) to its tip (1). */
+export function petalRadius(t: number, foot: number, reach: number, open: number): number {
+  const bud = Math.sin(t * 2.05) - 0.2 * t * t;
+  const lily = 0.55 * Math.sin(t * 1.5708) + 0.45 * t ** 2.6;
+  return foot + (reach - foot) * (bud + (lily - bud) * open);
+}
+
 export function familyOf(lot: Lot): Family {
   const rng = new Random(lot.seed ^ 0x5eed);
   const wide = Math.min(lot.width, lot.depth) > 25;
