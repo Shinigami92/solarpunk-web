@@ -39,6 +39,7 @@ import { createWater } from '../rendering/water.ts';
 import { HillTurbines } from '../rendering/turbines.ts';
 import { updateWind } from '../rendering/wind.ts';
 import { DISTRICTS, SITES, START, type SiteId } from '../world/plan/layout.ts';
+import { trunksOf } from '../world/vegetation/kinds.ts';
 import type { CompassMark, FrameStats, GameEvents, GameHandle, Settings } from './bridge.ts';
 import { DayCycle } from './day.ts';
 import { createDebugApi, type DebugApi } from './debug.ts';
@@ -297,7 +298,10 @@ export async function createGame(
     fields,
     greens,
   });
-  city.onPlants = (key, placements) => plants.setChunk(key, placements);
+  city.onPlants = (key, placements) => {
+    plants.setChunk(key, placements);
+    physics.setTrunks(key, trunksOf(placements));
+  };
   const lamps = new LampLight(city.plan, fields, awake, atmosphere.dusk);
   scene.add(plants.group, grass.group, lamps);
   camera.layers.enable(GRASS_LAYER);

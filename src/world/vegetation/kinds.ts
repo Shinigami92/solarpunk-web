@@ -81,3 +81,20 @@ export const PLANT_SIZE: Record<PlantKind, { radius: number; height: number; tru
   daisy: { radius: 0.95, height: 0.6, trunk: 0.5 },
   poppy: { radius: 0.95, height: 0.7, trunk: 0.5 },
 };
+
+const TREES: ReadonlySet<PlantKind> = new Set(TREE_KINDS);
+
+/** The trunks among these plants. Crowns and shrubs stay soft. */
+export const trunksOf = (
+  plants: readonly PlantPlacement[],
+): { x: number; y: number; z: number; radius: number; height: number }[] =>
+  plants
+    .filter(({ kind }) => TREES.has(kind))
+    .map(({ kind, x, y, z, scale, stretch }) => ({
+      x,
+      y,
+      z,
+      radius: PLANT_SIZE[kind].trunk * scale * 0.7,
+      // Too high to climb on, but low enough to glide through the crown.
+      height: Math.min(4.5, Math.max(2.8, PLANT_SIZE[kind].height * scale * stretch * 0.5)),
+    }));

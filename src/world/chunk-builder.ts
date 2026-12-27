@@ -10,6 +10,7 @@ import { buildLamp } from './street/lamps.ts';
 import { SurfaceBuilder, type SurfaceMesh } from './surface.ts';
 import { buildLandmark } from './towers/landmark.ts';
 import { buildSkybridge } from './towers/skybridge.ts';
+import { type Place, terracePlaces } from '../gameplay/towers.ts';
 import { buildTower } from './towers/tower.ts';
 import { growOnHouses } from './vegetation/houses.ts';
 import type { PlantPlacement } from './vegetation/kinds.ts';
@@ -50,15 +51,24 @@ function buildStructures(plan: CityPlan, cx: number, cz: number, level: Level): 
   const here = ({ x, z }: { x: number; z: number }): boolean =>
     chunkIndex(x) === cx && chunkIndex(z) === cz;
   const anchors: PlantAnchor[] = [];
-  const gardens: PlantPlacement[] = [];
+  let gardens: PlantPlacement[] = [];
+  const landings: Place[] = [];
   // Far towers keep their modelled plants, which cost less than thousands of real ones.
   if (level < 2) out.plants = gardens;
   const ground = (x: number, z: number): number => plan.height.sample(x, z);
   for (const lot of plan.lots) {
     if (lot.floors === 0 || !here(lot)) continue;
-    if (lot.roof === 'tower') buildTower(out, lot, level, ground);
-    else buildBuilding(out, lot, level, ground, anchors);
+    if (lot.roof !== 'tower') {
+      buildBuilding(out, lot, level, ground, anchors);
+      continue;
+    }
+    buildTower(out, lot, level, ground);
+    if (level < 2) landings.push(...terracePlaces(lot).slice(-1));
   }
+  // Nobody should step out of a lift into a tree.
+  gardens = gardens.filter(({ x, y, z }) =>
+    landings.every((l) => Math.abs(l.y - y) > 3 || Math.hypot(l.x - x, l.z - z) > 1.7),
+  );
   for (const bridge of plan.skybridges) if (here(bridge.from)) buildSkybridge(out, bridge, level);
   for (const lamp of plan.lamps) if (here(lamp)) buildLamp(out, lamp, level);
   for (const item of plan.furniture) if (here(item)) buildFurniture(out, item, level);

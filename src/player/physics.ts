@@ -92,6 +92,16 @@ const cuboid = ({ x, z, angle, width, depth, bottom, top }: Volume): ColliderDes
     .setTranslation(x, (top + bottom) / 2, z)
     .setRotation(yaw(-angle));
 
+/** The solid part of a tree. */
+export interface Trunk {
+  x: number;
+  /** Height of the root. */
+  y: number;
+  z: number;
+  radius: number;
+  height: number;
+}
+
 /** Collision for the player. Only the surroundings of the player exist here. */
 export class Physics {
   readonly movement = { x: 0, y: 0, z: 0 };
@@ -100,6 +110,8 @@ export class Physics {
   private readonly controller: KinematicCharacterController;
   private readonly body: Collider;
   private readonly chunks = new Map<number, Collider[]>();
+  private readonly trunks = new Map<number, readonly Trunk[]>();
+  private readonly planted = new Map<number, Collider[]>();
   private readonly plan: CityPlan;
   private readonly wish = { x: 0, y: 0, z: 0 };
   private readonly target = { x: 0, y: 0, z: 0 };
@@ -134,6 +146,7 @@ export class Physics {
       if (distance < KEEP_RADIUS) continue;
       for (const collider of colliders) this.world.removeCollider(collider, false);
       this.chunks.delete(key);
+      this.uproot(key);
       changed = true;
     }
     const last = CHUNK_COUNT - 1;
@@ -147,6 +160,7 @@ export class Physics {
           key,
           this.describe(cx, cz).map((desc) => this.world.createCollider(desc)),
         );
+        this.plant(key);
         changed = true;
       }
     }
@@ -204,6 +218,33 @@ export class Physics {
       result.push(...quaySlabs(quay).map(slab));
     }
     return result;
+  }
+
+  /**
+   * Makes the trees of a chunk solid. The list comes with every level of detail, and the distant
+   * ones leave out trees on roofs.
+   */
+  setTrunks(key: number, trunks: readonly Trunk[]): void {
+    if ((this.trunks.get(key)?.length ?? 0) >= trunks.length) return;
+    this.trunks.set(key, trunks);
+    if (!this.chunks.has(key)) return;
+    this.uproot(key);
+    this.plant(key);
+    this.world.step();
+  }
+
+  private plant(key: number): void {
+    const colliders = (this.trunks.get(key) ?? []).map(({ x, y, z, radius, height }) =>
+      this.world.createCollider(
+        ColliderDesc.cylinder(height / 2 + 0.5, radius).setTranslation(x, y + height / 2 - 0.5, z),
+      ),
+    );
+    this.planted.set(key, colliders);
+  }
+
+  private uproot(key: number): void {
+    for (const collider of this.planted.get(key) ?? []) this.world.removeCollider(collider, false);
+    this.planted.delete(key);
   }
 
   /** Adds something that moves, such as a tram. */
