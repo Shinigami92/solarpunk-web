@@ -21,7 +21,6 @@ import {
   vec4,
 } from 'three/tsl';
 import {
-  AdditiveBlending,
   type BufferGeometry,
   CylinderGeometry,
   DoubleSide,
@@ -32,6 +31,8 @@ import {
   LatheGeometry,
   Matrix4,
   Mesh,
+  NormalBlending,
+  PlaneGeometry,
   MeshStandardNodeMaterial,
   NodeMaterial,
   Quaternion,
@@ -53,6 +54,8 @@ import { windDirection, windTime } from './wind.ts';
 const TAU = Math.PI * 2;
 const LANTERNS = 2600;
 const MOTES = 26;
+/** Ribbons of warm air per heart. */
+const RIBBONS = 3;
 
 function instanced(source: BufferGeometry, count: number): InstancedBufferGeometry {
   const geometry = new InstancedBufferGeometry();
@@ -73,6 +76,7 @@ export class SkyLife {
   private readonly ringState: InstancedBufferAttribute;
   private readonly flashes: Float32Array;
   private readonly heat: { mesh: Mesh; hearts: InstancedBufferAttribute; shown: number };
+  private readonly ribbons: { mesh: Mesh; hearts: InstancedBufferAttribute };
   private readonly fountains: Mesh;
   private readonly lanterns: Mesh;
   /** Seconds since the lanterns were released. */
@@ -86,9 +90,16 @@ export class SkyLife {
     this.flashes = new Float32Array(director.rings.length);
     this.ringState = new InstancedBufferAttribute(new Float32Array(director.rings.length * 2), 2);
     this.heat = this.createHeat();
+    this.ribbons = this.createRibbons();
     this.fountains = this.createFountains();
     this.lanterns = this.createLanterns();
-    this.group.add(this.createRings(), this.heat.mesh, this.fountains, this.lanterns);
+    this.group.add(
+      this.createRings(),
+      this.heat.mesh,
+      this.ribbons.mesh,
+      this.fountains,
+      this.lanterns,
+    );
     this.refresh();
   }
 
@@ -189,16 +200,75 @@ export class SkyLife {
       .mul(smoothstep(0, 0.12, life))
       .mul(smoothstep(1, 0.7, life))
       .mul(smoothstep(420, 260, distance))
-      .mul(smoothstep(2, 7, distance))
-      .mul(0.9);
+      .mul(smoothstep(2, 7, distance));
     const material = lightMaterial();
-    material.vertexNode = facing(center, seed.y.mul(0.16).add(0.16).add(distance.mul(0.0012)));
-    material.fragmentNode = vec4(varying(vec3(1, 0.74, 0.36).mul(strength)).mul(softDot()), 1);
+    // Light that is only added disappears in front of a bright sky, so the motes cover it.
+    material.blending = NormalBlending;
+    material.vertexNode = facing(center, seed.y.mul(0.3).add(0.3).add(distance.mul(0.005)));
+    const tint = mix(vec3(1, 0.5, 0.12), vec3(1, 0.78, 0.3), varying(seed.w)).mul(
+      mix(float(1.5), float(2.4), this.dusk),
+    );
+    material.fragmentNode = vec4(tint, varying(strength).mul(softDot()).mul(0.95));
     const mesh = new Mesh(geometry, material);
     mesh.frustumCulled = false;
     mesh.renderOrder = 22;
     mesh.visible = false;
     return { mesh, hearts: places, shown: -1 };
+  }
+
+  /** Golden ribbons of warm air. They show from afar where the glider can climb. */
+  private createRibbons(): { mesh: Mesh; hearts: InstancedBufferAttribute } {
+    const { hearts } = this.director.goals;
+    const count = hearts.length * RIBBONS;
+    const geometry = instanced(new PlaneGeometry(1, 1, 1, 72), count);
+    const places = new InstancedBufferAttribute(new Float32Array(count * 4), 4);
+    geometry.setAttribute('place', places);
+    const turns = new Float32Array(count).map((_, i) => (i % RIBBONS) / RIBBONS);
+    geometry.setAttribute('turn', new InstancedBufferAttribute(turns, 1));
+    const place = attribute<'vec4'>('place', 'vec4');
+    const turn = attribute<'float'>('turn', 'float');
+    const t = positionGeometry.y.add(0.5).toVar();
+    const angle = turn
+      .mul(TAU)
+      .add(t.mul(TAU * 1.35))
+      .add(windTime.mul(0.32));
+    const radius = float(5)
+      .add(t.mul(9))
+      .add(sin(t.mul(9).add(windTime)).mul(0.6));
+    const width = sin(t.mul(Math.PI)).mul(2.5).add(0.15);
+    const material = new NodeMaterial();
+    material.transparent = true;
+    material.depthWrite = false;
+    material.side = DoubleSide;
+    material.fog = false;
+    material.positionNode = vec3(
+      place.x.add(cos(angle).mul(radius)),
+      place.y.add(t.mul(88)).add(positionGeometry.x.mul(width)),
+      place.z.add(sin(angle).mul(radius)),
+    );
+    const distance = positionWorld.sub(cameraPosition).length();
+    // Bright parts travel upwards along the ribbon.
+    const pulse = fract(uv().y.mul(2.2).sub(windTime.mul(0.2)).add(varying(turn).mul(0.7)));
+    const flow = smoothstep(0, 0.75, pulse).mul(smoothstep(1, 0.86, pulse));
+    const across = smoothstep(0.5, 0.05, uv().x.sub(0.5).abs());
+    const ends = smoothstep(0, 0.1, uv().y).mul(smoothstep(1, 0.75, uv().y));
+    const tint = mix(vec3(1, 0.42, 0.08), vec3(1, 0.7, 0.28), flow).mul(
+      mix(float(1.35), float(2.2), this.dusk),
+    );
+    const alpha = flow
+      .mul(0.75)
+      .add(0.14)
+      .mul(across)
+      .mul(ends)
+      .mul(varying(place.w))
+      .mul(smoothstep(520, 330, distance))
+      .mul(smoothstep(4, 14, distance));
+    material.fragmentNode = vec4(tint, alpha);
+    const mesh = new Mesh(geometry, material);
+    mesh.frustumCulled = false;
+    mesh.renderOrder = 19;
+    mesh.visible = false;
+    return { mesh, hearts: places };
   }
 
   /** Columns of rising water at the canals. */
@@ -224,7 +294,7 @@ export class SkyLife {
     material.transparent = true;
     material.depthWrite = false;
     material.side = DoubleSide;
-    material.blending = AdditiveBlending;
+    material.blending = NormalBlending;
     material.positionNode = vec3(
       p.x
         .mul(cos(twist))
@@ -238,20 +308,24 @@ export class SkyLife {
         .mul(width)
         .add(place.z),
     );
-    const streaks = mx_noise_float(vec2(uv().x.mul(22), uv().y.mul(9).sub(windTime.mul(1.9))))
-      .mul(0.5)
-      .add(0.5)
-      .pow(2.2);
+    const flow = uv().y.mul(place.w.mul(0.12)).sub(windTime.mul(1.5));
+    const noise = (across: number, along: number): Node<'float'> =>
+      mx_noise_float(vec2(uv().x.mul(across), flow.mul(along)))
+        .mul(0.5)
+        .add(0.5);
+    // Long threads of clear water with foam where they meet.
+    const threads = noise(26, 2.2).mul(0.6).add(noise(60, 5).mul(0.4)).toVar();
+    const foam = smoothstep(0.58, 0.78, threads);
     const view = cameraPosition.sub(positionWorld).normalize();
-    const rim = float(1).sub(normalWorld.dot(view).abs()).pow(1.6);
-    const fade = smoothstep(1, 0.86, uv().y).mul(smoothstep(0, 0.03, uv().y));
-    const light = mix(vec3(0.62, 0.85, 0.95), vec3(0.16, 0.62, 0.72), this.dusk);
+    const rim = float(1).sub(normalWorld.dot(view).abs()).pow(2);
+    const spray = smoothstep(0.78, 1, uv().y);
+    const fade = smoothstep(1, 0.8, uv().y.add(threads.sub(0.5).mul(0.25)));
+    const day = mix(vec3(0.05, 0.36, 0.42), vec3(0.82, 0.97, 1), foam.max(rim.mul(0.8)));
+    const night = mix(vec3(0.02, 0.3, 0.34), vec3(0.42, 1.5, 1.35), foam.max(rim));
+    const alpha = mix(float(0.34), float(0.86), foam.max(rim.mul(0.75)));
     material.fragmentNode = vec4(
-      light
-        .mul(streaks.mul(0.85).add(rim.mul(0.45)).add(0.06))
-        .mul(fade)
-        .mul(0.8),
-      1,
+      mix(day, night, this.dusk),
+      alpha.mul(fade).mul(float(1).sub(spray.mul(0.4))),
     );
     const mesh = new Mesh(geometry, material);
     mesh.frustumCulled = false;
@@ -341,12 +415,15 @@ export class SkyLife {
     const count = progress.has('updrafts') ? progress.hearts.size : 0;
     if (heat.shown === count) return;
     heat.shown = count;
-    heat.mesh.visible = count > 0;
+    heat.mesh.visible = this.ribbons.mesh.visible = count > 0;
     for (const { id, x, y, z } of goals.hearts) {
       const on = progress.hearts.has(id) ? 1 : 0;
       for (let i = 0; i < MOTES; i++) heat.hearts.setXYZW(id * MOTES + i, x, y, z, on);
+      for (let i = 0; i < RIBBONS; i++) {
+        this.ribbons.hearts.setXYZW(id * RIBBONS + i, x, y, z, on);
+      }
     }
-    heat.hearts.needsUpdate = true;
+    heat.hearts.needsUpdate = this.ribbons.hearts.needsUpdate = true;
   }
 
   update(delta: number): void {
