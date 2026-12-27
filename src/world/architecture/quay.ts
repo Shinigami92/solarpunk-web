@@ -102,11 +102,12 @@ export function planQuays(plan: Pick<CityPlan, 'waters' | 'height' | 'streetEdge
         const a = wall[Math.max(0, i - 1)]![4];
         const b = wall[Math.min(count - 1, i + 1)]![4];
         const [x, z, nx, nz, top, width] = sample;
-        const wide = Math.max(
-          width,
-          wall[Math.max(0, i - 1)]![5] - 0.6,
-          wall[Math.min(count - 1, i + 1)]![5] - 0.6,
-        );
+        // The strip keeps its width up to a bridge, where the ground itself rises.
+        let wide = width;
+        for (let k = river ? -1 : -3; k <= (river ? 1 : 3); k++) {
+          const other = wall[Math.max(0, Math.min(count - 1, i + k))]![5];
+          wide = Math.max(wide, other - Math.abs(k) * (river ? 0.6 : 0.12));
+        }
         return [x, z, nx, nz, Math.min((a + top + b) / 3, top + 0.12), wide];
       });
       const between = (i: number, t: number): QuaySample =>
@@ -222,12 +223,17 @@ export function buildQuay(out: SurfaceBuilder, quay: Quay, lod: 0 | 1 | 2 | 3): 
     return [s(j), top(j) + y, o];
   });
   use(pen, paint('paving', [1, 0.96, 0.9], 0.5), 0.95, seed);
-  pen.grid(1, columns, (i, j): Spot => [s(j), top(j) + 0.03, i === 0 ? -0.3 : -shelf(j)]);
+  // The last part sinks into the ground, or its edge would draw a dark line.
+  pen.grid(2, columns, (i, j): Spot => [
+    s(j),
+    top(j) + (i === 2 ? -0.07 : 0.03),
+    i === 0 ? -0.3 : -shelf(j) - (i - 1) * 0.7,
+  ]);
   use(pen, paint('limestone', [1, 0.96, 0.88], 0.6), 0.95, seed);
   pen.grid(1, columns, (i, j): Spot => [
     s(columns - j),
-    top(columns - j) - 1.2 * (1 - i) + 0.03 * i,
-    -shelf(columns - j),
+    top(columns - j) - 1.2 * (1 - i) - 0.07 * i,
+    -shelf(columns - j) - 0.7,
   ]);
   for (const [open, position, hand] of [
     [quay.open[0], 0, -1],
