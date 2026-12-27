@@ -166,10 +166,23 @@ button:hover {
   transform: translateY(-1px);
 }
 button:focus-visible,
+a:focus-visible,
 select:focus-visible,
 input:focus-visible {
   outline: 2px solid var(--amber);
   outline-offset: 3px;
+}
+.repo-link {
+  color: var(--cream);
+  font-size: 0.9rem;
+  text-decoration-color: var(--line);
+  text-underline-offset: 0.3em;
+  opacity: 0.75;
+}
+.repo-link:hover,
+.repo-link:focus-visible {
+  text-decoration-color: currentcolor;
+  opacity: 1;
 }
 .button--quiet {
   border-color: var(--line);

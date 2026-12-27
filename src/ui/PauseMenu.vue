@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue';
+import RepoLink from './RepoLink.vue';
 import SettingsPanel from './SettingsPanel.vue';
 
 defineEmits<{ resume: []; reset: [] }>();
@@ -19,5 +20,6 @@ const confirming = ref(false);
       <button type="button" class="button--quiet" @click="$emit('reset')">Yes, start over</button>
       <button type="button" class="button--quiet" @click="confirming = false">Keep my city</button>
     </p>
+    <RepoLink />
   </main>
 </template>

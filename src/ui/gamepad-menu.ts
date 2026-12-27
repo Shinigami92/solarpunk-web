@@ -11,7 +11,7 @@ const LEFT = 14;
 const RIGHT = 15;
 const STICK = 0.6;
 
-const FOCUSABLE = 'button, select, input';
+const FOCUSABLE = 'button, select, input, a[href]';
 
 function focused(): { items: HTMLElement[]; index: number } {
   const items = [...document.querySelectorAll<HTMLElement>(FOCUSABLE)];

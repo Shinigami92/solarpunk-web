@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import RepoLink from './RepoLink.vue';
 import SeedMark from './SeedMark.vue';
 
 defineProps<{ saved: boolean }>();
@@ -34,5 +35,6 @@ const CONTROLS = [
         <dd>{{ action }}</dd>
       </div>
     </dl>
+    <RepoLink />
   </main>
 </template>
