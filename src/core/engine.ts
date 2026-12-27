@@ -14,7 +14,7 @@ import { Gear } from '../rendering/gear.ts';
 import { GoalView } from '../rendering/goal-view.ts';
 import { QUALITY, ResolutionGuard } from '../rendering/quality.ts';
 import { Motion } from '../rendering/motion.ts';
-import { useStillObjects } from '../rendering/still.ts';
+import { refreshStill, useStillObjects } from '../rendering/still.ts';
 import { CityLife } from '../rendering/life/index.ts';
 import { Movers } from '../player/movers.ts';
 import { createPrepass, Pipeline } from '../rendering/pipeline.ts';
@@ -264,6 +264,8 @@ export async function createGame(
     renderer.setSize(width, height, false);
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
+    // The textures of the effects are new now.
+    refreshStill();
   };
   resize();
   window.addEventListener('resize', resize);

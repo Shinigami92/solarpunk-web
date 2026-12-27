@@ -117,8 +117,24 @@ describe('vegetation', () => {
     expect(reeds.filter(({ y }) => y > WATER_LEVEL + 0.1)).toEqual([]);
   });
 
-  it('leaves the middle of all clearings open', () => {
-    for (const { x, z, radius } of CLEARINGS) {
+  it('leaves the way from the start to the first seed open', () => {
+    const fx = -Math.sin(START.yaw);
+    const fz = -Math.cos(START.yaw);
+    const flowers = rooted.filter(
+      ({ x, z }) => Math.hypot(x - START.x, z - START.z) < START.radius,
+    );
+    expect(flowers.length).toBeGreaterThan(100);
+    const blocking = flowers.filter(({ x, z }) => {
+      const ahead = (x - START.x) * fx + (z - START.z) * fz;
+      const side = (z - START.z) * fx - (x - START.x) * fz;
+      return ahead > 0 && ahead < 13 && Math.abs(side - ahead * 0.046) < 1;
+    });
+    expect(blocking).toEqual([]);
+  });
+
+  it('leaves the middle of all other clearings open', () => {
+    for (const { id, x, z, radius } of CLEARINGS) {
+      if (id === 'start') continue;
       const middle = rooted.filter((p) => Math.hypot(p.x - x, p.z - z) < radius * 0.6);
       expect(middle).toEqual([]);
     }

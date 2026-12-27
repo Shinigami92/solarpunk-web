@@ -12,6 +12,8 @@ import { createTowerLifts, type TowerLift } from './towers.ts';
 import { ABILITY_OF, Progress, type Ability, type Storage } from './state.ts';
 
 /** Something the player can use when standing close to it. */
+const START_BLOOM = 24;
+
 export interface Control {
   id: string;
   site: SiteId | 'stop' | 'tower';
@@ -110,6 +112,8 @@ export class Director {
     for (const ring of this.rings) this.ringCells.add(ring.x, ring.z, ring);
     this.placeControls();
     this.placeLifts();
+    // The garden at the start is awake and shows what the whole city can become.
+    this.bloom.add(START.x, START.z, START_BLOOM, 0);
     const trellis = ladderTest(goals.trellises);
     const wall = wallTest(plan.lots);
     player.ladder = (x, y, z, yaw) =>

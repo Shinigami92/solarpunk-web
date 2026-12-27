@@ -818,6 +818,57 @@ function flowers(s: Scatter, x: number, z: number, rng: Random, biome: Biome, dr
   s.add(kind, x, z, rng, { scale: rng.range(0.8, 1.25) });
 }
 
+/**
+ * The first thing that players see: drifts of flowers on both sides of a free way that leads to
+ * the first seed and the first heart, with blossoming trees at the edges of the picture.
+ */
+function welcome(s: Scatter): void {
+  if (!near(s, START.x, START.z, 40)) return;
+  const { plan } = s.site;
+  const fx = -Math.sin(START.yaw);
+  const fz = -Math.cos(START.yaw);
+  const place = (ahead: number, side: number): [number, number] => [
+    START.x + fx * ahead - fz * side,
+    START.z + fz * ahead + fx * side,
+  ];
+  const rng = new Random(hash(SEED, 404, 1));
+  const trees: [PlantKind, number, number, number][] = [
+    ['cherry', 8.2, -9, 1.15],
+    ['cherry', 2.5, -13.5, 1],
+    ['citrus', 5.4, 6.4, 1],
+    ['jacaranda', -7, 9, 0.9],
+    ['cherry', -9, -7, 1.1],
+  ];
+  for (const [kind, ahead, side, scale] of trees) {
+    const [x, z] = place(ahead, side);
+    if (plan.streetEdge.sample(x, z) > 0.6) s.tree(kind, x, z, scale, rng);
+  }
+  for (let ahead = -9; ahead < 25; ahead += 0.62) {
+    // The way bends from the seed to the heart.
+    const bend = ahead < 13 ? (ahead / 13) * 0.6 : 0.6 - ((ahead - 13) / 14) * 5.1;
+    for (let side = -13; side < 13; side += 0.62) {
+      const a = ahead + rng.range(-0.3, 0.3);
+      const b = side + rng.range(-0.3, 0.3);
+      const seed = rng.next();
+      const away = Math.abs(b - bend);
+      const [x, z] = place(a, b);
+      const drift = noise2(x / 5.5, z / 5.5, SEED + 60);
+      if (away < 1.5 + Math.max(0, drift) || Math.hypot(a, b) < 1.9) continue;
+      if (plan.streetEdge.sample(x, z) < 0.8 || s.site.lotDistance(x, z, 2) < 1) continue;
+      const tone = noise2(x / 4.2 + 30, z / 4.2, SEED + 61);
+      let kind: PlantKind;
+      let share: number;
+      if (tone > 0.24) [kind, share] = ['lavender', 0.62];
+      else if (tone > -0.02) [kind, share] = [drift > 0 ? 'poppy' : 'daisy', 0.7];
+      else if (tone < -0.34 && away > 4.5) [kind, share] = ['hydrangea', 0.4];
+      else [kind, share] = ['daisy', 0.16];
+      if (seed > share) continue;
+      const scale = kind === 'hydrangea' ? rng.range(0.6, 0.9) : rng.range(0.85, 1.25);
+      s.add(kind, x, z, rng, { scale });
+    }
+  }
+}
+
 /** How high grass grows at a place: 0 is bare soil between crops, 1 is a wild meadow. */
 export function grassGrowth(x: number, z: number): number {
   const biome = biomeAt(x, z, districtAt(x, z).id);
@@ -848,6 +899,7 @@ export function scatterChunk(
     else facade(s, lot);
   }
   farms(s);
+  welcome(s);
   openTrees(s);
   terraces(s);
   undergrowth(s);
