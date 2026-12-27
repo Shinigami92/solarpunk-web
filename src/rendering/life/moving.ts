@@ -18,6 +18,7 @@ import {
   type Material,
   type Node,
 } from 'three/webgpu';
+import { NEAR_LAYER } from '../layers.ts';
 import { toGeometry } from './people.ts';
 import type { WeaveMesh } from './weave.ts';
 
@@ -62,6 +63,7 @@ export class Moving {
     this.mesh.frustumCulled = false;
     this.mesh.matrixAutoUpdate = false;
     this.mesh.castShadow = true;
+    this.mesh.layers.set(NEAR_LAYER);
     this.mesh.receiveShadow = true;
   }
 

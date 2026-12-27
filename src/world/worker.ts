@@ -11,10 +11,14 @@ function handle(request: WorkerRequest): void {
     return;
   }
   const data = buildChunk(plan, request.key, request.lod);
-  const { terrain, structures, plants } = data;
-  const buffers = [...Object.values(terrain), ...Object.values(structures), plants].map(
-    (array: Float32Array | Uint32Array) => array.buffer,
-  );
+  const { terrain, structures, parts, shade, plants } = data;
+  const buffers = [
+    ...Object.values(terrain),
+    ...Object.values(structures),
+    ...Object.values(shade ?? {}),
+    parts,
+    plants,
+  ].map((array: Float32Array | Uint32Array) => array.buffer);
   post({ type: 'chunk', key: request.key, lod: request.lod, data }, buffers);
 }
 

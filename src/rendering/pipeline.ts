@@ -44,6 +44,7 @@ import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { sharpen } from 'three/addons/tsl/display/SharpenNode.js';
 import { traa } from 'three/addons/tsl/display/TRAANode.js';
+import { NEAR_LAYER } from './layers.ts';
 import type { Atmosphere } from './atmosphere.ts';
 import { lerp } from '../world/random.ts';
 import { lightShafts } from './shafts.ts';
@@ -64,7 +65,9 @@ export function createPrepass(scene: Scene, camera: PerspectiveCamera) {
   before.transparent = false;
   before.contextNode = context({ invariant: true });
   // The camera also sees the layer of the grass, which would cost its time twice.
-  before.setLayers(new Layers());
+  const solid = new Layers();
+  solid.enable(NEAR_LAYER);
+  before.setLayers(solid);
   // Thin cloth is seen from behind too. A normal that points away would count as fully occluded.
   const towards = normalViewGeometry.dot(positionViewDirection).lessThan(-0.15);
   const seen = select(towards, normalViewGeometry.negate(), normalViewGeometry);

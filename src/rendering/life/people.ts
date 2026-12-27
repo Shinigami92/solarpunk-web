@@ -46,6 +46,7 @@ import {
   type PerspectiveCamera,
   type WebGPURenderer,
 } from 'three/webgpu';
+import { NEAR_LAYER } from '../layers.ts';
 import { SLOTS, STRIDE_FLOATS, type Actors } from '../../world/life/actors.ts';
 import { bakeClips, bone, BONE_COUNT, clip, FRAMES, JOINT, SEAT } from '../../world/life/poses.ts';
 import { OUTFITS } from '../../world/life/people.ts';
@@ -154,6 +155,7 @@ export class PeopleView {
         mesh.frustumCulled = false;
         mesh.matrixAutoUpdate = false;
         mesh.castShadow = detail < 2;
+        mesh.layers.set(NEAR_LAYER);
         mesh.receiveShadow = true;
         this.group.add(mesh);
         this.draws.push({ mesh, geometry, slots, outfit, detail, count: 0 });

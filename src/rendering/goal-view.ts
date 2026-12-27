@@ -19,6 +19,8 @@ import { attribute } from 'three/tsl';
 import type { Director } from '../gameplay/director.ts';
 import { Blossoms } from './blossoms.ts';
 import { ceramic, glowing, merged, PALETTE, turned } from './kit.ts';
+import { NEAR_LAYER } from './layers.ts';
+import { NearInstances } from './near-instances.ts';
 import { SiteView } from './site-view.ts';
 
 const UP = new Vector3(0, 1, 0);
@@ -37,6 +39,7 @@ export class GoalView {
   private readonly vines: Blossoms;
   private readonly sites: SiteView;
   private readonly shafts: { pads: InstancedMesh; lines: InstancedMesh; power: Float32Array };
+  private readonly rungs: NearInstances;
   private readonly cabin: Group;
   private readonly matrix = new Matrix4();
   private readonly spot = new Vector3();
@@ -110,8 +113,9 @@ export class GoalView {
     this.vines = new Blossoms(
       goals.vine.map(({ x, y, z }) => ({ x, y: y + 0.25, z, size: 0.8, hue: 0.93 })),
     );
-    this.addTrellises();
+    this.rungs = this.addTrellises();
     this.group.add(this.flowers.mesh, this.vines.mesh);
+    for (const { mesh } of [this.flowers, this.vines]) mesh.layers.set(NEAR_LAYER);
 
     this.shafts = this.addTowerLifts();
     this.cabin = this.createCabin();
@@ -123,6 +127,7 @@ export class GoalView {
     const mesh = new InstancedMesh(geometry, material, count);
     mesh.frustumCulled = false;
     mesh.castShadow = mesh.receiveShadow = true;
+    mesh.layers.set(NEAR_LAYER);
     this.group.add(mesh);
     return mesh;
   }
@@ -148,7 +153,7 @@ export class GoalView {
   }
 
   /** Slender lattices of warm wood, one rung every 0.4 m. */
-  private addTrellises(): void {
+  private addTrellises(): NearInstances {
     const { trellises } = this.director.goals;
     const wood = new MeshStandardNodeMaterial({ color: PALETTE.wood, roughness: 0.6 });
     const rails = this.many(
@@ -173,6 +178,7 @@ export class GoalView {
         this.put(rungs, rung++, x, bottom + 0.3 + j * 0.4, z, -facing);
       }
     });
+    return new NearInstances(rungs, 240);
   }
 
   private solid(geometry: BufferGeometry, material: Material): Mesh {
@@ -279,23 +285,26 @@ export class GoalView {
     this.sites.refresh(now);
   }
 
-  update(delta: number): void {
+  /** `x` and `z` tell from where the player looks. */
+  update(delta: number, x: number, z: number): void {
     this.time += delta;
     const { director, time } = this;
     const { goals, progress } = director;
     this.updateTowerLifts(delta);
-    this.flowers.update(delta);
-    this.vines.update(delta);
-    for (const { id, x, y, z } of goals.seeds) {
+    this.flowers.update(delta, x, z);
+    this.vines.update(delta, x, z);
+    this.rungs.update(x, z);
+    for (const seed of goals.seeds) {
+      const { id } = seed;
       if (progress.seeds.has(id)) {
         this.seeds.setMatrixAt(id, HIDDEN);
         this.rings.setMatrixAt(id, HIDDEN);
         continue;
       }
-      const lift = y + 1.1 + Math.sin(time * 1.8 + id) * 0.14;
-      this.put(this.seeds, id, x, lift, z, time + id);
+      const lift = seed.y + 1.1 + Math.sin(time * 1.8 + id) * 0.14;
+      this.put(this.seeds, id, seed.x, lift, seed.z, time + id);
       this.matrix.compose(
-        this.spot.set(x, lift, z),
+        this.spot.set(seed.x, lift, seed.z),
         this.turn.setFromEuler(this.tumble.set(time * 0.9 + id, time * 0.6, id)),
         this.size.setScalar(1 + Math.sin(time * 2.4 + id) * 0.06),
       );

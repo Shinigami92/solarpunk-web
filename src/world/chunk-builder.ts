@@ -1,9 +1,10 @@
-import { CHUNK_CELLS, CHUNK_COUNT, chunkIndex, chunkOrigin } from './chunks.ts';
+import { CHUNK_CELLS, CHUNK_COUNT, CHUNK_SIZE, chunkIndex, chunkOrigin } from './chunks.ts';
 import { buildBridge } from './architecture/bridge.ts';
 import { buildBuilding, type PlantAnchor } from './architecture/building.ts';
 import { buildQuay } from './architecture/quay.ts';
 import type { CityPlan } from './plan/plan.ts';
 import { CELL } from './plan/raster.ts';
+import { splitMesh } from './split.ts';
 import { buildFurniture } from './street/furniture.ts';
 import { buildLamp } from './street/lamps.ts';
 import { SurfaceBuilder, type SurfaceMesh } from './surface.ts';
@@ -25,21 +26,33 @@ export interface TerrainMesh {
 export interface ChunkData {
   terrain: TerrainMesh;
   structures: SurfaceMesh;
+  /** Parts of the structures that can be drawn on their own, see `splitMesh`. */
+  parts: Float32Array;
+  /** Coarser shape of the most detailed level, for shadows in the distance. */
+  shade: { position: Float32Array; index: Uint32Array } | undefined;
   /** See `packPlants`. */
   plants: Float32Array;
 }
 
-export function buildChunk(plan: CityPlan, key: number, lod: number): ChunkData {
-  const cx = key % CHUNK_COUNT;
-  const cz = Math.floor(key / CHUNK_COUNT);
-  const level = lod as 0 | 1 | 2 | 3;
+/** Cells per side into which the structures are split, by level of detail. */
+const SPLIT = [4, 2, 1, 1] as const;
+
+type Level = 0 | 1 | 2 | 3;
+
+interface Structures {
+  mesh: SurfaceMesh;
+  anchors: PlantAnchor[];
+  gardens: PlantPlacement[];
+}
+
+function buildStructures(plan: CityPlan, cx: number, cz: number, level: Level): Structures {
   const out = new SurfaceBuilder();
   const here = ({ x, z }: { x: number; z: number }): boolean =>
     chunkIndex(x) === cx && chunkIndex(z) === cz;
   const anchors: PlantAnchor[] = [];
   const gardens: PlantPlacement[] = [];
   // Far towers keep their modelled plants, which cost less than thousands of real ones.
-  if (lod < 2) out.plants = gardens;
+  if (level < 2) out.plants = gardens;
   const ground = (x: number, z: number): number => plan.height.sample(x, z);
   for (const lot of plan.lots) {
     if (lot.floors === 0 || !here(lot)) continue;
@@ -52,9 +65,27 @@ export function buildChunk(plan: CityPlan, key: number, lod: number): ChunkData 
   if (here({ x: 0, z: 0 })) buildLandmark(out, level, ground(0, 0));
   for (const bridge of plan.bridges) if (here(bridge)) buildBridge(out, bridge, level);
   for (const quay of plan.quays) if (here(quay)) buildQuay(out, quay, level);
+  return { mesh: out.build(), anchors, gardens };
+}
+
+export function buildChunk(plan: CityPlan, key: number, lod: number): ChunkData {
+  const cx = key % CHUNK_COUNT;
+  const cz = Math.floor(key / CHUNK_COUNT);
+  const level = lod as Level;
+  const { mesh: structures, anchors, gardens } = buildStructures(plan, cx, cz, level);
+  const coarse = level === 0 ? buildStructures(plan, cx, cz, 1).mesh : undefined;
   return {
     terrain: buildTerrain(plan, cx, cz, 1 << lod),
-    structures: out.build(),
+    structures,
+    parts: splitMesh(
+      structures.position,
+      structures.index,
+      chunkOrigin(cx),
+      chunkOrigin(cz),
+      CHUNK_SIZE,
+      SPLIT[level],
+    ),
+    shade: coarse && { position: coarse.position, index: coarse.index },
     plants: packPlants([
       ...scatterChunk(plan, cx, cz, lod > 1),
       ...growOnHouses(anchors, key),

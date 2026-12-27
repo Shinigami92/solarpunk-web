@@ -54,6 +54,7 @@ import { CloudShade } from './cloud-shade.ts';
 import { FarShadow } from './far-shadow.ts';
 import { CityPulse } from './pulse.ts';
 import { windDirection, windTime } from './wind.ts';
+import { COARSE_SHADOW_LAYER, NEAR_LAYER } from './layers.ts';
 import { PLANT_SHADOW_LAYER } from './plants/field.ts';
 SunLight.registerNode(SunLightNode);
 
@@ -125,7 +126,11 @@ export class Atmosphere {
       this.sun.shadow.getCamera(1),
     ]) {
       view.layers.enable(PLANT_SHADOW_LAYER);
+      view.layers.enable(NEAR_LAYER);
     }
+    const distant = this.sun.shadow.getCamera(1).layers;
+    distant.disable(NEAR_LAYER);
+    distant.enable(COARSE_SHADOW_LAYER);
     this.sun.shadow.radius = 1.6;
     // The real sun disc is so bright that bloom would flood the picture with it.
     const bright = (this.sky.skyNode as unknown as Node<'vec4'>).rgb.min(vec3(6, 5.4, 4.6));

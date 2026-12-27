@@ -3,16 +3,19 @@ import {
   BufferGeometry,
   Group,
   Mesh,
+  MeshBasicNodeMaterial,
   type Material,
   Sphere,
   Vector3,
 } from 'three/webgpu';
 import { FAR_SHADOW_LAYER } from '../rendering/far-shadow.ts';
+import { COARSE_SHADOW_LAYER, NEAR_LAYER } from '../rendering/layers.ts';
 import { CHUNK_COUNT, chunkDistance, chunkKey, chunkLod } from './chunks.ts';
 import type { CityPlan } from './plan/plan.ts';
 import type { ChunkData } from './chunk-builder.ts';
 import type { PlantPlacement } from './vegetation/kinds.ts';
 import { unpackPlants } from './vegetation/packing.ts';
+import { PART } from './split.ts';
 import { unpackPlan, type WorkerRequest, type WorkerResponse } from './protocol.ts';
 
 interface Chunk {
@@ -33,6 +36,28 @@ export interface CityMaterials {
 
 const MAX_REQUESTS = 6;
 
+/** Meshes that share the vertices of the whole one, but each draws only its own triangles. */
+function splitIntoParts(whole: Mesh, parts: Float32Array): Mesh[] {
+  const meshes: Mesh[] = [];
+  for (let i = 0; i < parts.length; i += PART) {
+    const geometry = new BufferGeometry();
+    for (const [name, attribute] of Object.entries(whole.geometry.attributes)) {
+      geometry.setAttribute(name, attribute);
+    }
+    geometry.setIndex(whole.geometry.index);
+    geometry.setDrawRange(parts[i]!, parts[i + 1]!);
+    geometry.boundingSphere = new Sphere(
+      new Vector3(parts[i + 2], parts[i + 3], parts[i + 4]),
+      parts[i + 5],
+    );
+    const mesh = whole.clone();
+    mesh.geometry = geometry;
+    mesh.layers.mask = whole.layers.mask;
+    meshes.push(mesh);
+  }
+  return meshes;
+}
+
 /** Keeps the city around the player loaded in the right level of detail. */
 export class City {
   readonly group = new Group();
@@ -43,6 +68,7 @@ export class City {
   private readonly chunks: Chunk[] = [];
   private readonly ready: { chunk: Chunk; lod: number; data: ChunkData }[] = [];
   private materials: CityMaterials | undefined;
+  private readonly shade = new MeshBasicNodeMaterial();
   private requests = 0;
   private error: Error | undefined;
 
@@ -132,11 +158,22 @@ export class City {
     }
   }
 
-  private show(chunk: Chunk, lod: number, { terrain, structures, plants }: ChunkData): void {
+  private show(
+    chunk: Chunk,
+    lod: number,
+    { terrain, structures, parts, shade, plants }: ChunkData,
+  ): void {
     if (!this.materials) throw new Error('The city has no materials yet.');
     const meshes = [this.createMesh(terrain, this.materials.terrain)];
     if (structures.index.length > 0) {
-      meshes.push(this.createMesh(structures, this.materials.structures));
+      const whole = this.createMesh(structures, this.materials.structures);
+      if (shade) {
+        // The far shadows show a simpler shape of what stands around the player.
+        whole.layers.disable(0);
+        whole.layers.enable(NEAR_LAYER);
+        meshes.push(this.createShade(shade));
+      }
+      meshes.push(...splitIntoParts(whole, parts));
     }
     for (const mesh of chunk.meshes) {
       this.group.remove(mesh);
@@ -171,7 +208,21 @@ export class City {
     return mesh;
   }
 
+  private createShade({ position, index }: NonNullable<ChunkData['shade']>): Mesh {
+    const geometry = new BufferGeometry();
+    geometry.setAttribute('position', new BufferAttribute(position, 3));
+    geometry.setIndex(new BufferAttribute(index, 1));
+    geometry.computeBoundingSphere();
+    const mesh = new Mesh(geometry, this.shade);
+    mesh.static = true;
+    mesh.castShadow = true;
+    mesh.matrixAutoUpdate = false;
+    mesh.layers.set(COARSE_SHADOW_LAYER);
+    return mesh;
+  }
+
   dispose(): void {
+    this.shade.dispose();
     this.worker.terminate();
     for (const { meshes } of this.chunks) for (const mesh of meshes) mesh.geometry.dispose();
     this.materials?.terrain.dispose();

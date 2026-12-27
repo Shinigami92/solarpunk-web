@@ -26,6 +26,7 @@ import {
   Mesh,
   type Node,
 } from 'three/webgpu';
+import { NearPlaces } from './near-instances.ts';
 import { LeafMaterial, setLeafLight } from './plants/shading.ts';
 import { windTime } from './wind.ts';
 
@@ -124,11 +125,19 @@ function flower(): InstancedBufferGeometry {
   return geometry;
 }
 
+/** From here on a flower is only a few pixels large. */
+const REACH = 220;
+
 /** Large flowers that are closed while a block sleeps and open when it wakes up. */
 export class Blossoms {
   readonly mesh: Mesh;
-  private readonly open: InstancedBufferAttribute;
+  private readonly geometry: InstancedBufferGeometry;
+  private readonly spots: Float32Array;
+  private readonly tints: Float32Array;
+  /** How far each flower is open now, and where it is heading. */
+  private readonly values: Float32Array;
   private readonly goal: Float32Array;
+  private readonly near: NearPlaces;
 
   constructor(places: readonly { x: number; y: number; z: number; size: number; hue: number }[]) {
     const geometry = flower();
@@ -139,12 +148,16 @@ export class Blossoms {
       spots.set([x, y, z, size], i * 4);
       color.setHSL(hue, 0.78, 0.62).toArray(tints, i * 3);
     });
-    this.open = new InstancedBufferAttribute(new Float32Array(places.length), 1);
+    this.near = new NearPlaces(places, REACH);
+    this.geometry = geometry;
+    this.spots = spots;
+    this.tints = tints;
+    this.values = new Float32Array(places.length);
     this.goal = new Float32Array(places.length);
-    geometry.setAttribute('spot', new InstancedBufferAttribute(spots, 4));
-    geometry.setAttribute('tint', new InstancedBufferAttribute(tints, 3));
-    geometry.setAttribute('open', this.open);
-    geometry.instanceCount = places.length;
+    geometry.setAttribute('spot', new InstancedBufferAttribute(spots.slice(), 4));
+    geometry.setAttribute('tint', new InstancedBufferAttribute(tints.slice(), 3));
+    geometry.setAttribute('open', new InstancedBufferAttribute(new Float32Array(places.length), 1));
+    geometry.instanceCount = 0;
 
     const spot = attribute<'vec4'>('spot', 'vec4');
     const leaf = attribute<'vec4'>('petal', 'vec4');
@@ -254,22 +267,42 @@ export class Blossoms {
   /** Opens a flower, slowly or at once. */
   set(index: number, open: boolean, now = false): void {
     this.goal[index] = open ? 1 : 0;
-    if (now) {
-      this.open.setX(index, this.goal[index]!);
-      this.open.needsUpdate = true;
+    if (!now) return;
+    this.values[index] = this.goal[index]!;
+    this.pack(['open']);
+  }
+
+  /** Writes the flowers that are close enough one after the other. */
+  private pack(names: readonly ('spot' | 'tint' | 'open')[]): void {
+    const { shown } = this.near;
+    const sources = { spot: this.spots, tint: this.tints, open: this.values };
+    for (const name of names) {
+      const target = this.geometry.getAttribute(name) as InstancedBufferAttribute;
+      const size = target.itemSize;
+      shown.forEach((from, to) => {
+        target.array.set(sources[name].subarray(from * size, (from + 1) * size), to * size);
+      });
+      target.needsUpdate = true;
     }
   }
 
-  update(delta: number): void {
-    const { open, goal } = this;
+  /** Moves the petals. Only flowers close to the place are drawn. */
+  update(delta: number, x: number, z: number): void {
+    const { values, goal, near } = this;
     let changed = false;
     for (let i = 0; i < goal.length; i++) {
-      const value = open.getX(i);
+      const value = values[i]!;
       if (value === goal[i]) continue;
       const most = delta / 2.8;
-      open.setX(i, value + Math.max(-most, Math.min(most, goal[i]! - value)));
+      values[i] = value + Math.max(-most, Math.min(most, goal[i]! - value));
       changed = true;
     }
-    if (changed) open.needsUpdate = true;
+    if (near.update(x, z)) {
+      this.geometry.instanceCount = near.shown.length;
+      this.mesh.visible = near.shown.length > 0;
+      this.pack(['spot', 'tint', 'open']);
+    } else if (changed) {
+      this.pack(['open']);
+    }
   }
 }

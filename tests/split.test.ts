@@ -1,0 +1,71 @@
+import { describe, expect, it } from 'vitest';
+import { buildChunk } from '../src/world/chunk-builder.ts';
+import { CHUNK_SIZE, chunkIndex, chunkKey, chunkOrigin } from '../src/world/chunks.ts';
+import { createPlan } from '../src/world/plan/plan.ts';
+import { NearPlaces } from '../src/rendering/near-instances.ts';
+import { PART, splitMesh } from '../src/world/split.ts';
+
+const triangles = (index: Uint32Array): string[] =>
+  Array.from({ length: index.length / 3 }, (_, t) => index.subarray(t * 3, t * 3 + 3).join());
+
+describe('splitting a block', () => {
+  const cx = chunkIndex(0);
+  const cz = chunkIndex(0);
+  const { structures, parts, shade } = buildChunk(createPlan(), chunkKey(cx, cz), 0);
+
+  it('covers every triangle exactly once', () => {
+    let next = 0;
+    for (let i = 0; i < parts.length; i += PART) {
+      expect(parts[i]).toBe(next);
+      next += parts[i + 1]!;
+    }
+    expect(next).toBe(structures.index.length);
+  });
+
+  it('puts a sphere around each part', () => {
+    const { position, index } = structures;
+    for (let i = 0; i < parts.length; i += PART) {
+      const [start, count, x, y, z, radius] = parts.subarray(i, i + PART);
+      let most = 0;
+      for (let k = start!; k < start! + count!; k++) {
+        const at = index[k]! * 3;
+        most = Math.max(
+          most,
+          Math.hypot(position[at]! - x!, position[at + 1]! - y!, position[at + 2]! - z!),
+        );
+      }
+      expect(most).toBeLessThanOrEqual(radius!);
+      expect(radius!).toBeLessThan(most + 0.1);
+    }
+  });
+
+  it('only changes the order of the triangles', () => {
+    const index = structures.index.slice(0, 30_000);
+    const before = triangles(index).toSorted();
+    splitMesh(structures.position, index, chunkOrigin(cx), chunkOrigin(cz), CHUNK_SIZE, 4);
+    expect(triangles(index).toSorted()).toEqual(before);
+  });
+
+  it('comes with a much simpler shape for distant shadows', () => {
+    expect(shade!.index.length).toBeGreaterThan(0);
+    expect(shade!.index.length).toBeLessThan(structures.index.length / 2);
+  });
+});
+
+describe('near places', () => {
+  it('lists what is in reach and changes only after some steps', () => {
+    const near = new NearPlaces(
+      [
+        { x: 0, z: 0 },
+        { x: 100, z: 0 },
+        { x: 0, z: 300 },
+      ],
+      150,
+    );
+    expect(near.update(0, 0)).toBe(true);
+    expect(near.shown).toEqual([0, 1]);
+    expect(near.update(1, 1)).toBe(false);
+    expect(near.update(0, 200)).toBe(true);
+    expect(near.shown).toEqual([2]);
+  });
+});

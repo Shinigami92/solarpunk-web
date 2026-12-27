@@ -13,6 +13,7 @@ import { Atmosphere } from '../rendering/atmosphere.ts';
 import { BloomTexture } from '../rendering/bloom-texture.ts';
 import { Gear } from '../rendering/gear.ts';
 import { GoalView } from '../rendering/goal-view.ts';
+import { NEAR_LAYER } from '../rendering/layers.ts';
 import { QUALITY, ResolutionGuard } from '../rendering/quality.ts';
 import { Motion } from '../rendering/motion.ts';
 import { refreshStill, useStillObjects } from '../rendering/still.ts';
@@ -300,6 +301,7 @@ export async function createGame(
   const lamps = new LampLight(city.plan, fields, awake, atmosphere.dusk);
   scene.add(plants.group, grass.group, lamps);
   camera.layers.enable(GRASS_LAYER);
+  camera.layers.enable(NEAR_LAYER);
   const view = new GoalView(director);
   const effects = new Effects(fields, (place) => bloom.at(place), atmosphere.dusk, goals.seeds);
   for (const id of director.progress.seeds) effects.hideSeed(id);
@@ -509,7 +511,7 @@ export async function createGame(
     sky.update(running ? Math.min(delta / 1000, 0.1) : 0);
     signs.update(running ? Math.min(delta / 1000, 0.1) : 0);
     effects.update(Math.min(delta / 1000, 0.1));
-    view.update(running ? Math.min(delta / 1000, 0.1) : 0);
+    view.update(running ? Math.min(delta / 1000, 0.1) : 0, camera.position.x, camera.position.z);
     publishHud(now);
     const dusk = day.update(
       running ? Math.min(delta / 1000, 0.1) : 0,
