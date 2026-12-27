@@ -84,6 +84,8 @@ export class Mixer {
   /** The hall for the music is separate, so that cues can push the music back completely. */
   readonly musicHall: GainNode;
   private readonly musicDuck: GainNode;
+  /** Set by the player, for the music and for its hall. */
+  private readonly musicLevels: GainNode[];
   private readonly ambienceDuck: GainNode;
   private readonly rooms: {
     gain: GainNode;
@@ -123,7 +125,8 @@ export class Mixer {
       node.connect(target);
       return node;
     };
-    this.musicDuck = gain(1, this.output);
+    const musicLevel = gain(1, this.output);
+    this.musicDuck = gain(1, musicLevel);
     this.ambienceDuck = gain(1, this.output);
     this.buses = {
       music: gain(1, this.musicDuck),
@@ -146,7 +149,9 @@ export class Mixer {
     this.musicHall = context.createGain();
     const hallInput = highpass(190);
     this.hallSend.connect(hallInput);
-    this.musicHall.connect(hallInput);
+    const musicHallLevel = gain(1, hallInput);
+    this.musicHall.connect(musicHallLevel);
+    this.musicLevels = [musicLevel, musicHallLevel];
     this.rooms = ROOMS.map((name) => {
       const convolver = context.createConvolver();
       convolver.normalize = false;
@@ -195,8 +200,12 @@ export class Mixer {
   }
 
   setVolume(value: number): void {
-    // The limiter keeps loud moments in check, so the quiet city may be a little louder.
-    glide(this.output.gain, 1.7 * clamp(value, 0, 1) ** 1.6, this.now, 0.04);
+    // The limiter keeps loud moments in check, so the quiet city may come close to usual music.
+    glide(this.output.gain, 4.4 * clamp(value, 0, 1) ** 1.6, this.now, 0.04);
+  }
+
+  setMusic(value: number): void {
+    for (const { gain } of this.musicLevels) glide(gain, clamp(value, 0, 1) ** 1.6, this.now, 0.04);
   }
 
   fade(level: number, seconds: number): void {

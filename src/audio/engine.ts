@@ -84,6 +84,7 @@ export class AudioEngine {
   private core: Core | undefined;
   private ready: Promise<void> | undefined;
   private volume = 0.8;
+  private music = 1;
   private sites = 0;
   private timer = 0;
   private foot = 1;
@@ -123,6 +124,7 @@ export class AudioEngine {
     const { context } = this;
     const mixer = new Mixer(context, this.library, new Random(seed));
     mixer.setVolume(this.volume);
+    mixer.setMusic(this.music);
     const music = new Music(mixer, new Random(seed + 1));
     music.mood.sites = this.sites;
     this.core = { mixer, music, ambience: new Ambience(mixer), cues: new Cues(mixer, music) };
@@ -140,6 +142,12 @@ export class AudioEngine {
   setVolume(value: number): void {
     this.volume = value;
     this.core?.mixer.setVolume(value);
+  }
+
+  /** Share of the volume that the music gets. */
+  setMusic(value: number): void {
+    this.music = value;
+    this.core?.mixer.setMusic(value);
   }
 
   /** Number of sites that already run, for a restored game. `solved` counts on from there. */
