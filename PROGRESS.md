@@ -197,4 +197,4 @@ Fixed and built in one hour while a player used the same Mac, so no frame times 
 - Loudness of an offline render at the normal setting (LUFS, about): asleep -30.5 before and -22.5 now, awake street -21.6 and -14.0, a restored site -18.6 and -13.0. The highest peak is -2.4 dB, nothing clips.
 - Quay walls had collision only on top. They reach down to the bed now, so that swimmers meet the wall they see.
 - Trunks come from the finished chunks, because placing the plants again on the main thread takes 10 ms per chunk.
-- `scripts/play.ts` passes all 14 checks, and all 215 tests pass. One test for speed failed once while the browser and the tests ran together, and passed alone.
+- `scripts/play.ts` passes all 14 checks. One test for speed (`furniture.test.ts`) failed once while the browser and the tests ran together, and passed alone.

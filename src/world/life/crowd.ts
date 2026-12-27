@@ -46,6 +46,8 @@ export interface Resident {
   /** Where the joy comes from. */
   joyX: number;
   joyZ: number;
+  /** Seconds for which this person still talks to the player. */
+  talk: number;
   /** How far somebody who stands has turned towards it. */
   turn: number;
   pause: number;
@@ -66,7 +68,12 @@ const turnTo = (from: number, to: number): number => {
 };
 
 const WAVE_TIME = 2.6;
+/** Seconds and metres for a talk with the player. */
+const TALK_TIME = 5;
+const TALK_REACH = 2.9;
 const JOY_TIME = 4.6;
+/** True while somebody turns to a reason for joy or to the player. */
+const isAttentive = ({ joy, talk }: Resident): boolean => talk > 0 || (joy > 0 && joy < JOY_TIME);
 /** Distance between a chair and the middle of the table. */
 const CHAIR = 0.7;
 
@@ -126,6 +133,7 @@ export class Crowd {
       joy: 0,
       joyX: 0,
       joyZ: 0,
+      talk: 0,
       turn: 0,
       pause: 0,
       shown: 1,
@@ -348,6 +356,31 @@ export class Crowd {
     }
   }
 
+  /** Somebody right in front of the player, who looks along `yaw`. */
+  inFront({ x, y, z }: Point, yaw: number): Resident | undefined {
+    let best: Resident | undefined;
+    let nearest = TALK_REACH;
+    for (const r of this.active) {
+      const dx = r.x - x;
+      const dz = r.z - z;
+      const gap = Math.hypot(dx, dz);
+      if (gap >= nearest || Math.abs(r.y - y) > 1.6 || r.shown < 1) continue;
+      if (-Math.sin(yaw) * dx - Math.cos(yaw) * dz < gap * 0.8) continue;
+      nearest = gap;
+      best = r;
+    }
+    return best;
+  }
+
+  /** Lets somebody stop, turn to the player and wave. */
+  greet(r: Resident, { x, z }: Point): void {
+    r.talk = TALK_TIME;
+    r.joyX = x;
+    r.joyZ = z;
+    r.waved = this.time;
+    if (r.role !== 'tend' && !has(r.look, 'parasol')) r.wave = WAVE_TIME;
+  }
+
   /** Everybody within `reach` turns to a place and is happy, as soon as the light gets there. */
   celebrate(x: number, z: number, reach: number, speed: number): void {
     for (const r of this.active) {
@@ -396,9 +429,9 @@ export class Crowd {
     r.head += (look - r.head) * Math.min(1, delta * 4.5);
 
     r.joy = Math.max(0, r.joy - delta);
-    const happy = r.joy > 0 && r.joy < JOY_TIME;
+    r.talk = Math.max(0, r.talk - delta);
     const turn =
-      happy && (r.role === 'talk' || r.role === 'stand')
+      isAttentive(r) && (r.role === 'talk' || r.role === 'stand')
         ? turnTo(r.yaw, Math.atan2(r.joyX - r.x, r.joyZ - r.z))
         : 0;
     r.turn += (turn - r.turn) * Math.min(1, delta * 5);
@@ -454,7 +487,7 @@ export class Crowd {
     // Look for a moment, then find a way around.
     if (stop && r.pause < 2.6) r.pause += delta;
     else if (!stop) r.pause = Math.max(0, r.pause - delta * 0.5);
-    const happy = r.joy > 0 && r.joy < JOY_TIME;
+    const happy = isAttentive(r);
     const halt =
       happy ||
       (stop && r.pause < 2.6) ||

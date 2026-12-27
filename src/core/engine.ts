@@ -9,7 +9,9 @@ import { City } from '../world/city.ts';
 import { Director } from '../gameplay/director.ts';
 import { BLOOM_RADIUS, createGoals } from '../gameplay/goals.ts';
 import { Progress, type Ability } from '../gameplay/state.ts';
+import { answer } from '../gameplay/talk.ts';
 import { arrivalAt } from '../gameplay/travel.ts';
+import type { Resident } from '../world/life/crowd.ts';
 import { Atmosphere } from '../rendering/atmosphere.ts';
 import { BloomTexture } from '../rendering/bloom-texture.ts';
 import { Gear } from '../rendering/gear.ts';
@@ -74,6 +76,16 @@ const ABILITY_TEXT: Record<Ability, string> = {
   vines: 'Vines cover the houses that are awake. Walk against any of their walls to climb it.',
   lifts: 'Fountains in the canals lift you up to the roofs.',
   tram: 'Use any tram stop to travel between the districts.',
+};
+
+const CALLED: Record<Resident['role'], string> = {
+  walk: 'Passer-by',
+  talk: 'Neighbour',
+  stand: 'Neighbour',
+  sit: 'Somebody resting',
+  tend: 'Gardener',
+  ride: 'Cyclist',
+  row: 'Rower',
 };
 
 /** Start of the ids of stone flowers as destinations. */
@@ -365,6 +377,9 @@ export async function createGame(
     effectScale: preset.effects,
   });
 
+  /** Somebody the player could talk to now. */
+  let resident: Resident | undefined;
+  let talks = 0;
   const guard = new ResolutionGuard();
   const setDetail = (): void => {
     plants.setDetail(preset.plants * guard.detail);
@@ -452,7 +467,8 @@ export async function createGame(
     events.emit('compass', { yaw: input.yaw, marks });
     if (now - hudAt < 100) return;
     hudAt = now;
-    const { progress, prompt, target } = director;
+    const { progress, target } = director;
+    const prompt = director.prompt || (resident?.talk === 0 ? 'Say hello' : '');
     const passive =
       (target && !('site' in target) && progress.carried === 0) ||
       (target && 'site' in target && target.id === 'wind-3' && !director.wind.free) ||
@@ -481,6 +497,28 @@ export async function createGame(
     events.emit('hud', next);
   };
 
+  const talk = (person: Resident): void => {
+    const { x, z } = player.position;
+    const { progress } = director;
+    life.crowd.greet(person, player.position);
+    sound.audio.uiClick();
+    const line = answer(
+      {
+        hints: director.hints(),
+        x,
+        z,
+        bloom: director.bloom.at(x, z),
+        carried: progress.carried,
+        glided: progress.learned.glided,
+        updrafts: progress.has('updrafts'),
+        finale: progress.finale,
+      },
+      person.seed + person.rank,
+      talks++,
+    );
+    toast(CALLED[person.role], line);
+  };
+
   const frame = (): void => {
     if (lost) return;
     const now = performance.now();
@@ -503,12 +541,15 @@ export async function createGame(
       toast('Passenger of a sky whale', 'It circles above the city. Enjoy the view.', true);
     }
 
+    const free = !director.target && player.grounded && player.mode === 'walk';
+    resident = free ? life.crowd.inFront(player.position, input.yaw) : undefined;
     const { steps, alpha } = stepper.advance(running ? delta / 1000 : 0);
     for (let i = 0; i < steps; i++) {
       const intent = input.poll(CONFIG.loop.step);
       if (debug?.frozen) continue;
       player.step(CONFIG.loop.step, intent, input.yaw, input.pitch);
       director.step(CONFIG.loop.step, intent.interact, intent.sense, input.yaw);
+      if (intent.interact && resident && resident.talk === 0) talk(resident);
     }
     rig.update(player, alpha, input.yaw, input.pitch, Math.min(delta / 1000, 0.1));
     if (intro > 0) {

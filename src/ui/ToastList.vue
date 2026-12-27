@@ -11,7 +11,8 @@ const stop = props.game.on('toast', (toast) => {
   toasts.value = [...toasts.value.slice(-2), { ...toast, id }];
   setTimeout(
     () => (toasts.value = toasts.value.filter((entry) => entry.id !== id)),
-    toast.big ? 7000 : 3200,
+    // Longer texts stay longer.
+    toast.big ? 7000 : 3200 + toast.text.length * 40,
   );
 });
 onBeforeUnmount(stop);

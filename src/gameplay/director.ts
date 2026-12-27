@@ -447,7 +447,7 @@ export class Director {
       }
       best = distance;
       this.target = heart;
-      this.prompt = this.progress.carried > 0 ? 'Plant a seed' : 'This green heart needs a seed';
+      this.prompt = this.progress.carried > 0 ? 'Plant a seed' : 'This stone flower needs a seed';
       return false;
     });
   }
