@@ -3,6 +3,7 @@ import { fallenPetals, fieldsAt, HEX_SIZE, hexagons, PLANTED_HEX, streetInlay } 
 import { grassGroundColor } from './plants/grass.ts';
 import { planGreenTracks } from '../world/life/greens.ts';
 import {
+  cameraPosition,
   abs,
   clamp,
   float,
@@ -136,7 +137,23 @@ export function createTerrainMaterial(options: TerrainOptions): MeshStandardNode
   );
   const groundMix = smoothstep(0.35, 0.65, bare.add(second.height.sub(lawn.height).mul(0.3)));
   // The same colour as the blades that stand on it, with a little of the texture as relief.
-  const turf = grassGroundColor(place, awake).mul(lawn.height.mul(0.5).add(0.75));
+  // Beyond the blades, tufts, clover and drifts of dry and lush grass keep meadows from looking flat.
+  const beyond = smoothstep(38, 120, positionWorld.sub(cameraPosition).length()).toVar();
+  const tufts = medium.y.mul(0.55).add(fine.y.mul(0.3)).add(patches.mul(0.5)).toVar();
+  const meadow = mix(
+    vec3(1),
+    mix(vec3(0.52, 0.7, 0.62), vec3(1.42, 1.2, 0.86), smoothstep(-0.55, 0.55, tufts)),
+    beyond.mul(0.85),
+  );
+  const clover = smoothstep(0.22, 0.6, medium.w.add(wide.w.mul(0.7)).add(fine.z.mul(0.35)))
+    .mul(beyond)
+    .mul(awake)
+    .mul(0.3);
+  const turf = mix(
+    grassGroundColor(place, awake).mul(lawn.height.mul(0.5).add(0.75)).mul(meadow),
+    mix(vec3(0.42, 0.3, 0.46), vec3(0.62, 0.56, 0.36), step(0, wide.z)),
+    clover,
+  );
 
   // Streets. Each district group has its own paving, and grid streets have aligned slabs.
   const turn = select(place.x.lessThan(0), float(0.22), float(0.62));
