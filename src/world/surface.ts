@@ -1,3 +1,5 @@
+import type { PlantPlacement } from './vegetation/kinds.ts';
+
 /**
  * The contract between everything that generates static geometry and the material that draws it.
  * All city geometry shares one material. Each vertex says which surface it belongs to.
@@ -68,6 +70,8 @@ export interface Brush {
 
 /** Collects triangles in growing typed arrays. Winding is counter-clockwise from the outside. */
 export class SurfaceBuilder {
+  /** Takes real plants instead of modelled ones, where the caller can draw them. */
+  plants: PlantPlacement[] | undefined;
   /** Applies to all vertices that are added next. */
   readonly brush: Brush = { surface: 0, color: [1, 1, 1], occlusion: 1, wear: 0.3, seed: 0 };
   vertices = 0;

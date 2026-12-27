@@ -25,7 +25,10 @@ export interface Palette {
   /** Second shell colour for slabs, soffits and accents. */
   accent: Tint;
   glass: Tint;
+  /** Warm light under ceilings and beside paths. */
   light: Tint;
+  /** Lines of light in the facade. */
+  glow: Tint;
 }
 
 export type Skin = 'fins' | 'waves' | 'bones' | 'blade' | 'bands' | 'gills' | 'weave' | 'core';
@@ -73,36 +76,24 @@ export interface Design {
   terraces: Terrace[];
 }
 
-const PALETTES: readonly Palette[] = [
+const AMBER: Tint = [1, 0.5, 0.1];
+const TEAL: Tint = [0.04, 0.85, 0.7];
+
+type Colours = Omit<Palette, 'light' | 'glow'>;
+const PALETTES: readonly Colours[] = [
   // White ceramic with sea-green glass
-  {
-    shell: [1, 1, 0.98],
-    accent: [0.95, 0.9, 0.8],
-    glass: [0.72, 1.05, 1.02],
-    light: [1, 0.72, 0.4],
-  },
+  { shell: [1, 1, 0.98], accent: [0.95, 0.9, 0.8], glass: [0.72, 1.05, 1.02] },
   // Warm cream with champagne details
-  {
-    shell: [1, 0.93, 0.81],
-    accent: [0.82, 0.62, 0.4],
-    glass: [0.85, 1, 0.95],
-    light: [1, 0.68, 0.34],
-  },
+  { shell: [1, 0.93, 0.81], accent: [0.82, 0.62, 0.4], glass: [0.85, 1, 0.95] },
   // Pale terracotta
-  {
-    shell: [0.98, 0.74, 0.58],
-    accent: [1, 0.92, 0.82],
-    glass: [0.8, 1, 0.92],
-    light: [1, 0.7, 0.4],
-  },
+  { shell: [0.98, 0.74, 0.58], accent: [1, 0.92, 0.82], glass: [0.8, 1, 0.92] },
   // Pearl with deep blue-green glass
-  {
-    shell: [0.94, 0.98, 1],
-    accent: [0.78, 0.88, 0.84],
-    glass: [0.55, 0.95, 1.05],
-    light: [0.75, 0.95, 0.85],
-  },
+  { shell: [0.94, 0.98, 1], accent: [0.78, 0.88, 0.84], glass: [0.55, 0.95, 1.05] },
 ];
+
+/** Height from one opening between the bones of an `exo` tower to the next. */
+export const boneWave = (height: number): number =>
+  (height - BASE) / Math.max(2, Math.round((height - BASE) / 34));
 
 export const topOf = (lot: Lot): number => lot.floors * FLOOR + 0.6;
 
@@ -135,7 +126,11 @@ export function describeTower(lot: Lot, family: Family = familyOf(lot)): Design 
     hx,
     hz,
     height,
-    palette: PALETTES[pickPalette(family, rng)]!,
+    palette: {
+      ...PALETTES[pickPalette(family, rng)]!,
+      light: [1, 0.7, 0.38],
+      glow: rng.chance(0.5) ? TEAL : AMBER,
+    },
     lobby: plan(hx - 3.6, hz - 3.4, 3.2, { x: -0.6 }),
     hall: plan(hx - 0.4, hz - 0.4, 3, { bulge: 0 }),
     bodies: [],
@@ -174,6 +169,11 @@ const BUILDERS: Record<Family, (d: Design, rng: Random) => void> = {
       p.hx = lerp(p.hx, mean, square);
       p.hz = lerp(p.hz, mean, square);
       p.turn = turn * (t * 0.6 + t * t * 0.4);
+      // Slim enough that the turned corners stay near the plot
+      const reach = mean * (Math.cos(p.turn) + Math.abs(Math.sin(p.turn))) - 1.2;
+      const fit = Math.min(1, (small + 1.2) / reach);
+      p.hx *= lerp(1, fit, square);
+      p.hz *= lerp(1, fit, square);
       return p;
     };
     stack(d, at, 'fins', [0.4, 0.74], FLOOR * 3, 0.36, 3, 1);
@@ -225,7 +225,20 @@ const BUILDERS: Record<Family, (d: Design, rng: Random) => void> = {
         z: lean * Math.sin(t * 3) * 0.9,
       };
     };
-    stack(d, at, 'bones', [rng.range(0.3, 0.4), rng.range(0.66, 0.74)], FLOOR * 3, 0.34, 2, 2);
+    // The gardens lie where the bones part.
+    const waves = Math.round((height - BASE) / boneWave(height));
+    const open = (share: number): number =>
+      (clamp(Math.round(share * waves - 0.5), 0, waves - 1) + 0.46) / waves;
+    stack(
+      d,
+      at,
+      'bones',
+      [open(rng.range(0.3, 0.4)), open(rng.range(0.66, 0.74))],
+      FLOOR * 3,
+      0.34,
+      2,
+      2,
+    );
   },
 
   blades(d, rng) {
@@ -278,7 +291,7 @@ const BUILDERS: Record<Family, (d: Design, rng: Random) => void> = {
   pods(d, rng) {
     const { hx, hz, height } = d;
     const small = Math.min(hx, hz);
-    const count = clamp(Math.round((height - BASE) / 27), 3, 6);
+    const count = clamp(Math.round((height - BASE) / 30), 3, 5);
     const neck = FLOOR * 2;
     const turn = rng.range(0.16, 0.3) * (rng.chance(0.5) ? 1 : -1);
     const drift = rng.range(0, 6.28);
@@ -288,7 +301,7 @@ const BUILDERS: Record<Family, (d: Design, rng: Random) => void> = {
       const t = i / (count - 1);
       const end = last ? height : level(lerp(BASE, height, (i + 1) / count) - neck);
       const size = lerp(1, 0.74, t) * (i % 2 ? 0.94 : 1);
-      const sway = i === 0 ? 0 : 1.1;
+      const sway = i === 0 ? 0 : 0.9;
       const shape = plan(
         i === 0 ? hx - 0.8 : lerp(hx, small, 0.6) * size - 0.3,
         i === 0 ? hz - 0.8 : lerp(hz, small, 0.6) * size - 0.3,
@@ -342,7 +355,7 @@ const BUILDERS: Record<Family, (d: Design, rng: Random) => void> = {
     levels.forEach((share, i) => {
       const y = level(lerp(BASE, height, share));
       const reach = i === 0 ? 0.8 : 1.2;
-      const half = Math.min(small + 1.9 - reach, r + 6.4) * (1 - i * 0.04);
+      const half = Math.min(small + 1.6 - reach, r + 6.4) * (1 - i * 0.04);
       const angle = start + i * 2.3;
       d.terraces.push({
         y,

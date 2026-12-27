@@ -1,6 +1,7 @@
 import { clamp, Random } from '../random.ts';
-import { BASE, FLOOR, type Body, type Design } from './design.ts';
+import { BASE, boneWave, FLOOR, type Body, type Design } from './design.ts';
 import type { Draft, Tint } from './draft.ts';
+import { vine } from './foliage.ts';
 import { fringe } from './garden.ts';
 import { columns, grow, locate, measure, spaced, spot, type Plan } from './shape.ts';
 
@@ -79,10 +80,12 @@ export function wall(d: Draft, body: Body, color: Tint, round: boolean): void {
   const n = around.length;
   const reference = measure(body.at((body.y0 + body.y1) / 2));
   const steady = body.at(body.y0) === body.at(body.y1);
-  const step = steady && body.round === 0 ? 1e6 : FLOOR * d.by(2, 4, 9, 18);
+  const step = steady && body.round === 0 ? 1e6 : FLOOR * d.by(3, 5, 9, 18);
   let heights = levels(body.y0, body.y1, step);
   if (body.round > 0) {
-    const e = d.by([0, 0.5, 1.4, 2.6], [0, 1, 2.6], [0, 2], [1, 2]).filter((_, i) => d.lod < 3 || i === 0);
+    const e = d
+      .by([0, 0.5, 1.4, 2.6], [0, 1, 2.6], [0, 2], [1, 2])
+      .filter((_, i) => d.lod < 3 || i === 0);
     heights = [...e.map((v) => body.y0 + v), ...e.map((v) => body.y1 - v).toReversed()];
   }
   const plans = heights.map((y) => planOf(body, y));
@@ -124,11 +127,16 @@ export function moulding(
 const seeded = (design: Design, y: number): Random =>
   new Random((design.seed ^ Math.round(y * 977)) >>> 0);
 
+/** Large facades get longer leaves instead of more leaves. */
+const sparing = (d: Draft, design: Design): number =>
+  d.lod === 0 ? clamp(design.height / 75, 1.1, 2) : 1.15;
+
 /** Balcony slabs whose edges flow like water from floor to floor. */
 function waves(d: Draft, design: Design, body: Body): void {
   const { palette, seed } = design;
   const phase = (seed % 628) / 100;
   const amplitude = 1.35;
+  const thrift = sparing(d, design);
   const swing = (q: number, y: number): number => {
     const a = (q / 8) * TAU;
     const wave =
@@ -162,6 +170,21 @@ function waves(d: Draft, design: Design, body: Body): void {
           ],
       (q, extra) => out(q) + extra,
     );
+    if (Math.round((y - body.y0) / FLOOR) % 6 < step && d.lod < 3) {
+      const thin = d.by(0.09, 0.14, 0.4, 0.4);
+      d.use('lightline', palette.glow, 0, 0.85);
+      moulding(
+        d,
+        shape,
+        y - rim * 0.55,
+        around,
+        [
+          [0.14, 0],
+          [0.14, thin],
+        ],
+        (q, extra) => out(q) + extra,
+      );
+    }
     if (d.lod < 2) {
       d.use('timber', palette.accent, 0.3, 0, 0.85);
       d.ledge(shape, y, around, true, -0.1, out);
@@ -174,7 +197,18 @@ function waves(d: Draft, design: Design, body: Body): void {
         const planted = q < 8 && swing(start + q, y) > 0.5 && rng.chance(0.86);
         if (planted && from < 0) from = q;
         if (!planted && from >= 0) {
-          fringe(d, rng, shape, start + from, start + q, y, (at) => out(at) - 0.2, 0.75, 0.9);
+          fringe(
+            d,
+            rng,
+            shape,
+            start + from,
+            start + q,
+            y,
+            (at) => out(at) - 0.2,
+            0.75,
+            1.6,
+            thrift,
+          );
           from = -1;
         }
       }
@@ -191,8 +225,14 @@ function waves(d: Draft, design: Design, body: Body): void {
 function bands(d: Draft, design: Design, body: Body): void {
   const { palette } = design;
   const phase = (design.seed % 628) / 100 + body.y0;
+  const thrift = sparing(d, design);
   const step = d.by(1, 1, 2, 5);
-  const around = d.by(columns(2, 3), columns(2, 1), columns(1, 1), columns(1, 1));
+  const around = d.by(
+    columns(2, design.height > 120 ? 2 : 3),
+    columns(2, 1),
+    columns(1, 1),
+    columns(1, 1),
+  );
   const n = around.length;
   for (let y = body.y0; y < body.y1 - FLOOR * 0.6; y += FLOOR * step) {
     const shape = planOf(body, y + 0.9);
@@ -218,9 +258,9 @@ function bands(d: Draft, design: Design, body: Body): void {
     });
     if (d.lod < 2 || (d.lod === 2 && Math.round(y / FLOOR) % 4 < 2)) {
       const rng = seeded(design, y);
-      if (rng.chance(0.55)) {
+      if (rng.chance(0.42)) {
         const q = rng.range(0, 8);
-        fringe(d, rng, shape, q, q + rng.range(0.6, 1.8), y + 1.1, () => 0.42, 0.8, 1.2);
+        fringe(d, rng, shape, q, q + rng.range(0.6, 1.8), y + 1.1, () => 0.42, 0.8, 1.4, thrift);
       }
     }
   }
@@ -230,16 +270,29 @@ function bands(d: Draft, design: Design, body: Body): void {
 function blade(d: Draft, design: Design, body: Body): void {
   const { palette } = design;
   const shape = body.at(0);
-  const top = body.y1 + (body.y1 === design.height ? 0 : 0);
+  const top = body.y1;
+  // A line of light runs up beside each shell.
+  d.use('lightline', palette.glow, 0, 0.9);
+  ribs(d, {
+    count: 4,
+    heights: [body.y0, top],
+    plan: () => shape,
+    along: (i) => [0.79, 3.21, 4.79, 7.21][i]!,
+    width: () => d.by(0.12, 0.16, 0.36, 0.6),
+    proud: () => 0.47,
+    points: 2,
+  });
   // The four corners are one white shell each.
   d.use('ceramic', palette.shell, 0.12, 0.3);
-  const across = d.by(5, 3, 1, 1);
+  const across = d.by(5, 3, 3, 2);
   const rows = d.by(3, 2, 1, 1);
   for (const piece of [1, 3, 5, 7]) {
-    d.grid(across + 2, rows, false, (i, j, p) => {
-      const inner = i > 0 && i < across + 2;
+    // Near by, the edges of the shell turn back to the glass.
+    const turn = d.lod < 2 ? 1 : 0;
+    d.grid(across + turn * 2, rows, false, (i, j, p) => {
+      const inner = turn === 0 || (i > 0 && i < across + 2);
       const reach = piece === 1 || piece === 7 ? 0.24 : 0.1;
-      const q = piece - reach + (1 + reach * 2) * clamp((i - 1) / across, 0, 1);
+      const q = piece - reach + (1 + reach * 2) * clamp((i - turn) / across, 0, 1);
       const at = locate(shape, q, inner ? 0.42 : -0.1, s);
       p[0] = at.x;
       p[1] = body.y0 + ((top - body.y0) * j) / rows;
@@ -260,15 +313,20 @@ function blade(d: Draft, design: Design, body: Body): void {
       const q1 = piece + (piece % 4 === 0 ? 0.76 : 0.9);
       const thick = d.by(0.14, 0.2, 0.7, 1.7);
       d.use(solar ? 'solar' : 'ceramic', solar ? [1, 1.05, 1.05] : palette.shell, 0.1, 0.4);
-      const row = d.by(3, 2, 1, 1);
       // From the lower edge at the wall around the tip back to the wall
       const line: readonly (readonly [number, number])[] = d.by(
-        [
-          [-0.05, -0.1],
-          [depth, solar ? -0.55 : -0.05],
-          [depth, solar ? -0.55 + thick : thick - 0.05],
-          [-0.05, thick],
-        ],
+        solar
+          ? [
+              [-0.05, -0.12],
+              [depth, -0.5],
+              [-0.05, thick],
+            ]
+          : [
+              [-0.05, -0.1],
+              [depth, -0.05],
+              [depth, thick - 0.05],
+              [-0.05, thick],
+            ],
         [
           [-0.05, -0.1],
           [depth, solar ? -0.4 : 0],
@@ -283,7 +341,7 @@ function blade(d: Draft, design: Design, body: Body): void {
           [depth * 0.4, thick / 2],
         ],
       );
-      d.grid(cells, row, false, (i, j, p) => {
+      d.grid(cells, line.length - 1, false, (i, j, p) => {
         const [out, up] = line[j]!;
         const at = locate(shape, q0 + ((q1 - q0) * i) / cells, out, s);
         p[0] = at.x;
@@ -309,12 +367,42 @@ function core(d: Draft, design: Design, body: Body): void {
   const shape = body.at(body.y0);
   const tall = body.y1 - body.y0 > 14;
   if (!tall) {
-    d.use('planter', [0.85, 1.05, 0.68], 0.5, 0.2, 0.7);
-    d.band(shape, body.y0, shape, body.y1, columns(d.by(2, 1, 1, 1), 1));
-    if (d.lod > 1) return;
+    // Ivy covers the core like the trunk of an old tree: wide at the root and under the ceiling.
     const rng = seeded(design, body.y0);
-    for (let y = body.y0 + 2.6; y < body.y1 - 0.5; y += d.by(2.6, 3.4, 9, 9)) {
-      fringe(d, rng, shape, 0, 8, y, () => 0.12, 0.5, 1.4);
+    const base: Tint = [1, 1.16, 0.72];
+    d.use('planter', base, 0.5, rng.next(), 0.75);
+    const around = columns(d.by(3, 2, 1, 1), d.by(3, 2, 1, 1));
+    const n = around.length;
+    const rows = d.by(7, 4, 2, 2);
+    const lumps = Array.from({ length: n * (rows + 1) }, () => rng.next());
+    const lump = (a: number, b: number): number => lumps[b * n + (a % n)]!;
+    d.grid(
+      n,
+      rows,
+      true,
+      (a, b, p) => {
+        const t = b / rows;
+        const flare = 0.8 * (1 - t) ** 5 + 2.3 * t ** 4;
+        const at = locate(
+          shape,
+          around[a % n]!,
+          0.12 + flare + lump(a, b) * d.by(0.62, 0.6, 0.3, 0),
+          s,
+        );
+        p[0] = at.x;
+        p[1] = body.y0 + (body.y1 - body.y0) * t;
+        p[2] = at.z;
+        p[3] = (a / n) * 30;
+        p[4] = p[1]!;
+        p[5] = 0.95 - 0.4 * t ** 3;
+      },
+      (a, b) => tone(base, 0.72 + 0.55 * lump(a, b)),
+    );
+    if (d.lod > 1) return;
+    // Lianas hang from the ceiling around it.
+    for (const q of spaced(shape, d.by(9, 5, 0, 0), rng.next())) {
+      const { x, z, nx, nz } = locate(shape, q, 2 + rng.range(-0.3, 0.7), s);
+      vine(d, rng, x, body.y1 - 0.15, z, nx, nz, rng.range(1.2, 2.2), rng.range(2.4, 5.4));
     }
     return;
   }
@@ -363,7 +451,9 @@ export function structure(d: Draft, design: Design): void {
     const base = main.at(BASE);
     const every = d.by(1, 1, 2, 3);
     const total = 24;
-    const places = spaced(base, total, 0.5);
+    // The middle of every side lies between two fins.
+    const edge = measure(base);
+    const places = spaced(base, total, (edge.at(0.5) / edge.length) * total + 0.5);
     const extra = clamp(lift * 0.13, 7, 24);
     const rise = (i: number): number =>
       height + extra * (0.3 + 0.7 * (0.5 - 0.5 * Math.cos((places[i * every]! / 8) * TAU + 0.6)));
@@ -385,6 +475,19 @@ export function structure(d: Draft, design: Design): void {
         proud: (_, y) => 0.85 + (y > height ? ((y - height) / extra) * 1.3 : 0),
       });
     }
+    d.use('lightline', palette.glow, 0, 0.85);
+    for (let i = 0; i < total / every; i += d.by(3, 3, 3, 2)) {
+      const top = rise(i);
+      ribs(d, {
+        count: 1,
+        heights: parts.map((t) => BASE + (top - BASE) * t),
+        plan: main.at,
+        along: () => places[i * every]!,
+        width: () => d.by(0.1, 0.15, 0.35, 0.6),
+        proud: (_, y) => 0.9 + (y > height ? ((y - height) / extra) * 1.3 : 0),
+        points: 2,
+      });
+    }
     const ring = places.filter((_, i) => i % d.by(1, 1, 3, 4) === 0);
     const line = [...ring, ring[0]!].map((q) => {
       const i = places.indexOf(q);
@@ -394,7 +497,7 @@ export function structure(d: Draft, design: Design): void {
     });
     d.use('ceramic', palette.shell, 0.1, 0.5);
     d.tube(line, 0.34, d.by(6, 4, 3, 3));
-    d.use('lightline', palette.light, 0, 0.8);
+    d.use('lightline', palette.glow, 0, 0.8);
     if (d.lod < 3)
       d.tube(
         line.map(([x, y, z]) => [x, y + 0.36, z] as const),
@@ -421,16 +524,26 @@ export function structure(d: Draft, design: Design): void {
       proud: () => 0.7,
     });
     // Rings of light mark every eighth floor.
-    d.use('lightline', palette.light, 0, 0.7);
-    if (d.lod < 2)
-      for (let y = BASE + FLOOR * 8; y < height - 6; y += FLOOR * 8)
-        moulding(d, main.at(y), y, d.around(true), [
-          [0.1, 0],
-          [0.1, 0.16],
-        ]);
+    d.use('lightline', palette.glow, 0, 0.7);
+    const thin = d.by(0.16, 0.2, 0.5, 0.9);
+    const out = d.by(0.1, 0.1, 0.75, 0.75);
+    for (let y = BASE + FLOOR * 8; y < height - 6; y += FLOOR * 8)
+      moulding(d, main.at(y), y, d.around(true), [
+        [out, 0],
+        [out, thin],
+      ]);
   } else if (family === 'sail') {
     for (const body of bodies) weave(d, design, body);
   }
+}
+
+/** Whether the structure leaves room for a door in the middle of the sides at this height. */
+export function hasDoor(design: Design, y: number): boolean {
+  const { family, height } = design;
+  if (family === 'lily') return y < height - 1;
+  if (family !== 'exo') return true;
+  const phase = (at: number): number => Math.cos(((at - BASE) / boneWave(height)) * TAU);
+  return phase(y + 0.3) < 0.25 && phase(y + 2.4) < 0.25;
 }
 
 /** White bones that part and meet again, with eye-shaped openings between them. */
@@ -441,21 +554,22 @@ function bones(d: Draft, design: Design): void {
   const count = d.by(16, 16, 16, 8);
   const base = main.at(BASE);
   const edge = measure(base);
-  const table = spaced(base, 256);
+  // Shares count from the middle of the street side, so that bones part there.
+  const table = spaced(base, 256, (edge.at(0.5) / edge.length) * 256);
   const place = (share: number): number => {
     const at = (((share % 1) + 1) % 1) * 256;
     const i = Math.floor(at);
     const a = table[i]!;
-    const b = i === 255 ? 8 : table[i + 1]!;
+    let b = table[(i + 1) % 256]!;
+    if (b < a) b += 8;
     return a + (b - a) * (at - i);
   };
-  const waves = Math.max(2, Math.round(lift / 34));
-  const wave = lift / waves;
+  const wave = boneWave(height);
   const crown = clamp(lift * 0.17, 9, 34);
   const end = height + crown;
   const spacing = edge.length / count;
   const pull = (y: number): number => (y > height ? (y - height) / crown : 0);
-  const step = d.by(wave / 9, wave / 5, wave / 2, wave);
+  const step = d.by(wave / 8, wave / 5, wave / 2, wave / 2);
   const heights = [
     ...levels(BASE - 0.4, height, step),
     ...levels(height, end, crown / d.by(7, 4, 2, 1)).slice(1),
@@ -463,19 +577,35 @@ function bones(d: Draft, design: Design): void {
   const plan = (y: number): Plan => {
     if (y <= height) return main.at(y);
     const t = pull(y);
-    // The bones swell out and then close to a bud above the roof garden.
-    return grow(main.at(height), 1.1 * Math.sin(t * 2.4) - t * t * t * main.at(height).hx * 0.72);
+    // The bones swell out and then close to a round bud above the roof garden.
+    const roof = main.at(height);
+    const shape = grow(roof, 1.1 * Math.sin(t * 2.4) - t * t * t * roof.hx * 0.7);
+    const soft = Math.min(shape.hx, shape.hz) * 0.94;
+    shape.corner += (soft - shape.corner) * t;
+    shape.other = shape.corner;
+    return shape;
   };
+  const swing = 0.44;
+  const along = (i: number, y: number): number => {
+    const sway = Math.cos(((y - BASE) / wave) * TAU) * swing * (i % 2 ? 1 : -1);
+    return place((i + 0.5 + sway) / count);
+  };
+  d.use('lightline', palette.glow, 0, 0.85);
+  ribs(d, {
+    count: 4,
+    heights,
+    plan,
+    along: (i, y) => along(Math.round((i * count) / 4), y),
+    width: () => d.by(0.1, 0.15, 0.35, 0.6),
+    proud: (_, y) => 1 - 0.25 * ((y - BASE) / lift),
+    points: 2,
+  });
   d.use('ceramic', palette.shell, 0.1, 0.5);
-  const swing = d.lod === 3 ? 0 : 0.44;
   ribs(d, {
     count,
     heights,
     plan,
-    along: (i, y) => {
-      const sway = Math.cos(((y - BASE) / wave) * TAU) * swing * (i % 2 ? 1 : -1);
-      return place((i + 0.5 + sway) / count);
-    },
+    along,
     width: (_, y) => {
       const meet = Math.abs(Math.cos(((y - BASE) / wave) * TAU));
       const slim = 1 - 0.35 * ((y - BASE) / lift);
@@ -497,7 +627,7 @@ function bones(d: Draft, design: Design): void {
     [0.95, 0.9],
     [-0.2, 1.1],
   ]);
-  d.use('lightline', palette.light, 0, 0.9);
+  d.use('lightline', palette.glow, 0, 0.9);
   if (d.lod < 3)
     moulding(d, tip, end + 0.05, around, [
       [0.98, -0.2],
@@ -510,7 +640,7 @@ function weave(d: Draft, design: Design, body: Body): void {
   const { palette } = design;
   const shape = body.at(body.y0);
   const edge = measure(shape);
-  const count = Math.max(4, Math.round(edge.length / d.by(6.4, 6.4, 9, 19)));
+  const count = Math.max(4, Math.round(edge.length / d.by(6.4, 6.4, 9, 11)));
   const table = spaced(shape, 256);
   const place = (share: number): number => {
     const at = (((share % 1) + 1) % 1) * 256;
@@ -529,7 +659,7 @@ function weave(d: Draft, design: Design, body: Body): void {
       heights,
       plan: body.at,
       along: (i, y) => place(i / count + way * (y - body.y0) * lean),
-      width: () => d.by(0.46, 0.5, 0.75, 1.3),
+      width: () => d.by(0.46, 0.5, 0.75, 1),
       proud: () => (way > 0 ? 0.55 : 0.5) + d.by(0, 0, 0.15, 0.5),
       points: d.by(4, 3, 2, 2),
     });

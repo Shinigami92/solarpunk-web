@@ -1,21 +1,39 @@
-import type { Random } from '../random.ts';
+import { Random } from '../random.ts';
 import type { Vec3 } from '../surface.ts';
+import { PLANT_SIZE, type PlantKind } from '../vegetation/kinds.ts';
 import type { Draft, Tint } from './draft.ts';
 
 /** Leaf colours as factors on the planter surface, from deep to fresh green, with some blossom. */
 const GREENS: readonly Tint[] = [
-  [0.72, 0.98, 0.62],
-  [0.95, 1.18, 0.6],
-  [0.62, 0.9, 0.7],
-  [1.2, 1.3, 0.62],
-  [0.82, 1.1, 0.85],
+  [0.98, 1.16, 0.74],
+  [1.2, 1.32, 0.7],
+  [0.86, 1.08, 0.84],
+  [1.42, 1.42, 0.72],
+  [1.06, 1.28, 1],
 ];
 const BLOSSOM: readonly Tint[] = [
   [2.6, 1.5, 1.7],
   [2.7, 2.4, 1.9],
-  [2.5, 1.5, 0.7],
+  [2.5, 1.7, 0.8],
 ];
 const BARK: Tint = [0.62, 0.5, 0.42];
+
+const SHRUBS: readonly PlantKind[] = [
+  'laurel',
+  'hydrangea',
+  'oleander',
+  'lavender',
+  'fern',
+  'fern',
+  'broom',
+];
+const TREES: readonly PlantKind[] = ['olive', 'olive', 'citrus', 'cherry', 'jacaranda'];
+
+/**
+ * Every plant gets random numbers of its own. The next one then stands at the same place in all
+ * levels of detail, no matter how many numbers this one needs.
+ */
+export const fork = (rng: Random): Random => new Random(Math.floor(rng.next() * 0x7fffffff));
 
 const shade = (c: Tint, f: number): Tint => [c[0] * f, c[1] * f, c[2] * f];
 
@@ -25,7 +43,7 @@ const shade = (c: Tint, f: number): Tint => [c[0] * f, c[1] * f, c[2] * f];
  */
 export function bush(
   d: Draft,
-  rng: Random,
+  source: Random,
   x: number,
   y: number,
   z: number,
@@ -35,41 +53,77 @@ export function bush(
   density = 1,
   whole = false,
 ): void {
+  const rng = fork(source);
+  if (!whole && d.out.plants) {
+    const kind = rng.pick(SHRUBS);
+    const { radius, height } = PLANT_SIZE[kind];
+    const scale = Math.min(1.7, Math.max(0.35, (Math.max(rx, rz) * 1.15) / radius));
+    d.plant(kind, x, y - 0.1, z, {
+      angle: rng.range(0, 6.28),
+      scale,
+      stretch: Math.min(1.35, Math.max(0.6, (ry * 1.5) / (height * scale))),
+      seed: rng.next(),
+    });
+    return;
+  }
   const tone = rng.pick(GREENS);
   const seed = rng.next();
   const phase = rng.range(0, 6.28);
   const kind = rng.next();
   const flowers = rng.chance(0.24) ? rng.pick(BLOSSOM) : null;
-  const across = d.by(7, 6, 5, 4);
-  const rows = d.by(3, 2, 2, 1);
+  // Trees beside a street are seen from close by for longer.
+  const fine = whole && density > 1;
+  const across = fine ? d.by(9, 8, 5, 4) : d.by(7, 6, 5, 4);
+  const rows = fine ? d.by(4, 3, 2, 2) : d.by(3, 2, 2, 2);
   const lumps: number[] = [];
   for (let i = 0; i < across * (rows + 1); i++) lumps.push(rng.next());
   const start = whole ? -0.8 : -0.1;
   // The top is one point, so it has one height.
   const lump = (i: number, j: number): number =>
-    j === rows && d.lod < 3 ? lumps[0]! : lumps[j * across + (i % across)]!;
+    j === rows ? lumps[0]! : lumps[j * across + (i % across)]!;
   d.use('planter', tone, 0.4, seed, 0.9);
-  d.grid(
-    across,
-    rows,
-    true,
-    (i, j, p) => {
-      const lift = start + (1.5708 - start) * (j / (rows + (d.lod === 3 ? 0.4 : 0)));
+  const { brush } = d.out;
+  // The normals are those of a smooth ball, so that the light on the leaves stays soft.
+  const first = d.out.vertices;
+  for (let j = 0; j <= rows; j++) {
+    const lift = start + (1.5708 - start) * (j / rows);
+    const sin = Math.sin(lift);
+    const cos = Math.cos(lift);
+    for (let i = 0; i <= across; i++) {
       const angle = phase - ((i % across) / across) * 6.2832 + (j % 2) * 0.4;
-      const r = 0.86 + lump(i, j) * 0.3;
-      const flat = Math.cos(lift) * r;
-      p[0] = x + Math.cos(angle) * flat * rx;
-      p[1] = y + Math.sin(lift) * r * ry;
-      p[2] = z + Math.sin(angle) * flat * rz;
-      p[3] = (i / across) * 6.28 * rx;
-      p[4] = lift * ry;
-      p[5] = 0.5 + 0.5 * (j / rows);
-    },
-    (i, j) => shade(tone, (d.lod === 0 ? 0.5 : 0.62) + 0.42 * (j / rows) + 0.36 * lump(i, j)),
-  );
+      const c = Math.cos(angle);
+      const n = Math.sin(angle);
+      const r = 0.84 + lump(i, j) * 0.32;
+      brush.color = shade(tone, 0.68 + 0.36 * (j / rows) + 0.3 * lump(i, j));
+      let nx = (c * cos) / rx;
+      let ny = sin / ry + 0.15 / ry;
+      let nz = (n * cos) / rz;
+      const l = Math.sqrt(nx * nx + ny * ny + nz * nz);
+      nx /= l;
+      ny /= l;
+      nz /= l;
+      d.vertex(
+        x + c * cos * r * rx,
+        y + sin * r * ry,
+        z + n * cos * r * rz,
+        nx,
+        ny,
+        nz,
+        (i / across) * 6.28 * rx,
+        lift * ry,
+        0.5 + 0.5 * (j / rows),
+      );
+    }
+  }
+  const stride = across + 1;
+  for (let j = 0; j < rows; j++)
+    for (let i = 0; i < across; i++) {
+      const a = first + j * stride + i;
+      d.out.triangle(a, a + 1, a + 1 + stride);
+      if (j < rows - 1) d.out.triangle(a, a + 1 + stride, a + stride);
+    }
   if (d.lod > 0 || density <= 0) return;
   const size = Math.sqrt((rx * ry + ry * rz + rx * rz) / 3);
-  const { brush } = d.out;
   if (!whole && kind < 0.4) {
     // Arching fronds, like a fern
     const count = Math.round(11 * density);
@@ -104,24 +158,22 @@ export function bush(
     }
     return;
   }
-  const count = Math.round(Math.min(whole ? 40 : 30, 24 * size ** 0.6) * density);
-  const tuft = 0.14 + size * (whole ? 0.13 : 0.1);
+  const count = Math.round(Math.min(30, 23 * size ** 0.5) * density);
+  const tuft = 0.15 + size * 0.1;
   for (let k = 0; k < count; k++) {
     const sin = rng.range(start * 0.7, 1);
     const cos = Math.sqrt(1 - sin * sin);
     const angle = k * 2.39996 + phase;
     const nx = Math.cos(angle) * cos;
     const nz = Math.sin(angle) * cos;
-    const far = rng.range(0.93, 1.12);
+    const far = rng.range(0.92, 1.18);
     leaf(
       d,
       rng,
       [x + nx * rx * far, y + sin * ry * far, z + nz * rz * far],
       [nx, sin * 0.9 + 0.12, nz],
       tuft * rng.range(0.7, 1.35),
-      flowers && rng.chance(0.4)
-        ? flowers
-        : shade(tone, 0.8 + 0.3 * sin + rng.range(-0.12, 0.3)),
+      flowers && rng.chance(0.4) ? flowers : shade(tone, 0.86 + 0.24 * sin + rng.range(-0.08, 0.2)),
     );
   }
 }
@@ -165,51 +217,93 @@ function leaf(d: Draft, rng: Random, at: Vec3, out: Vec3, size: number, tint: Ti
   const wz = (bz * c - az * s) * 0.42;
   d.out.brush.color = tint;
   const [x, y, z] = at;
-  const i = d.vertex(x - lx, y - ly, z - lz, ox, oy, oz, 0, 0, 0.75);
-  d.vertex(x + wx, y + wy, z + wz, nx, ny, nz, size, size * 0.4, 1);
+  const i = d.vertex(x - lx, y - ly, z - lz, ox, oy, oz, 0, 0, 0.85);
+  d.vertex(x + wx, y + wy, z + wz, ox, oy, oz, size, size * 0.4, 1);
   d.vertex(x + lx, y + ly, z + lz, ox, oy, oz, size * 2, 0, 1);
-  d.vertex(x - wx, y - wy, z - wz, nx, ny, nz, size, -size * 0.4, 1);
+  d.vertex(x - wx, y - wy, z - wz, ox, oy, oz, size, -size * 0.4, 1);
   // Length x width points along the normal.
   d.out.triangle(i, i + 3, i + 2);
   d.out.triangle(i, i + 2, i + 1);
 }
 
-/** A small tree with a bent trunk and a crown of a few leafy volumes. */
-export function tree(d: Draft, rng: Random, x: number, y: number, z: number, height: number): void {
+/** A small tree: round, slender or with several low lobes. */
+export function tree(
+  d: Draft,
+  source: Random,
+  x: number,
+  y: number,
+  z: number,
+  height: number,
+  /** Share of leaves. Trees beside a street have more. */
+  density = 0.38,
+): void {
+  const rng = fork(source);
+  if (d.out.plants) {
+    const kind = rng.chance(0.2) ? 'cypress' : rng.pick(TREES);
+    const slender = kind === 'cypress' ? 1.25 : 1;
+    const scale = (height * slender) / PLANT_SIZE[kind].height;
+    d.plant(kind, x, y, z, {
+      angle: rng.range(0, 6.28),
+      scale: Math.max(0.3, scale),
+      stretch: rng.range(0.92, 1.1),
+      seed: rng.next(),
+    });
+    return;
+  }
   const lean = rng.range(0, 6.28);
-  const bend = height * rng.range(0.04, 0.12);
+  const bend = height * rng.range(0.03, 0.09);
   const topX = x + Math.cos(lean) * bend;
   const topZ = z + Math.sin(lean) * bend;
-  const crown = height * rng.range(0.27, 0.34);
+  const kind = rng.next();
+  const size = rng.range(0.9, 1.1) * height;
   if (d.lod < 2) {
     d.use('beam', BARK, 0.7, rng.next(), 0.8);
     d.tube(
       [
         [x, y, z],
-        [x + (topX - x) * 0.3, y + height * 0.35, z + (topZ - z) * 0.3],
-        [topX, y + height * 0.72, topZ],
+        [x + (topX - x) * 0.3, y + height * 0.25, z + (topZ - z) * 0.3],
+        [topX, y + height * 0.6, topZ],
       ],
-      (t) => height * 0.022 * (1.3 - t * 0.7),
+      (t) => height * 0.021 * (1.3 - t * 0.7),
       d.by(5, 3, 3, 3),
     );
   }
-  const parts = d.by(4, 2, 1, 1);
-  const wide = d.by(0.92, 1.2, 1.45, 1.5);
+  const leafy = (dx: number, h: number, dz: number, r: number, tall: number): void =>
+    bush(d, rng, topX + dx, y + height * h, topZ + dz, r, r * tall, r, density, true);
+  if (kind < 0.3) {
+    // Slender like a young poplar
+    if (d.lod > 1) return leafy(0, 0.56, 0, size * 0.2, 2.1);
+    const parts = d.by(4, 2, 1, 1);
+    for (let k = 0; k < parts; k++) {
+      const t = parts === 4 ? k / 3 : k * 0.7 + 0.1;
+      leafy(
+        0,
+        0.3 + 0.52 * t,
+        0,
+        size * (0.175 + 0.05 * Math.sin(t * 3.1) - 0.075 * t),
+        d.by(1.25, 1.7, 1, 1),
+      );
+    }
+    return;
+  }
+  // Lobes that overlap to one full crown, which starts low on the trunk
+  const low = kind < 0.65;
+  if (d.lod > 1)
+    return leafy(0, low ? 0.52 : 0.6, 0, size * (low ? 0.37 : 0.35), low ? 0.95 : 1.05);
+  const parts = d.by(4, 3, 1, 1);
   for (let k = 0; k < parts; k++) {
-    const angle = lean + k * 2.4;
-    const off = parts === 1 || k === 0 ? 0 : crown * 0.62;
-    const r = crown * (k === 0 ? 0.92 : 0.7) * wide;
-    bush(
-      d,
-      rng,
-      topX + Math.cos(angle) * off,
-      y + height * (k === 0 ? 0.83 : 0.69 + 0.035 * (k % 3)),
-      topZ + Math.sin(angle) * off,
-      r,
-      r * rng.range(0.7, 0.9),
-      r,
-      0.7,
-      true,
+    if (k === 0) {
+      leafy(0, low ? 0.6 : 0.7, 0, size * 0.27, 1.05);
+      continue;
+    }
+    const a = lean + k * (parts === 4 ? 2.094 : 3.14) + rng.range(-0.3, 0.3);
+    const off = size * (low ? 0.2 : 0.17);
+    leafy(
+      Math.cos(a) * off,
+      (low ? 0.4 : 0.5) + 0.09 * (k % 2) + rng.range(-0.03, 0.05),
+      Math.sin(a) * off,
+      size * rng.range(0.2, 0.24) * d.by(1, 1.1, 1, 1),
+      0.92,
     );
   }
 }
@@ -217,7 +311,7 @@ export function tree(d: Draft, rng: Random, x: number, y: number, z: number, hei
 /** Vines that hang over an edge. `out` is the direction away from the wall. */
 export function vine(
   d: Draft,
-  rng: Random,
+  source: Random,
   x: number,
   y: number,
   z: number,
@@ -226,9 +320,33 @@ export function vine(
   width: number,
   length: number,
 ): void {
+  const rng = fork(source);
+  if (d.out.plants) {
+    const { height } = PLANT_SIZE.trailing;
+    const count = Math.max(1, Math.round(width / 1.05));
+    for (let k = 0; k < count; k++) {
+      const along = ((k + 0.5) / count - 0.5) * width;
+      const scale = rng.range(0.75, 1.05);
+      const drop =
+        length * rng.range(0.45, 1) * Math.sin(Math.PI * (0.2 + ((k + 0.5) / count) * 0.6));
+      d.plant(
+        'trailing',
+        x + outZ * along + outX * 0.04,
+        y + 0.05,
+        z - outX * along + outZ * 0.04,
+        {
+          angle: Math.atan2(outZ, outX) + rng.range(-0.15, 0.15),
+          scale,
+          stretch: Math.min(2.4, Math.max(0.45, drop / (height * scale))),
+          seed: rng.next(),
+        },
+      );
+    }
+    return;
+  }
   const tone = rng.pick(GREENS);
-  const strands = Math.max(1, Math.round(width / d.by(0.5, 1.1, 3, 9)));
-  const rows = d.by(4, 3, 1, 1);
+  const strands = Math.max(1, Math.round(width / d.by(0.55, 1.2, 3, 9)));
+  const rows = d.by(3, 2, 1, 1);
   const wide = (width / strands) * d.by(0.95, 0.95, 1, 1);
   d.use('planter', tone, 0.4, rng.next(), 0.85);
   const { brush } = d.out;

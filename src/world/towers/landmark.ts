@@ -21,6 +21,7 @@ const PALETTE: Palette = {
   accent: [0.95, 0.88, 0.76],
   glass: [0.62, 1.05, 1.02],
   light: LIGHT,
+  glow: LIGHT,
 };
 /** Floors of the open gardens, from the lowest to the highest, with their outer radius. */
 const RINGS = [
@@ -37,14 +38,14 @@ const TURNS = 1.35;
 const ARMS = 3;
 
 const slim = (y: number): number =>
-  6.6 + 7 * Math.exp(-Math.max(0, y) / 26) - 1.1 * smoothstep(60, 240, y);
+  7.6 + 6 * Math.exp(-Math.max(0, y) / 26) - 1.3 * smoothstep(60, 240, y);
 /** Radius of the strands. They swell around the open gardens and below the flower. */
 const radius = (y: number): number => {
   let r = slim(y);
   for (const ring of RINGS) r += 2.6 * Math.exp(-(((y - ring.y - 5.5) / 10) ** 2));
   return r + 3.4 * smoothstep(NECK - 30, NECK + 4, y);
 };
-const inner = (y: number): number => Math.min(6.6, slim(y) - 1);
+const inner = (y: number): number => Math.min(7.2, slim(y) - 1);
 const round = (r: number): Plan => plan(r, r, r - 0.4);
 const strand = (k: number, y: number): number => (k / 3) * TAU + (y / (NECK + 6)) * TURNS * TAU;
 
@@ -218,11 +219,31 @@ function sky(d: Draft, rng: Random, y: number, r: number): void {
     );
     if (d.lod > 2) continue;
     d.use('timber', [1, 0.96, 0.88], 0.25, 0.4, 0.9);
-    d.quad(at(0.5, 1.5, 0.02), at(hole + 0.5, 1.5, 0.02), at(hole + 0.5, -1.5, 0.02), at(0.5, -1.5, 0.02));
+    d.quad(
+      at(0.5, 1.5, 0.02),
+      at(hole + 0.5, 1.5, 0.02),
+      at(hole + 0.5, -1.5, 0.02),
+      at(0.5, -1.5, 0.02),
+    );
     d.use('ceramic', PALETTE.shell, 0.12, 0.5);
-    d.quad(at(0.5, -1.5, -0.4), at(hole + 0.5, -1.5, -0.4), at(hole + 0.5, 1.5, -0.4), at(0.5, 1.5, -0.4));
-    d.quad(at(0.5, 1.5, -0.4), at(hole + 0.5, 1.5, -0.4), at(hole + 0.5, 1.5, 0.02), at(0.5, 1.5, 0.02));
-    d.quad(at(hole + 0.5, -1.5, -0.4), at(0.5, -1.5, -0.4), at(0.5, -1.5, 0.02), at(hole + 0.5, -1.5, 0.02));
+    d.quad(
+      at(0.5, -1.5, -0.4),
+      at(hole + 0.5, -1.5, -0.4),
+      at(hole + 0.5, 1.5, -0.4),
+      at(0.5, 1.5, -0.4),
+    );
+    d.quad(
+      at(0.5, 1.5, -0.4),
+      at(hole + 0.5, 1.5, -0.4),
+      at(hole + 0.5, 1.5, 0.02),
+      at(0.5, 1.5, 0.02),
+    );
+    d.quad(
+      at(hole + 0.5, -1.5, -0.4),
+      at(0.5, -1.5, -0.4),
+      at(0.5, -1.5, 0.02),
+      at(hole + 0.5, -1.5, 0.02),
+    );
   }
   // Beds with gaps, so that people can land from every side
   const places = d.by(56, 30, 16, 10);
@@ -296,8 +317,8 @@ function flower(d: Draft): void {
   d.band(round(inner(NECK)), NECK - 7, cup, NECK, around);
   d.use(d.lod < 2 ? 'timber' : 'planter', [1, 0.95, 0.88], 0.2, 0.5);
   d.cap(cup, NECK, around, true);
-  petals(d, design, cup, NECK, 27, 10, 27, 0.5, 1);
-  petals(d, design, cup, NECK + 1, 40, 10, 17.5, 0, 0.75);
+  petals(d, design, cup, NECK, 28, 10, 31, 0.5, 1);
+  petals(d, design, cup, NECK + 1, 42, 10, 19.5, 0, 0.75);
   // Stalk and lantern
   d.use('ceramic', PALETTE.shell, 0.1, 0.5);
   d.tube(
@@ -312,7 +333,8 @@ function flower(d: Draft): void {
   );
   const low = top - 32;
   const high = top - 9;
-  const wide = (t: number): number => 4.3 * Math.sin(Math.PI * Math.min(1, t) ** 0.72) ** 0.85 + 0.1;
+  const wide = (t: number): number =>
+    4.3 * Math.sin(Math.PI * Math.min(1, t) ** 0.72) ** 0.85 + 0.1;
   const rows = d.by(10, 7, 5, 4);
   const sides = d.by(16, 10, 7, 5);
   d.use('emissive', [1, 0.78, 0.46], 0, 1);
@@ -357,19 +379,19 @@ function foot(d: Draft, rng: Random): void {
   d.cap(site, PLINTH, around, true);
   if (d.lod > 1) return;
   // Canopy over the lobby
-  const shape = round(6.6);
+  const shape = round(7.2);
   const ring = columns(1, d.by(6, 3, 1, 1));
   d.use('ceramic', PALETTE.shell, 0.15, 0.5);
   moulding(d, shape, 8.6, ring, [
     [-0.1, -0.7],
-    [2.3, 0.15],
-    [2.4, 0.4],
+    [2, 0.15],
+    [2.1, 0.4],
     [-0.1, 0.5],
   ]);
   d.use('lightline', LIGHT, 0, 0.9);
   moulding(d, shape, 8.75, ring, [
-    [2.42, 0],
-    [2.42, 0.1],
+    [2.12, 0],
+    [2.12, 0.1],
   ]);
   for (let k = 0; k < 3; k++) {
     const middle = strand(k, 2) + TAU / 6;

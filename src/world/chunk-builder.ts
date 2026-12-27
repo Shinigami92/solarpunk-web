@@ -11,6 +11,7 @@ import { buildLandmark } from './towers/landmark.ts';
 import { buildSkybridge } from './towers/skybridge.ts';
 import { buildTower } from './towers/tower.ts';
 import { growOnHouses } from './vegetation/houses.ts';
+import type { PlantPlacement } from './vegetation/kinds.ts';
 import { packPlants } from './vegetation/packing.ts';
 import { scatterChunk } from './vegetation/scatter.ts';
 
@@ -36,6 +37,9 @@ export function buildChunk(plan: CityPlan, key: number, lod: number): ChunkData 
   const here = ({ x, z }: { x: number; z: number }): boolean =>
     chunkIndex(x) === cx && chunkIndex(z) === cz;
   const anchors: PlantAnchor[] = [];
+  const gardens: PlantPlacement[] = [];
+  // Far towers keep their modelled plants, which cost less than thousands of real ones.
+  if (lod < 2) out.plants = gardens;
   const ground = (x: number, z: number): number => plan.height.sample(x, z);
   for (const lot of plan.lots) {
     if (lot.floors === 0 || !here(lot)) continue;
@@ -51,7 +55,11 @@ export function buildChunk(plan: CityPlan, key: number, lod: number): ChunkData 
   return {
     terrain: buildTerrain(plan, cx, cz, 1 << lod),
     structures: out.build(),
-    plants: packPlants([...scatterChunk(plan, cx, cz, lod > 1), ...growOnHouses(anchors, key)]),
+    plants: packPlants([
+      ...scatterChunk(plan, cx, cz, lod > 1),
+      ...growOnHouses(anchors, key),
+      ...gardens,
+    ]),
   };
 }
 

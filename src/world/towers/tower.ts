@@ -38,9 +38,17 @@ export function buildTower(
     const rng = new Random((lot.seed ^ (i * 7919 + 13)) >>> 0);
     const outline =
       terrace.slab === 0
-        ? planOf(design.bodies.find((b) => Math.abs(b.y1 - terrace.y) < 0.01)!, terrace.y)
+        ? planOf(
+            design.bodies.find((b) => Math.abs(b.y1 - terrace.y) < 0.01)!,
+            terrace.y,
+          )
         : terrace.outline;
-    garden(d, design, { ...terrace, outline: terrace.slab === 0 ? grow(outline, 0) : outline }, rng);
+    garden(
+      d,
+      design,
+      { ...terrace, outline: terrace.slab === 0 ? grow(outline, 0) : outline },
+      rng,
+    );
   });
   crown(d, design, new Random(lot.seed ^ 0xc403));
 }

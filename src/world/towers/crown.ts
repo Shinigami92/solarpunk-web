@@ -33,15 +33,43 @@ export function crown(d: Draft, design: Design, rng: Random): void {
     mast(d, design, x, height + r * 1.15, z, clamp(lift * 0.15, 8, 26));
   } else if (family === 'lily') {
     const reach = Math.min(design.hx, design.hz) + 2.3;
-    petals(d, design, bodies[1]!.at(height), height, clamp(lift * 0.14, 10, 25), 8, reach, 0.5, 0.75);
-    petals(d, design, bodies[1]!.at(height), height, clamp(lift * 0.17, 12, 30), 8, reach * 0.72, 0, 0.45);
+    petals(
+      d,
+      design,
+      bodies[1]!.at(height),
+      height,
+      clamp(lift * 0.14, 10, 25),
+      8,
+      reach,
+      0.5,
+      0.75,
+    );
+    petals(
+      d,
+      design,
+      bodies[1]!.at(height),
+      height,
+      clamp(lift * 0.17, 12, 30),
+      8,
+      reach * 0.72,
+      0,
+      0.45,
+    );
   } else if (family === 'sail') {
     fin(d, design, clamp(lift * 0.21, 10, 42));
   }
 }
 
 /** Glass house with white ribs. */
-function dome(d: Draft, design: Design, x: number, y: number, z: number, r: number, rng: Random): void {
+function dome(
+  d: Draft,
+  design: Design,
+  x: number,
+  y: number,
+  z: number,
+  r: number,
+  rng: Random,
+): void {
   const { palette } = design;
   const tall = r * 1.15;
   const across = d.by(18, 10, 6, 4);
@@ -61,8 +89,9 @@ function dome(d: Draft, design: Design, x: number, y: number, z: number, r: numb
     p[4] = (j / rows) * r * 1.5;
   });
   if (d.lod > 2) return;
-  if (d.lod < 2) for (let k = 0; k < 3; k++)
-    tree(d, rng, x + Math.cos(k * 2.1) * r * 0.4, y, z + Math.sin(k * 2.1) * r * 0.4, r * 0.8);
+  if (d.lod < 2)
+    for (let k = 0; k < 3; k++)
+      tree(d, rng, x + Math.cos(k * 2.1) * r * 0.4, y, z + Math.sin(k * 2.1) * r * 0.4, r * 0.8);
   d.use('ceramic', palette.shell, 0.1, 0.5);
   const count = d.by(9, 9, 5, 0);
   for (let k = 0; k < count; k++) {
@@ -271,8 +300,12 @@ function sailRoof(
     d.use('ceramic', palette.shell, 0.1, 0.5);
     d.tube(rim, d.by(0.26, 0.26, 0.34, 0.45), d.by(6, 4, 3, 3));
     if (d.lod < 2) {
-      d.use('lightline', palette.light, 0, 0.9);
-      d.tube(rim.map(([a, b, c]) => [a + way * 0.24, b + 0.12, c] as const), 0.07, 3);
+      d.use('lightline', palette.glow, 0, 0.9);
+      d.tube(
+        rim.map(([a, b, c]) => [a + way * 0.24, b + 0.12, c] as const),
+        0.07,
+        3,
+      );
     }
   }
 }
@@ -280,7 +313,7 @@ function sailRoof(
 /** Large solar petals that open around the roof garden like a flower. */
 export function petals(
   d: Draft,
-  design: { palette: { shell: Tint; light: Tint } },
+  design: { palette: { shell: Tint; glow: Tint } },
   stem: Plan,
   y: number,
   height: number,
@@ -291,7 +324,7 @@ export function petals(
   /** 0 closes the tips to a bud, 1 opens them like a water lily. */
   open = 0.7,
 ): void {
-  const { shell, light } = design.palette;
+  const { shell, glow } = design.palette;
   const rows = d.by(9, 6, 3, 2);
   const across = d.by(4, 2, 2, 1);
   const r0 = stem.hx + 0.6;
@@ -310,7 +343,11 @@ export function petals(
       const cup = w * w * half * 0.34;
       const flat = t * 0.72 + t * t * 0.28;
       p[0] = stem.x + c * (r - cup) + n * w * half;
-      p[1] = y - 3.4 + (height + 3.4) * (flat + (Math.sin(t * 1.35) / 0.9757 - flat) * open * 0.7) + cup * open;
+      p[1] =
+        y -
+        3.4 +
+        (height + 3.4) * (flat + (Math.sin(t * 1.35) / 0.9757 - flat) * open * 0.7) +
+        cup * open;
       p[2] = stem.z + n * (r - cup) - c * w * half;
       p[3] = w * half;
       p[4] = t * height;
@@ -335,7 +372,7 @@ export function petals(
       sheet(across, j, p);
       rim.push([p[0]!, p[1]!, p[2]!]);
     }
-    d.use('lightline', light, 0, 0.8);
+    d.use('lightline', glow, 0, 0.8);
     d.tube(rim, 0.09, 3);
   }
 }
@@ -383,7 +420,12 @@ function fin(d: Draft, design: Design, rise: number): void {
   }
   d.use('ceramic', palette.shell, 0.1, 0.5);
   d.tube(rim, d.by(0.42, 0.42, 0.55, 0.8), d.by(6, 4, 3, 3));
-  if (d.lod > 1) return;
-  d.use('lightline', palette.light, 0, 0.9);
-  d.tube(rim.map(([a, b, c]) => [a + nx * 0.42, b, c + nz * 0.42] as const), 0.08, 3);
+  d.use('lightline', palette.glow, 0, 0.9);
+  const thin = d.by(0.08, 0.11, 0.24, 0.4);
+  const off = d.by(0.42, 0.42, 0.55, 0.8);
+  d.tube(
+    rim.map(([a, b, c]) => [a + nx * off, b, c + nz * off] as const),
+    thin,
+    3,
+  );
 }

@@ -2,10 +2,20 @@ import type { Random } from '../random.ts';
 import type { Vec3 } from '../surface.ts';
 import { BASE, DEEP, PLINTH, type Design } from './design.ts';
 import type { Draft } from './draft.ts';
-import { bush, tree } from './foliage.ts';
-import { fringe, soffit } from './garden.ts';
+import { bush, tree, vine } from './foliage.ts';
+import { soffit } from './garden.ts';
 import { moulding, ribs, tone } from './skins.ts';
-import { columns, distanceTo, grow, locate, measure, plan, spaced, spot, type Plan } from './shape.ts';
+import {
+  columns,
+  distanceTo,
+  grow,
+  locate,
+  measure,
+  plan,
+  spaced,
+  spot,
+  type Plan,
+} from './shape.ts';
 
 const s = spot();
 
@@ -36,14 +46,15 @@ export function base(
       p[1] = j ? y1 : y0;
       p[2] = at.z;
       p[3] = edge.at(q + (i === glass.length ? 8 : 0));
-      p[4] = p[1]!;
+      // The plants in the winter garden grow from its own floor.
+      p[4] = p[1]! - (y0 > 1 ? y0 : 0);
     });
   };
   // Rooms with warm light at street level, a winter garden above
   d.use('window', [1.15, 1.05, 0.9], 0.05, 0.2 + rng.next() * 0.6, 0.85);
   metres(0, d.lod < 3 ? 6.45 : BASE);
   if (d.lod < 3) {
-    d.use('glass', [1, 1, 1], 0.05, rng.next(), 0.85);
+    d.use('glass', [0.8, 0.95, 0.86], 0.05, rng.next(), 0.85);
     metres(6.45, BASE);
   }
   // The beam above the arcade
@@ -70,9 +81,11 @@ export function base(
   if (d.lod > 1) return;
 
   d.use('lightline', palette.light, 0, 0.9);
+  // The ribbons of `pods` stand further out than the beam.
+  const glow = design.family === 'pods' ? 0.72 : 0.4;
   moulding(d, hall, BASE, d.around(hall.corner > 5), [
-    [0.4, 0.12],
-    [0.4, 0.24],
+    [glow, 0.12],
+    [glow, 0.24],
   ]);
   const places = spaced(lobby, 20);
   d.use('brass', palette.accent, 0.2, 0.4, 0.8);
@@ -101,8 +114,14 @@ export function base(
     [1.36, 0],
     [1.36, 0.07],
   ]);
-  for (let q = 0.2; q < 8; q += 1) {
-    if (rng.chance(0.72)) fringe(d, rng, lobby, q, q + rng.range(0.4, 0.8), 6.85, () => 1.2, 0.5, 1.5);
+  // Groups of plants with trailing shoots stand along its edge.
+  for (const q of spaced(lobby, d.by(16, 9, 0, 0), 0.5)) {
+    if (!rng.chance(0.75)) continue;
+    const { x, z, nx, nz } = locate(lobby, q, 0.95, s);
+    if (x > lobby.x + lobby.hx && Math.abs(z) < 3.4) continue;
+    const size = rng.range(0.42, 0.62);
+    bush(d, rng, x, 6.78, z, size, size * rng.range(0.7, 1.1), size, 0.55);
+    vine(d, rng, x + nx * 0.4, 7, z + nz * 0.4, nx, nz, d.by(1.6, 1.8, 2, 2), rng.range(0.9, 2.3));
   }
   entrance(d, design, rng);
   yard(d, design, rng, ground, site);
@@ -144,7 +163,7 @@ function arcade(d: Draft, design: Design): void {
       if (way < 0 && far > q) far -= 8;
       if (way > 0 && far < q) far += 8;
       const points: Vec3[] = [];
-      const rows = d.by(6, 3, 1, 1);
+      const rows = d.by(4, 3, 1, 1);
       for (let j = 0; j <= rows; j++) {
         const t = j / rows;
         const open = Math.max(0, (t - 0.3) / 0.7) ** 1.9;
@@ -152,7 +171,11 @@ function arcade(d: Draft, design: Design): void {
         const spread = (way * 0.13 * (1 - open)) / Math.max(0.5, step);
         points.push([p.x + p.nz * spread, t * (BASE - 0.35), p.z - p.nx * spread]);
       }
-      d.tube(points, (t) => 0.36 - 0.17 * Math.min(1, t * 1.5) + (t > 0.95 ? 0.12 : 0), d.by(6, 3, 3, 3));
+      d.tube(
+        points,
+        (t) => 0.36 - 0.17 * Math.min(1, t * 1.5) + (t > 0.95 ? 0.12 : 0),
+        d.by(5, 3, 3, 3),
+      );
     }
   }
 }
@@ -243,14 +266,25 @@ function yard(
   }
   for (const bed of beds) {
     if (ground(bed.x, bed.z) > PLINTH + 0.3) continue;
-    const around = columns(1, d.by(4, 2, 1, 1));
+    const around = columns(1, d.by(3, 2, 1, 1));
     d.use('ceramic', palette.accent, 0.35, rng.next(), 0.9);
-    moulding(d, bed, PLINTH, around, [
-      [-0.1, 0],
-      [0.04, 0.3],
-      [0, 0.5],
-      [-0.12, 0.5],
-    ]);
+    moulding(
+      d,
+      bed,
+      PLINTH,
+      around,
+      d.lod === 0
+        ? [
+            [-0.1, 0],
+            [0.04, 0.3],
+            [0, 0.5],
+            [-0.12, 0.5],
+          ]
+        : [
+            [0, 0],
+            [0, 0.5],
+          ],
+    );
     d.use('planter', [1, 1.1, 0.8], 0.4, rng.next(), 0.9);
     d.cap(bed, PLINTH + 0.44, around, true, -0.1);
     d.use('lightline', palette.light, 0, 0.6);
@@ -260,7 +294,7 @@ function yard(
     ]);
     const longX = bed.hx > bed.hz;
     const long = longX ? bed.hx : bed.hz;
-    const count = Math.max(2, Math.round(long * d.by(1.25, 0.8, 1, 1)));
+    const count = Math.max(2, Math.round(long * d.by(1.05, 0.7, 1, 1)));
     for (let i = 0; i < count; i++) {
       const at = ((i + 0.5) / count) * 2 - 1;
       const size = rng.range(0.5, 0.82);
@@ -273,13 +307,15 @@ function yard(
         size,
         size * rng.range(0.7, 1.2),
         size,
+        0.8,
       );
     }
   }
   for (const side of [-1, 1]) {
     const x = hx - 2.1;
     const z = side * hz * 0.52;
-    if (ground(x, z) < PLINTH + 0.3) tree(d, rng, x - 0.7, PLINTH + 0.4, z, rng.range(4.2, 5));
+    if (ground(x, z) < PLINTH + 0.3)
+      tree(d, rng, x - 0.9, PLINTH + 0.4, z, rng.range(4.4, 5.4), 1.5);
     // Bench beside the door
     d.use('beam', [1, 1, 1], 0.35, rng.next());
     const bx = lobby.x + lobby.hx + 0.95;

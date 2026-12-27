@@ -1,7 +1,16 @@
 import type { SurfaceBuilder, SurfaceName, Vec3 } from '../surface.ts';
+import type { PlantKind } from '../vegetation/kinds.ts';
 import { columns, locate, spot, type Plan } from './shape.ts';
 
 export type Tint = Vec3;
+
+/** Angle in the frame of the draft, the rest as in `PlantPlacement`. */
+export interface PlantLook {
+  angle: number;
+  scale: number;
+  stretch: number;
+  seed: number;
+}
 
 const scratch = spot();
 
@@ -27,6 +36,24 @@ export class Draft {
     this.z = z;
     this.cos = Math.cos(angle);
     this.sin = Math.sin(angle);
+  }
+
+  /** Puts a real plant here. Returns false when the caller wants a modelled one. */
+  plant(kind: PlantKind, x: number, y: number, z: number, look: PlantLook): boolean {
+    const { plants } = this.out;
+    if (!plants) return false;
+    const { cos, sin } = this;
+    plants.push({
+      kind,
+      x: this.x + x * cos - z * sin,
+      y: this.y + y,
+      z: this.z + x * sin + z * cos,
+      yaw: look.angle + Math.atan2(sin, cos),
+      scale: look.scale,
+      stretch: look.stretch,
+      seed: look.seed,
+    });
+    return true;
   }
 
   /** Picks a value by level of detail. */

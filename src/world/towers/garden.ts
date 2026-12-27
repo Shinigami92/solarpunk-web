@@ -1,7 +1,8 @@
 import type { Random } from '../random.ts';
 import type { Design, Terrace } from './design.ts';
 import type { Draft, Tint } from './draft.ts';
-import { bush, tree, vine } from './foliage.ts';
+import { PLANT_SIZE, type PlantKind } from '../vegetation/kinds.ts';
+import { bush, fork, tree, vine } from './foliage.ts';
 import { columns, distanceTo, grow, locate, measure, spaced, spot, type Plan } from './shape.ts';
 
 const s = spot();
@@ -18,7 +19,7 @@ const FRESH: readonly Tint[] = [
 /** A strip of plants along an edge: ragged on top, hanging down in front. */
 export function fringe(
   d: Draft,
-  rng: Random,
+  source: Random,
   shape: Plan,
   q0: number,
   q1: number,
@@ -26,6 +27,8 @@ export function fringe(
   out: (q: number) => number,
   up: number,
   down: number,
+  /** Above 1 for large areas that are seen from further away. */
+  coarse = 1,
 ): void {
   const a = locate(shape, q0, 0, s);
   const ax = a.x;
@@ -37,19 +40,60 @@ export function fringe(
   const length = Math.hypot(mx - ax, mz - az) + Math.hypot(e.x - mx, e.z - mz);
   const closed = q1 - q0 > 7.99;
   const around = closed ? measure(shape).length : length;
-  const count = Math.max(1, Math.round(around / d.by(0.9, 2, 4.5, 9)));
-  const rows = d.by(3, 2, 1, 1);
+  const rng = fork(source);
+  if (d.out.plants) {
+    const plants = Math.max(1, Math.round(around / 0.85));
+    const { height } = PLANT_SIZE.trailing;
+    const wave = rng.range(0, 6.28);
+    const low = rng.pick<PlantKind>(['fern', 'lavender', 'laurel', 'broom']);
+    for (let i = 0; i < plants; i++) {
+      const q = q0 + ((q1 - q0) * (i + 0.5)) / plants;
+      const { x, z, nx, nz } = locate(shape, q, out(q) + 0.12, s);
+      const scale = rng.range(0.7, 1);
+      const drop = down * (0.3 + 0.35 * Math.sin(wave + i * 0.9) + rng.range(0, 0.45));
+      d.plant('trailing', x, y + 0.08, z, {
+        angle: Math.atan2(nz, nx) + rng.range(-0.2, 0.2),
+        scale,
+        stretch: Math.min(1.8, Math.max(0.35, drop / (height * scale))),
+        seed: rng.next(),
+      });
+      if (i % 2 === 1 || rng.chance(0.25)) continue;
+      const back = locate(shape, q, out(q) - 0.25, s);
+      const size = PLANT_SIZE[low];
+      const grown = Math.min(1, (up * rng.range(0.7, 1.2)) / size.height);
+      d.plant(low, back.x, y - 0.1, back.z, {
+        angle: rng.range(0, 6.28),
+        scale: Math.max(0.35, grown),
+        stretch: 1,
+        seed: rng.next(),
+      });
+    }
+    return;
+  }
+  const count = Math.max(d.by(4, 2, 1, 1), Math.round(around / d.by(0.75, 1.8, 4.5, 9) / coarse));
+  const rows = d.by(coarse > 1.3 ? 2 : 3, 2, 1, 1);
   const base = rng.pick(FRESH);
   const hue: number[] = [];
   const high: number[] = [];
   const low: number[] = [];
   const far: number[] = [];
+  // Long and short parts follow each other like waves, never like teeth.
+  const phase = rng.range(0, 6.28);
+  const pace = rng.range(0.9, 1.35) * d.by(1, 1.6, 2, 2);
   for (let i = 0; i <= count; i++) {
-    const tooth = d.lod < 2 ? (i % 2 ? 1 : 0.5) : 0.9;
-    hue.push(rng.range(0.7, 1.35));
-    high.push(up * tooth * rng.range(0.6, 1.25));
-    low.push(down * (d.lod < 2 ? (i % 2 ? 0.4 : 1) : 0.8) * rng.range(0.5, 1.2));
+    const swell = 0.5 + 0.5 * Math.sin(phase + i * pace);
+    // Both ends run out thinly.
+    const end =
+      closed || count < 3 ? 1 : 0.15 + 0.85 * Math.max(0, Math.sin((Math.PI * i) / count)) ** 0.5;
+    hue.push(rng.range(0.62, 1.4));
+    high.push(up * end * (0.35 + 0.35 * swell + rng.range(0, 0.6)));
+    low.push(down * end * (0.1 + 0.5 * swell * swell + rng.range(0, 0.65)));
     far.push(rng.range(0.16, 0.5));
+  }
+  if (closed) {
+    high[count] = high[0]!;
+    low[count] = low[0]!;
+    far[count] = far[0]!;
   }
   d.use('planter', base, 0.35, rng.next(), 0.95);
   d.grid(
@@ -63,12 +107,14 @@ export function fringe(
       const at = locate(
         shape,
         q,
-        o + (level === 0 ? 0.28 : level === 1 ? far[i]! + 0.15 : level === 2 ? far[i]! * 0.9 : -0.12),
+        o +
+          (level === 0 ? 0.28 : level === 1 ? far[i]! + 0.15 : level === 2 ? far[i]! * 0.9 : -0.12),
         s,
       );
       p[0] = at.x;
       p[1] =
-        y + (level === 0 ? -low[i]! : level === 1 ? -0.1 : level === 2 ? high[i]! * 0.55 : high[i]!);
+        y +
+        (level === 0 ? -low[i]! : level === 1 ? -0.1 : level === 2 ? high[i]! * 0.55 : high[i]!);
       p[2] = at.z;
       p[3] = (around * i) / count;
       p[4] = p[1]!;
@@ -115,11 +161,11 @@ export function garden(d: Draft, design: Design, terrace: Terrace, rng: Random):
     });
     d.use('timber', palette.accent, 0.2, 0.3, 0.6);
     d.cap(outline, y - slab, around, false, d.lod < 2 ? -0.7 : -0.5);
-  } else {
+  } else if (d.lod < 3) {
     // The facade ends in a rounded lip.
     d.use('ceramic', palette.shell, 0.12, 0.4);
     const profile: readonly (readonly [number, number])[] =
-      d.lod < 2
+      d.lod < 1
         ? [
             [0, -0.9],
             [0.38, -0.55],
@@ -127,7 +173,7 @@ export function garden(d: Draft, design: Design, terrace: Terrace, rng: Random):
             [0.2, 0.28],
           ]
         : [
-            [0.3, d.by(0, 0, -0.9, -1.6)],
+            [0.3, -0.9],
             [0.2, 0.28],
           ];
     d.grid(around.length, profile.length - 1, true, (i, j, p) => {
@@ -147,7 +193,7 @@ export function garden(d: Draft, design: Design, terrace: Terrace, rng: Random):
     d.ledge(outline, y + (slab > 0 ? 0.24 : 0.28), around, true, lip - 0.35, lip);
     d.use(rng.chance(0.55) ? 'timber' : 'paving', [1.1, 0.98, 0.82], 0.3, rng.next(), 0.95);
     d.cap(outline, y, around, true, lip - 0.3);
-    d.use('lightline', palette.light, 0, 0.75);
+    d.use('lightline', palette.glow, 0, 0.75);
     moulding2(d, outline, y, around, slab > 0 ? 0.02 : 0.44);
   } else {
     d.use('planter', [0.95, 1.1, 0.7], 0.3, 0.2, 0.95);
@@ -157,7 +203,7 @@ export function garden(d: Draft, design: Design, terrace: Terrace, rng: Random):
   // Beds along the edge. The view side stays open.
   // All gardens of a tower share a budget. Large towers get larger plants.
   const total = design.terraces.reduce((sum, t) => sum + measure(t.outline).length, 0);
-  const gap = Math.max(d.by(1.8, 2.4, 6, 11), total / d.by(66, 40, 26, 14));
+  const gap = Math.max(d.by(1.8, 2.4, 6, 11), total / d.by(44, 30, 22, 14));
   const places = spaced(outline, Math.max(3, Math.round(free / gap)), 0.3);
   const width = Math.min(d.by(1.35, 1.45, 1.8, 2.5), gap / d.by(1.8, 2, 3, 4));
   const keep = ((terrace.open % 8) + 8) % 8;
@@ -165,7 +211,8 @@ export function garden(d: Draft, design: Design, terrace: Terrace, rng: Random):
   let from = -1;
   const beds: [number, number][] = [];
   // Every side has a gap for a bridge in its middle.
-  const door = DOOR / Math.max(4, Math.min(outline.hx, outline.hz) * 2 - outline.corner - outline.other);
+  const door =
+    DOOR / Math.max(4, Math.min(outline.hx, outline.hz) * 2 - outline.corner - outline.other);
   const isOpen = (q: number): boolean =>
     Math.abs(((q - keep + 12) % 8) - 4) < 0.62 || Math.abs((((q % 2) + 2) % 2) - 0.5) < door;
   for (let i = 0; i <= 64; i++) {
@@ -202,41 +249,56 @@ export function garden(d: Draft, design: Design, terrace: Terrace, rng: Random):
         p[4] = at.z;
       });
     }
-  for (const q of places) {
+  // A soft hedge spills over the edge.
+  if (d.lod === 3) fringe(d, rng, outline, 0, 8, y + 0.2, () => lip - 0.4, 1.7, 2.2, 1.4);
+  else
+    for (const [q0, q1] of beds)
+      fringe(d, rng, outline, q0, q1, y + 0.32, () => lip - 0.1, 0.55, 1.7, d.by(1.2, 1.2, 1, 1));
+  for (const q of d.lod === 3 ? [] : places) {
     if (isOpen(q)) continue;
     const size = rng.range(0.66, 1.1) * width;
-    const at = locate(outline, q, lip - Math.max(0.95, size * 0.75), s);
+    const back = Math.max(0.95, size * d.by(0.75, 0.8, 1, 1));
+    const at = locate(outline, q, lip - back, s);
     const { x, z, nx, nz } = at;
     if (core && distanceTo(core, x, z) < size * 0.5) continue;
-    bush(d, rng, x, y + 0.2, z, size, size * rng.range(0.7, 1.05), size, 0.7);
-    if (rng.chance(d.by(0.6, 0.6, 0.8, 0.6)))
+    bush(d, rng, x, y + 0.2, z, size, size * rng.range(0.75, 1.1), size, 0.8);
+    if (rng.chance(d.by(0.6, 0.6, 0.7, 0)) && y > 14.5)
       vine(
         d,
         rng,
-        x + nx * (Math.max(0.95, size * 0.75) + 0.1),
-        y + 0.3,
-        z + nz * (Math.max(0.95, size * 0.75) + 0.1),
+        x + nx * (back + 0.22),
+        y + 0.35,
+        z + nz * (back + 0.22),
         nx,
         nz,
-        Math.min(gap * 1.1, edge.length / 9),
-        rng.range(1.4, 4.2),
+        Math.min(gap, edge.length / 9, 4.5),
+        // It ends above the street.
+        Math.min(rng.range(2.5, 6.5), y - 12.6),
       );
   }
 
+  // Nothing stands where a bridge may arrive.
+  const doors = [0.5, 2.5, 4.5, 6.5].map((q) => {
+    const at = locate(outline, q, -1.6, s);
+    return [at.x, at.z] as const;
+  });
+  const isClear = (px: number, pz: number, space: number): boolean =>
+    doors.every(([dx, dz]) => Math.hypot(dx - px, dz - pz) > space);
+
   // Trees stand in the corners, away from the free side: often two of different age together.
   const tall = Math.min(terrace.headroom - 1.2, 8);
-  const most = design.terraces.length > 4 ? 2 : 3;
+  const most = d.lod === 3 && design.terraces.length > 3 ? 1 : design.terraces.length > 3 ? 2 : 3;
   const corners = [1.5, 3.5, 5.5, 7.5].filter((q) => !isOpen(q));
   const first = rng.int(0, 3);
   for (let k = 0; k < Math.min(most, corners.length); k++) {
     const corner = corners[(first + k) % corners.length]!;
-    const pair = rng.chance(0.4) ? 2 : 1;
+    const pair = rng.chance(design.terraces.length > 4 ? 0.25 : 0.5) ? 2 : 1;
     for (let i = 0; i < pair; i++) {
       const height = Math.max(3.2, tall * rng.range(0.62, 1) * (i ? 0.62 : 1));
-      const at = locate(outline, corner + (i ? 0.55 : rng.range(-0.2, 0.2)), -height * 0.26, s);
+      const at = locate(outline, corner + (i ? 0.55 : rng.range(-0.2, 0.2)), -height * 0.33, s);
       const { x, z } = at;
       if (d.lod === 3 && i > 0) continue;
-      if (core && distanceTo(core, x, z) < 0.6) continue;
+      if (!isClear(x, z, 2) || (core && distanceTo(core, x, z) < 0.6)) continue;
       tree(d, rng, x, y + 0.25, z, height);
     }
   }
@@ -247,16 +309,18 @@ export function garden(d: Draft, design: Design, terrace: Terrace, rng: Random):
   const { x, z, nx, nz } = seat;
   const angle = Math.atan2(nz, nx);
   for (const side of [-1, 1]) {
-    const bx = x - nz * side * 1.7;
-    const bz = z + nx * side * 1.7;
-    if (core && distanceTo(core, bx, bz) < 1) continue;
+    const bx = x - nz * side * 3.6;
+    const bz = z + nx * side * 3.6;
+    if (!isClear(bx, bz, 2.2) || (core && distanceTo(core, bx, bz) < 1)) continue;
     d.use('beam', [1, 1, 1], 0.3, rng.next());
     d.block(bx, y + 0.36, bz, 0.26, y + 0.46, 0.9, angle, true);
+    if (d.lod > 0) continue;
     d.use('ceramic', palette.shell, 0.2, 0.3);
     d.block(bx - nz * 0.6, y, bz + nx * 0.6, 0.2, y + 0.36, 0.08, angle);
     d.block(bx + nz * 0.6, y, bz - nx * 0.6, 0.2, y + 0.36, 0.08, angle);
   }
-  for (const q of d.lod === 0 ? spaced(outline, 5, 0.2) : []) {
+  for (const q of d.lod === 0 ? spaced(outline, 6, 0.5) : []) {
+    if (isOpen(q)) continue;
     const at = locate(outline, q, -2.05, s);
     if (core && distanceTo(core, at.x, at.z) < 0.4) continue;
     d.use('brass', [1, 1, 1], 0.2, 0.2);

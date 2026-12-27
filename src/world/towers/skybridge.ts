@@ -2,6 +2,7 @@ import type { Lot } from '../plan/buildings.ts';
 import { hash, Random } from '../random.ts';
 import type { SurfaceBuilder, Vec3 } from '../surface.ts';
 import { describeTower, type Palette } from './design.ts';
+import { hasDoor } from './skins.ts';
 import { Draft } from './draft.ts';
 import { bush, vine } from './foliage.ts';
 import { distanceTo, locate, spot } from './shape.ts';
@@ -73,7 +74,7 @@ export function planSkybridges(lots: readonly Lot[]): Skybridge[] {
     const c = Math.cos(lot.facing);
     const s = Math.sin(lot.facing);
     for (const { y, outline, core } of design.terraces) {
-      if (y < 30 || y > 120) continue;
+      if (y < 30 || y > 120 || !hasDoor(design, y)) continue;
       terraces++;
       for (const q of [0.5, 2.5, 4.5, 6.5]) {
         const { x, z, nx, nz } = locate(outline, q, -INSIDE, at);
@@ -129,7 +130,10 @@ export function planSkybridges(lots: readonly Lot[]): Skybridge[] {
         }
       }
       const score =
-        Math.abs(length - 34) * 0.5 + drop * 2 + (1 - straight) * 24 + Math.abs(a.y + b.y - 130) * 0.05;
+        Math.abs(length - 34) * 0.5 +
+        drop * 2 +
+        (1 - straight) * 24 +
+        Math.abs(a.y + b.y - 130) * 0.05;
       found.push({ score, bridge, a: a.terrace, b: b.terrace });
     });
   });
@@ -163,10 +167,8 @@ function tooClose(a: Skybridge, b: Skybridge): boolean {
     for (let j = 0; j <= 12; j++) {
       const u = j / 12;
       if (
-        Math.hypot(
-          b.from.x + (b.to.x - b.from.x) * u - x,
-          b.from.z + (b.to.z - b.from.z) * u - z,
-        ) < 9 &&
+        Math.hypot(b.from.x + (b.to.x - b.from.x) * u - x, b.from.z + (b.to.z - b.from.z) * u - z) <
+          9 &&
         Math.abs(bridgeHeight(b, u) - y) < 10
       )
         return true;
@@ -180,6 +182,7 @@ const LOOK: Palette = {
   accent: [0.95, 0.88, 0.76],
   glass: [1, 1, 1],
   light: [1, 0.72, 0.4],
+  glow: [1, 0.62, 0.28],
 };
 
 export function buildSkybridge(out: SurfaceBuilder, bridge: Skybridge, lod: 0 | 1 | 2 | 3): void {
@@ -234,20 +237,60 @@ export function buildSkybridge(out: SurfaceBuilder, bridge: Skybridge, lod: 0 | 
     p[4] = p[0]!;
     p[5] = up < -0.5 ? 0.7 : 1;
   });
-  const strip = (z0: number, z1: number, up: number): void =>
-    d.grid(1, rows, false, (i, j, p) => {
+  // Both ends of the hull are closed.
+  for (const [j, way] of [
+    [0, -1],
+    [1, 1],
+  ] as const) {
+    const middle = d.vertex(j * length, height(j), 0, way, 0, 0, 0, 0, 0.8);
+    for (const [side, up] of hull)
+      d.vertex(j * length, height(j) + up, -side * half(j), way, 0, 0, side * half(j), up, 0.8);
+    for (let i = 1; i < hull.length; i++)
+      if (way > 0) out.triangle(middle, middle + i, middle + i + 1);
+      else out.triangle(middle, middle + i + 1, middle + i);
+  }
+  // Lines across the walkway: side as a share of half the width, and height
+  const strip = (line: readonly (readonly [number, number])[]): void =>
+    d.grid(line.length - 1, rows, false, (i, j, p) => {
       const t = j / rows;
+      const [side, up] = line[i]!;
       p[0] = t * length;
       p[1] = height(t) + up;
-      p[2] = (i ? z1 : z0) * half(t);
-      p[3] = p[2]!;
+      p[2] = side * half(t);
+      p[3] = p[2]! + up;
       p[4] = p[0]!;
     });
+  const both = (line: readonly (readonly [number, number])[]): void => {
+    strip(line);
+    strip(line.map(([side, up]) => [-side, up] as const).toReversed());
+  };
   d.use('timber', [1, 0.92, 0.8], 0.25, 0.4);
-  strip(-0.7, 0.7, 0);
-  d.use('planter', [0.95, 1.15, 0.7], 0.4, 0.3, 0.9);
-  strip(-0.95, -0.7, 0.1);
-  strip(0.7, 0.95, 0.1);
+  strip([
+    [-0.74, 0],
+    [0.74, 0],
+  ]);
+  if (lod < 2) {
+    // A curb holds the soil of the beds.
+    d.use('ceramic', LOOK.accent, 0.2, 0.5);
+    both([
+      [0.72, -0.02],
+      [0.725, 0.1],
+      [0.76, 0.12],
+    ]);
+  }
+  d.use('planter', [1.15, 1.3, 0.75], 0.4, 0.3, 0.9);
+  both(
+    lod < 2
+      ? [
+          [0.75, 0.1],
+          [0.88, 0.3],
+          [0.99, 0.08],
+        ]
+      : [
+          [0.7, 0.1],
+          [0.98, 0.1],
+        ],
+  );
   if (lod < 2) {
     d.use('lightline', LOOK.light, 0, 0.8);
     for (const side of [-1, 1]) {
@@ -262,7 +305,7 @@ export function buildSkybridge(out: SurfaceBuilder, bridge: Skybridge, lod: 0 | 
 
   // Rings lean in turn and carry glass on one shoulder.
   const count = Math.max(2, Math.round(length / d.by(5.2, 5.2, 10, 20)));
-  const steps = d.by(20, 12, 7, 5);
+  const steps = d.by(20, 12, 8, 6);
   const ring = (k: number, a: number): Vec3 => {
     const t = (k + 0.5) / count;
     const lean = Math.sin(a) * 1.1 * (k % 2 ? 1 : -1);
@@ -280,6 +323,9 @@ export function buildSkybridge(out: SurfaceBuilder, bridge: Skybridge, lod: 0 | 
     d.use('ceramic', LOOK.shell, 0.12, 0.5);
     d.tube(line, d.by(0.13, 0.14, 0.2, 0.3), d.by(5, 3, 3, 3));
   }
+  const pane = (name: 'ceramic' | 'glass' | 'solar'): void => {
+    d.use(name, [1, 1, 1], 0.05, 0.5);
+  };
   if (lod < 3)
     for (let k = 0; k + 1 < count; k++) {
       const shoulder = k % 2 ? 0.32 : 1.55;
@@ -295,20 +341,22 @@ export function buildSkybridge(out: SurfaceBuilder, bridge: Skybridge, lod: 0 | 
           p[0] = v[0] + (w[0] - v[0]) * j;
           p[1] = v[1] + (w[1] - v[1]) * j + 0.06;
           p[2] = v[2] + (w[2] - v[2]) * j;
-          p[3] = i * 0.9;
-          p[4] = j * 5;
+          // Only climbing plants reach this height in the greenhouse surface.
+          p[3] = (k + j) * 5;
+          p[4] = 5.5 + i * 0.9;
         },
-        () => d.use(k % 3 === 1 ? 'solar' : 'glass', [1, 1, 1], 0.05, 0.5),
-        () => d.use(k % 3 === 1 ? 'solar' : 'glass', [1, 1, 1], 0.05, 0.5),
+        // Seen from the walkway, the solar shells are pale like the rings.
+        () => pane(k % 3 === 1 ? 'ceramic' : 'glass'),
+        () => pane(k % 3 === 1 ? 'solar' : 'glass'),
       );
     }
 
-  const beds = Math.round(length / d.by(1.5, 2.6, 7, 14));
+  const beds = Math.round(length / d.by(1.35, 2.4, 7, 14));
   for (const side of [-1, 1])
     for (let i = 0; i < beds; i++) {
       const t = (i + 0.5) / beds;
       if (t * length < 2 || (1 - t) * length < 2) continue;
-      const z = side * half(t) * 0.86;
+      const z = side * half(t) * 0.87;
       const size = rng.range(0.38, 0.62) * d.by(1, 1.25, 1.9, 2.4);
       bush(d, rng, t * length, height(t) + 0.1, z, size * 1.25, size, size, 0.75);
       if (rng.chance(0.55))
