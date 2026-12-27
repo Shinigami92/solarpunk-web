@@ -98,6 +98,22 @@ describe('player', () => {
     expect(Math.hypot(player.position.x - x, player.position.z - z)).toBeGreaterThan(150);
   });
 
+  it('climbs in warm air, wherever the player looks', () => {
+    for (const pitch of [-0.1, 0, 0.17, 0.35, 0.8]) {
+      for (const moveZ of [0, 1]) {
+        const player = new Player(physics);
+        player.updraft = () => 6;
+        player.teleport(-200, 160, 420);
+        for (let i = 0; i < 20; i++) player.step(STEP, intent(), 0, 0);
+        player.step(STEP, intent({ jump: true, jumpHeld: true }), 0, 0);
+        expect(player.mode).toBe('glide');
+        const { y } = player.position;
+        for (let t = 0; t < 8; t += STEP) player.step(STEP, intent({ moveZ }), t, pitch);
+        expect(player.position.y).toBeGreaterThan(y + 12);
+      }
+    }
+  });
+
   it('is lifted once by a gust where the city is awake', () => {
     const highest = (awake: number): number => {
       const player = spawn(-120, 560);

@@ -313,14 +313,14 @@ export class Player {
     this.sinceBoost += delta;
     const top = glide.max * (this.sinceBoost < 2 ? 1.15 : 1);
     this.speed = clamp(this.speed, glide.min * 0.6, top);
+    const air = this.updraft(position.x, position.y, position.z);
+    // Rising air keeps the wing flying, so that nobody falls out of it by looking up.
+    const carried = clamp(air / 3, 0, 1);
+    if (this.speed < glide.launch) this.speed += (glide.launch - this.speed) * carried * 2 * delta;
     // Too little speed means that the wing no longer carries.
-    const stall = clamp((glide.min + 2 - this.speed) / 4, 0, 1);
+    const stall = clamp((glide.min + 2 - this.speed) / 4, 0, 1) * (1 - carried);
     const flat = Math.cos(dive) * this.speed;
-    const rise =
-      Math.sin(dive) * this.speed * (1 - stall) -
-      glide.sink -
-      stall * 6 +
-      this.updraft(position.x, position.y, position.z);
+    const rise = Math.sin(dive) * this.speed * (1 - stall) - glide.sink - stall * 6 + air;
     const response = 1 - Math.exp(-6 * delta);
     velocity.x = lerp(velocity.x, -Math.sin(this.heading) * flat, response);
     velocity.z = lerp(velocity.z, -Math.cos(this.heading) * flat, response);
