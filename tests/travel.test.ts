@@ -4,6 +4,7 @@ import { arrivalAt } from '../src/gameplay/travel.ts';
 import { Physics } from '../src/player/physics.ts';
 import { Player } from '../src/player/player.ts';
 import { chunkIndex, chunkKey } from '../src/world/chunks.ts';
+import { SITES } from '../src/world/plan/layout.ts';
 import { createPlan } from '../src/world/plan/plan.ts';
 import { trunksOf } from '../src/world/vegetation/kinds.ts';
 import { scatterChunk } from '../src/world/vegetation/scatter.ts';
@@ -20,11 +21,11 @@ const IDLE = {
   sense: false,
 };
 
-describe('travelling to a stone flower', () => {
-  it('ends on free ground next to it, with a way to go on', async () => {
+describe('travelling', () => {
+  it('ends on free ground next to every flower and site, with a way to go on', async () => {
     const physics = await Physics.create(plan);
     const wrong: string[] = [];
-    for (const heart of createGoals(plan).hearts) {
+    for (const heart of [...createGoals(plan).hearts, ...SITES]) {
       const { x, y, z, yaw } = arrivalAt(plan, heart);
       const cx = chunkIndex(x);
       const cz = chunkIndex(z);

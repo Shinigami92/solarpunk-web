@@ -137,7 +137,7 @@ useEventListener(window, 'keydown', ({ key, metaKey, ctrlKey }) => {
         </p>
         <p>Scroll or pinch to zoom, drag to move.</p>
         <p v-if="visited.length > 0" class="aim">
-          {{ aim ? `Travel to this flower, ${aim.name}` : 'Click a green dot to travel there.' }}
+          {{ aim ? `Travel here: ${aim.name}` : 'Click a green dot to travel there.' }}
         </p>
       </template>
       <button type="button" autofocus @click="$emit('close')">Back to the city</button>

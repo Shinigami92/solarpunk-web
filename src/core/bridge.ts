@@ -143,7 +143,7 @@ export interface GameCommands {
   apply(settings: Settings): void;
   /** The city as the player knows it at this moment. */
   openMap(): MapPainter;
-  /** Stone flowers that bloom. The player can go back to them at any time. */
+  /** Restored sites and blooming flowers. The player can go back to them at any time. */
   visited(): VisitedPlace[];
   travelTo(id: string): void;
   hasSave(): boolean;

@@ -90,6 +90,8 @@ const CALLED: Record<Resident['role'], string> = {
 
 /** Start of the ids of stone flowers as destinations. */
 const FLOWER = 'flower-';
+/** The same for restored sites. */
+const SITE = 'site-';
 
 export interface GameOptions {
   debug: boolean;
@@ -716,20 +718,30 @@ export async function createGame(
       rig.reducedMotion = reducedMotion;
     },
     openMap: () => createMapPainter(city.plan, director, input.yaw),
-    visited: () =>
-      goals.hearts
+    visited: () => [
+      ...SITES.filter(({ id }) => director.progress.sites.has(id)).map(({ id, name, x, z }) => ({
+        id: `${SITE}${id}`,
+        name,
+        x,
+        z,
+      })),
+      ...goals.hearts
         .filter((heart) => director.progress.hearts.has(heart.id))
         .map(({ id, x, z, district }) => ({
           id: `${FLOWER}${id}`,
-          name: DISTRICTS.find((d) => d.id === district)?.name ?? '',
+          name: `Stone flower, ${DISTRICTS.find((d) => d.id === district)?.name ?? ''}`,
           x,
           z,
         })),
+    ],
     travelTo(id) {
+      const { progress } = director;
       const heart = id.startsWith(FLOWER) && goals.hearts[Number(id.slice(FLOWER.length))];
-      if (heart) {
-        if (!director.progress.hearts.has(heart.id)) return;
-        const { x, y, z, yaw } = arrivalAt(city.plan, heart);
+      const site = SITES.find((place) => id === `${SITE}${place.id}`);
+      const place = heart || site;
+      if (place) {
+        if (heart ? !progress.hearts.has(heart.id) : !progress.sites.has(site!.id)) return;
+        const { x, y, z, yaw } = arrivalAt(city.plan, place);
         player.teleport(x, y, z);
         input.yaw = yaw;
         input.pitch = 0;

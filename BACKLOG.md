@@ -22,7 +22,7 @@ Feedback from two players of the live game on 27 December 2026, sorted by priori
 - **Something to do with the drones.** "Can I do something with the drones?" Up to 130 delivery drones fly between skyscrapers and roof terraces, but only as decoration. Ideas: call one on a terrace and let it carry the player to its other stop, let it drop a parcel with sun drops, or follow one to a hidden seed. The shader moves them (`createDrones` in `src/rendering/life/sky.ts`), so the game logic would have to calculate their positions as well.
 - **A port for the airships.** "Is there a zeppelin airport somewhere?" No: five airships fly endless loops, 88 to 194 m high, and never land (`LOOPS` in `src/world/life/air.ts`). The only way on board is to land on the back of one with the glider. Build a sky port, for example at the top of a skyscraper or on a hill, with a mooring mast, a landing platform and a lift, where airships dock and leave. Let the player board there, stand in the gondola and look out over the city, with further stops at towers. It could belong to the reward of the wind site.
 - **Rest of the guidance in the world.** Signposts point to sites and districts now. Still open: names on streets and districts, symbols, and light in the golden thread of the paving that runs towards the next goal.
-- **Rest of the quick travel.** The map takes the player to every stone flower that blooms. Sites, squares, lifts and sky gardens can't be chosen yet. Think about what is left for the tram stops, which only offer the districts.
+- **Rest of the quick travel.** The map takes the player to every restored site and every stone flower that blooms. Squares, lifts and sky gardens can't be chosen yet. Think about what is left for the tram stops, which only offer the districts.
 - **Rest of the swimming.** The player floats and swims at the surface and climbs out at every bank. Diving, a view and muffled sound under water, and waves around the swimmer are missing.
 - **Rest of the graphics settings.** "Custom" offers resolution, shadows, textures, grass, plants, residents and light effects, and the frame rate can be shown. Missing: a limit for the frame rate, and shadows, textures, residents and effects that change without a reload.
 - **Turbines with a task of their own.** The wind site wakes the turbines on the hills one after another now, and the message says why. Each of them could get its own short task instead, if all of them can be reached.
@@ -47,7 +47,7 @@ Feedback from two players of the live game on 27 December 2026, sorted by priori
 - The compass names the mark in the middle. Sleeping stone flowers send up green light while the player carries seeds. The messages say how many seeds that are, instead of talking about a bag.
 - The map zooms with pinch and wheel and moves by dragging. A pinch doesn't zoom the page any more.
 - Clouds are slower and move with the wind and with their shadows.
-- Travel to any blooming stone flower from the map.
+- Travel to any blooming stone flower and any restored site from the map.
 - Signposts point to real places, with name and distance.
 - Swimming, with a way out at every bank.
 - Residents answer when the player says hello with E.
