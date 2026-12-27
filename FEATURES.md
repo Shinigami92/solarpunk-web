@@ -47,7 +47,8 @@ Status: `[x]` done and seen or measured in the running game, `[~]` partly done, 
 **Characters**
 
 - [x] Skeletal animation on the GPU with blended clips and gestures
-- [ ] Foot placement on uneven ground, heads that follow the player, cloth simulation
+- [x] Heads that follow the player
+- [ ] Foot placement on uneven ground, cloth simulation
 - [~] Different sizes, clothes, hair and skin colours. No morph targets.
 
 **Feel**

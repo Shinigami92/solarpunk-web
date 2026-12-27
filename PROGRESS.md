@@ -189,3 +189,12 @@ Also since 07:10: distant meadows have tufts and drifts of clover, shops glow mo
 - The GPU times rose by 2 to 3 ms after 07:28. Compared in turns with a build from 07:11, both versions vary in the same range, so it is the state of the Mac and not the code.
 - Main pass: 455 draw calls in `canal`, 452 in `start`.
 - The report for 08:00 is in `REPORT.md`. Nothing new was started after 07:30.
+
+## 18:40 to 19:15 First part of the backlog
+
+Fixed and built in one hour while a player used the same Mac, so no frame times were measured. `BACKLOG.md` lists what is done and what is left.
+
+- Loudness of an offline render at the normal setting (LUFS, about): asleep -30.5 before and -22.5 now, awake street -21.6 and -14.0, a restored site -18.6 and -13.0. The highest peak is -2.4 dB, nothing clips.
+- Quay walls had collision only on top. They reach down to the bed now, so that swimmers meet the wall they see.
+- Trunks come from the finished chunks, because placing the plants again on the main thread takes 10 ms per chunk.
+- `scripts/play.ts` passes all 14 checks, and all 215 tests pass. One test for speed failed once while the browser and the tests ran together, and passed alone.
