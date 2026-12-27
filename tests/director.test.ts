@@ -107,6 +107,42 @@ describe('director', () => {
     expect(director.bloom.at(700, 700)).toBeGreaterThan(0.9);
   });
 
+  it('resumes puzzles that were begun', () => {
+    const data = new Map<string, string>();
+    const storage: Storage = {
+      getItem: (key) => data.get(key) ?? null,
+      setItem: (key, value) => void data.set(key, value),
+      removeItem: (key) => void data.delete(key),
+    };
+    const { director, at } = setup(storage);
+    for (const id of ['wind-0', 'wind-2', 'solar-1', 'water-3', 'tram-0']) {
+      at(
+        director.controls.find((c) => c.id === id)!,
+        true,
+      );
+    }
+    for (const blossom of goals.vine.slice(0, 4)) at(blossom);
+    const next = setup(storage);
+    next.director.restore();
+    expect(next.director.wind.clamps).toEqual([true, false, true]);
+    expect(next.director.solar.mirrors[1]!.turn).toBe(director.solar.mirrors[1]!.turn);
+    expect(next.director.water.gates).toEqual([0, 0, 0, 1]);
+    expect(next.director.tram.points).toEqual([1, 0, 0, 0]);
+    expect(next.director.vine.reached).toBe(4);
+    for (const blossom of goals.vine.slice(4)) next.at(blossom);
+    expect(next.log).toContain('solved garden vines');
+  });
+
+  it('leads from blossom to blossom while the vine grows', () => {
+    const { director, at } = setup();
+    for (const [i, blossom] of goals.vine.slice(0, -1).entries()) {
+      at(blossom);
+      const next = goals.vine[i + 1]!;
+      const hint = director.hints().find(({ kind }) => kind === 'garden')!;
+      expect([hint.x, hint.z]).toEqual([next.x, next.z]);
+    }
+  });
+
   it('always has a goal for the compass', () => {
     const { director } = setup();
     expect(director.hints().map(({ kind }) => kind)).toEqual(

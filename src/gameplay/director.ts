@@ -148,6 +148,7 @@ export class Director {
       const heart = this.goals.hearts[id]!;
       this.bloom.add(heart.x, heart.z, undefined, 0);
     }
+    this.resumePuzzles();
     for (const id of this.progress.sites) {
       const { x, z } = siteOf(id);
       this.bloom.add(x, z, id === 'garden' ? GARDEN_BLOOM : SITE_BLOOM, 0);
@@ -160,6 +161,19 @@ export class Director {
     if (this.progress.finale) this.bloom.add(0, 0, 2600, 0);
     const { seeds, sites, drops, rings } = this.progress;
     return seeds.size + sites.size + drops.size + rings.size > 0;
+  }
+
+  /** Puts puzzles that were begun back to where the player left them. */
+  private resumePuzzles(): void {
+    const { puzzles } = this.progress;
+    if (!puzzles) return;
+    puzzles.solar.forEach((turn, i) => (this.solar.mirrors[i]!.turn = turn));
+    puzzles.clamps.forEach((open, i) => open === 1 && this.wind.open(i));
+    this.wind.heading = puzzles.heading;
+    puzzles.water.forEach((position, i) => (this.water.gates[i] = position));
+    puzzles.tram.forEach((position, i) => (this.tram.points[i] = position));
+    // The last blossom has to be touched again, because that is what solves the garden.
+    this.vine.reached = Math.min(puzzles.vine, this.vine.count - 1);
   }
 
   /** Puts the puzzle of a restored site into its solved state. */
@@ -279,13 +293,21 @@ export class Director {
       this.events.district?.(id, name);
     }
     this.saveTimer += delta;
-    if (this.saveTimer > SAVE_INTERVAL && this.player.grounded) this.save(yaw);
+    if (this.saveTimer > SAVE_INTERVAL) this.save(yaw);
   }
 
   save(yaw: number): void {
     this.saveTimer = 0;
     const { x, y, z } = this.player.safe;
     this.progress.position = [x, y, z, yaw];
+    this.progress.puzzles = {
+      solar: this.solar.mirrors.map(({ turn }) => turn),
+      clamps: this.wind.clamps.map(Number),
+      heading: this.wind.heading,
+      water: [...this.water.gates],
+      tram: [...this.tram.points],
+      vine: this.vine.reached,
+    };
     if (this.storage) this.progress.save(this.storage);
   }
 
@@ -362,6 +384,12 @@ export class Director {
     return this.towers.filter((_, index) => this.liftRuns(index)).map(({ foot }) => foot);
   }
 
+  /** The blossom that continues a vine on its way over the roofs. */
+  private get nextBlossom(): { x: number; z: number } | undefined {
+    const { reached, solved } = this.vine;
+    return reached > 0 && !solved ? this.goals.vine[reached] : undefined;
+  }
+
   /** The next thing worth doing. */
   get objective(): Objective | undefined {
     const { progress } = this;
@@ -369,6 +397,8 @@ export class Director {
     const site = SITES.find(
       (s) => !progress.sites.has(s.id) && Math.hypot(s.x - x, s.z - z) < s.radius + 12,
     );
+    const blossom = this.nextBlossom;
+    const onVine = blossom && Math.hypot(blossom.x - x, blossom.z - z) < 40;
     return objective({
       walked: this.walked,
       seeds: progress.seeds.size,
@@ -379,7 +409,7 @@ export class Director {
       rings: progress.rings.size,
       sites: progress.sites,
       finale: progress.finale,
-      site: site?.id,
+      site: site?.id ?? (onVine ? 'garden' : undefined),
       liftReady: this.awakeLifts().length > 0,
     });
   }
@@ -394,6 +424,7 @@ export class Director {
     this.vine.touch(index);
     this.events.control?.({ id: `garden-${index}`, site: 'garden', index, ...blossom });
     if (this.vine.solved) this.finish('garden');
+    else this.save(this.progress.position?.[3] ?? 0);
   }
 
   private findTarget(x: number, y: number, z: number): void {
@@ -470,6 +501,7 @@ export class Director {
     }
     this.events.control?.(target);
     if (this.isSolved(site)) this.finish(site);
+    else this.save(this.progress.position?.[3] ?? 0);
   }
 
   private isSolved(site: SiteId): boolean {
@@ -540,12 +572,15 @@ export class Director {
       ...(progress.learned.lifts === 0 && progress.hearts.size > 0
         ? nearest('lift', this.awakeLifts())
         : []),
-      ...SITES.filter(({ id }) => !progress.sites.has(id)).map(({ id, x: sx, z: sz }) => ({
-        kind: id,
-        x: sx,
-        z: sz,
-        distance: Math.hypot(sx - x, sz - z),
-      })),
+      ...SITES.filter(({ id }) => !progress.sites.has(id)).map((site) => {
+        const place = (site.id === 'garden' && this.nextBlossom) || site;
+        return {
+          kind: site.id,
+          x: place.x,
+          z: place.z,
+          distance: Math.hypot(place.x - x, place.z - z),
+        };
+      }),
     ];
   }
 }

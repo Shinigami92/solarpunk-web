@@ -205,11 +205,13 @@ describe('progress', () => {
       '[]',
       '{"version":99}',
       '{"version":1,"seeds":"x","hearts":[-1,1e9]}',
+      '{"version":1,"puzzles":{"solar":[9,0,0,0],"clamps":"x","vine":-1}}',
     ]) {
       storage.data.set('solarpunk-city', broken);
       const progress = new Progress(goals);
       progress.load(storage);
       expect(progress.seeds.size + progress.hearts.size + progress.sites.size).toBe(0);
+      expect(progress.puzzles).toBe(undefined);
     }
   });
 });

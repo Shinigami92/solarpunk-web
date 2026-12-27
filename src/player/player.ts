@@ -29,6 +29,8 @@ export class Player {
   readonly previous = { x: 0, y: 0, z: 0 };
   readonly velocity = { x: 0, y: 0, z: 0 };
   readonly safe = { x: 0, y: 0, z: 0 };
+  /** True on the back of something that moves. That is no place to return to. */
+  riding = false;
   mode: Mode = 'walk';
   private route: readonly { x: number; y: number; z: number }[] = [];
   private routeTime = 0;
@@ -423,7 +425,7 @@ export class Player {
   private keepSafe(delta: number): void {
     const { position, safe } = this;
     this.safeTimer += delta;
-    if (this.grounded && position.y > 0.4 && this.safeTimer > 0.5) {
+    if (this.grounded && !this.riding && position.y > 0.4 && this.safeTimer > 0.5) {
       this.safeTimer = 0;
       safe.x = position.x;
       safe.y = position.y;

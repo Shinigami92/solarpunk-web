@@ -94,6 +94,7 @@ export class Movers {
       else if (active) collider.setTranslation(AWAY);
     }
     this.riding = undefined;
+    player.riding = false;
     if (near.length === 0) return 0;
     const below = player.grounded
       ? this.physics.under(position.x, position.y, position.z)?.handle
@@ -103,6 +104,7 @@ export class Movers {
       const { vehicle: v, collider } = mover;
       if (collider.handle === below) {
         this.riding = v.kind;
+        player.riding = true;
         const raw = v.angle - mover.angle;
         turn = Math.atan2(Math.sin(raw), Math.cos(raw));
         const dx = position.x - mover.x;

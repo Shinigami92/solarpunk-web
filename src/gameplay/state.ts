@@ -29,6 +29,8 @@ export interface SaveData {
   best?: [trail: number, seconds: number][];
   /** Hints of the guide that are done. */
   learned?: { glided: number; lifts: number };
+  /** Puzzles that were begun. */
+  puzzles?: PuzzleState;
   finale: boolean;
   position: [x: number, y: number, z: number, yaw: number] | null;
 }
@@ -39,10 +41,40 @@ export interface Storage {
   removeItem(key: string): void;
 }
 
+/** A list of whole numbers from 0 up to a limit, or undefined if it is anything else. */
+const positions = (value: unknown, length: number, limit: number): number[] | undefined =>
+  Array.isArray(value) &&
+  value.length === length &&
+  value.every((n) => Number.isInteger(n) && n >= 0 && n < limit)
+    ? value
+    : undefined;
+
+function puzzleState(value: Partial<PuzzleState> | undefined): PuzzleState | undefined {
+  const solar = positions(value?.solar, 4, 8);
+  const clamps = positions(value?.clamps, 3, 2);
+  const water = positions(value?.water, 4, 2);
+  const tram = positions(value?.tram, 4, 2);
+  const [heading, vine] = positions([value?.heading, value?.vine], 2, 100) ?? [];
+  if (!solar || !clamps || !water || !tram || heading === undefined || vine === undefined) {
+    return undefined;
+  }
+  return { solar, clamps, heading: heading % 8, water, tram, vine };
+}
+
 const numbers = (value: unknown, limit: number): number[] =>
   Array.isArray(value)
     ? [...new Set(value.filter((n) => Number.isInteger(n) && n >= 0 && n < limit))]
     : [];
+
+/** How far the puzzles are, as the positions of all their parts. */
+export interface PuzzleState {
+  solar: number[];
+  clamps: number[];
+  heading: number;
+  water: number[];
+  tram: number[];
+  vine: number;
+}
 
 /** Everything the player has achieved. It never loses progress and can be saved at any time. */
 export class Progress {
@@ -54,6 +86,7 @@ export class Progress {
   readonly best = new Map<number, number>();
   readonly learned = { glided: 0, lifts: 0 };
   finale = false;
+  puzzles: PuzzleState | undefined;
   position: SaveData['position'] = null;
   private readonly goals: Goals;
 
@@ -122,6 +155,7 @@ export class Progress {
       drops: [...this.drops],
       best: [...this.best],
       learned: this.learned,
+      ...(this.puzzles && { puzzles: this.puzzles }),
       finale: this.finale,
       position: this.position,
     };
@@ -157,6 +191,7 @@ export class Progress {
         const value = data.learned?.[key];
         if (typeof value === 'number' && Number.isFinite(value)) this.learned[key] = value;
       }
+      this.puzzles = puzzleState(data.puzzles);
       this.finale = data.finale === true && this.sites.size === SITES.length;
       const { position } = data;
       if (Array.isArray(position) && position.length === 4 && position.every(Number.isFinite)) {

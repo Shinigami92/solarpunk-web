@@ -58,6 +58,8 @@ describe('moving vehicles', () => {
     );
     expect(player.position.y - vehicle.y).toBeGreaterThan(2.9);
     expect(turned).toBeCloseTo(1.2, 1);
+    // Whoever falls off returns to where the ride began, not into empty air.
+    expect(player.safe).toEqual({ x: -120, y: 90 + above, z: 560 });
   });
 
   it('is solid from the side', () => {

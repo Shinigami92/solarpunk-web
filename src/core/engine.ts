@@ -566,7 +566,8 @@ export async function createGame(
     running = false;
     sound.audio.pause();
     input.release();
-    if (player.grounded) director.save(input.yaw);
+    // It stores the last safe place, so it is also right in the air and in a lift.
+    director.save(input.yaw);
     events.emit('paused', undefined);
   };
   const resume = (): void => {
