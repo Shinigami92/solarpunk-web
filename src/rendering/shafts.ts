@@ -19,6 +19,7 @@ import {
   uv,
   vec3,
   vec4,
+  smoothstep,
 } from 'three/tsl';
 import type { DepthTexture, Node, PerspectiveCamera } from 'three/webgpu';
 import type { Atmosphere } from './atmosphere.ts';
@@ -54,6 +55,7 @@ export function lightShafts(
       interleavedGradientNoise(screenCoordinate.xy).add(frame.mul(0.618034)),
     ).toVar();
     const lit = float(0).toVar();
+    const all = float(0).toVar();
     Loop({ start: 0, end: steps, type: 'int', condition: '<' }, ({ i }) => {
       const t = float(i).add(noise).div(steps).toVar();
       // More samples close to the camera, where shafts have the most detail.
@@ -86,11 +88,15 @@ export function lightShafts(
       });
       const density = exp(max(place.y, 0).div(-55)).mul(step(-0.5, place.y));
       lit.addAssign(visible.mul(density).mul(width));
+      all.addAssign(density.mul(width));
     });
+    // Without any shade there are no shafts, only a veil that takes the colours away.
+    const open = smoothstep(0.55, 1, lit.div(max(all, 0.001)));
     const glow = atmosphere.sunGlow(direction).add(0.02);
     return vec4(
       atmosphere.sunColor
         .mul(lit)
+        .mul(mix(float(1), 0.24, open))
         .mul(glow)
         .mul(strength)
         .mul(mix(float(0.0005), float(0.00018), atmosphere.dusk)),
