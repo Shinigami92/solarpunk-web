@@ -35,7 +35,7 @@ import { LiftHead } from '../rendering/cistern/head.ts';
 import { HallView, loadHall } from '../rendering/cistern/view.ts';
 import { Atmosphere } from '../rendering/atmosphere.ts';
 import { districtAt } from '../world/plan/streets.ts';
-import { DESKS } from '../world/sites/routes.ts';
+import { CLAMP, CLAMPS, DESKS, VALVES } from '../world/sites/routes.ts';
 import { BloomTexture } from '../rendering/bloom-texture.ts';
 import { Gear } from '../rendering/gear.ts';
 import { GoalView } from '../rendering/goal-view.ts';
@@ -67,7 +67,7 @@ import { createSignTexts } from '../rendering/sign-text.ts';
 import { HillTurbines } from '../rendering/turbines.ts';
 import { updateWind } from '../rendering/wind.ts';
 import { DISTRICTS, SITES, START, type SiteId } from '../world/plan/layout.ts';
-import { trunksOf } from '../world/vegetation/kinds.ts';
+import { crownsOf, trunksOf } from '../world/vegetation/kinds.ts';
 import type { CompassMark, FrameStats, GameEvents, GameHandle, Settings } from './bridge.ts';
 import { DayCycle } from './day.ts';
 import { createDebugApi, type DebugApi } from './debug.ts';
@@ -102,7 +102,8 @@ const ABILITY_TEXT: Record<Ability, string> = {
   updrafts:
     'It leads the others, and one after another they start on the hills. Golden ribbons of warm air rise over your flowers: circle in them to climb.',
   vines: 'Vines cover the houses that are awake. Walk against any of their walls to climb it.',
-  lifts: 'Fountains in the canals lift you up to the roofs.',
+  lifts:
+    'Fountains in the canals lift you up to the roofs. And behind the basins, an old lift wakes up.',
   tram: 'Use any tram stop to travel between the districts.',
 };
 
@@ -179,6 +180,8 @@ export async function createGame(
   const input = new Input(canvas);
   const rig = new CameraRig(camera);
   let swims = 0;
+  /** Gates of the wind turbine that stood in the wind after the last pull. */
+  let gates = 0;
   const player = new Player(physics, {
     land: (speed) => {
       rig.land(speed);
@@ -205,7 +208,7 @@ export async function createGame(
     step: () => sound.step(player),
     mode: (mode) => {
       sound.changeMode(mode);
-      if (mode !== 'swim' || swims++ > 0 || !director.lessons.finished) return;
+      if (mode !== 'swim' || !director.lessons.finished || swims++ > 0) return;
       toast('Look down and swim to dive', 'The key for jumping brings you up again.');
     },
     missing: (gear) => {
@@ -226,6 +229,15 @@ export async function createGame(
   const goals = createGoals(city.plan);
   const toast = (title: string, text = '', big = false): void =>
     events.emit('toast', { title, text, big });
+  const celebrate = (site: SiteId, ability: Ability): void => {
+    const place = SITES.find(({ id }) => id === site)!;
+    atmosphere.pulse.send(place.x, place.z, SITE_LIGHT[site], 2000, 11, 1.25);
+    life.crowd.celebrate(place.x, place.z, 260, 180);
+    sound.audio.solved(site);
+    view.refresh();
+    sky.refresh();
+    toast(`${place.name} restored`, ABILITY_TEXT[ability], true);
+  };
   const director = new Director(city.plan, goals, player, window.localStorage, {
     seed: ({ id, x, y, z }) => {
       effects.hideSeed(id);
@@ -272,15 +284,17 @@ export async function createGame(
     control: (control) => {
       view.refresh();
       sound.control(control);
+      const open = director.wind.rings.filter((_, ring) => director.wind.isOpen(ring)).length;
+      if (control.site === 'wind' && open > gates) {
+        // Each gate that comes to stand in the wind answers with a higher note.
+        window.setTimeout(() => sound.audio.seed(open * 2), 900);
+      }
+      gates = open;
     },
     solved: (site, ability) => {
-      const place = SITES.find(({ id }) => id === site)!;
-      atmosphere.pulse.send(place.x, place.z, SITE_LIGHT[site], 2000, 11, 1.25);
-      life.crowd.celebrate(place.x, place.z, 260, 180);
-      sound.audio.solved(site);
-      view.refresh();
-      sky.refresh();
-      toast(`${place.name} restored`, ABILITY_TEXT[ability], true);
+      // The rings of the turbine have to come to rest first.
+      if (site === 'wind') window.setTimeout(() => celebrate(site, ability), 1500);
+      else celebrate(site, ability);
     },
     district: (_, name) => toast(name),
     districtBloomed: (id) => {
@@ -464,8 +478,11 @@ export async function createGame(
     fields,
     greens,
   });
+  /** Crowns of the trees in each chunk. They hide the motifs of postcards. */
+  const crowns = new Map<number, ReturnType<typeof crownsOf>>();
   city.onPlants = (key, placements) => {
     plants.setChunk(key, placements);
+    crowns.set(key, crownsOf(placements));
     physics.setTrunks(key, trunksOf(placements));
   };
   const lamps = new LampLight(city.plan, fields, awake, atmosphere.dusk);
@@ -504,13 +521,26 @@ export async function createGame(
   // The sky port is no part of a chunk, so its plants get a key that no chunk has.
   plants.setChunk(-1, life.port.plants);
   life.birds.onScare = (place, count) => sound.audio.flutter(place, count);
-  // Nobody walks through the small desks at the levers of the tram stop.
-  const yard = SITES.find(({ id }) => id === 'tram')!;
-  const paving = city.plan.height.sample(yard.x, yard.z);
-  physics.setPosts(
-    'desks',
-    DESKS.map(({ x, z }) => ({ x: yard.x + x, y: paving, z: yard.z + z })),
-    0.2,
+  // Nobody walks through what carries the levers and wheels of the riddles.
+  const solid = (id: SiteId, places: readonly { x: number; z: number }[], radius: number): void => {
+    const { x, z } = SITES.find((site) => site.id === id)!;
+    const y = city.plan.height.sample(x, z);
+    physics.setPosts(
+      `posts-${id}`,
+      places.map((place) => ({ x: x + place.x, y, z: z + place.z })),
+      radius,
+    );
+  };
+  solid('tram', DESKS, 0.2);
+  solid(
+    'wind',
+    CLAMPS.map((angle) => ({ x: Math.cos(angle) * CLAMP, z: Math.sin(angle) * CLAMP })),
+    0.3,
+  );
+  solid(
+    'water',
+    VALVES.map(([x, z]) => ({ x, z })),
+    0.3,
   );
   view.shunting.onRoll = (place, seconds) => sound.audio.wagonRolls(place, seconds);
   view.shunting.onStop = (place, touches) => sound.audio.wagonStops(place, touches ? 0.5 : 0.22);
@@ -801,7 +831,9 @@ export async function createGame(
     },
     drone: () => life.couriers.drones,
     ducks: () => life.ducks.critters.filter(({ species }) => species === 2),
-    butterfly: () => life.butterflies.critters,
+    // The grass hides those that fly low.
+    butterfly: () =>
+      life.butterflies.critters.filter(({ x, y, z }) => y - city.plan.height.sample(x, z) > 0.75),
     bridge: () =>
       city.plan.crossings.filter(({ kind }) => kind === 'moon').map((place) => above(place, 3)),
     ring: () => director.rings,
@@ -826,6 +858,19 @@ export async function createGame(
     ...(Object.fromEntries(MOTIFS.map(({ id }) => [id, () => []])) as unknown as Subjects),
     hall: subjects.hall,
   };
+  /** Distance to the first crown of a tree on the way, or null. */
+  const crownBetween = (from: Place, way: Place, far: number): number | null => {
+    let first: number | null = null;
+    for (const trees of crowns.values()) {
+      for (const { x, y, z, radius } of trees) {
+        const [dx, dy, dz] = [x - from.x, y - from.y, z - from.z];
+        const along = dx * way.x + dy * way.y + dz * way.z;
+        if (along < 0 || along > (first ?? far)) continue;
+        if (dx * dx + dy * dy + dz * dz - along * along < radius * radius) first = along;
+      }
+    }
+    return first;
+  };
   const findMotif = (): Motif | undefined =>
     motifIn(
       {
@@ -840,16 +885,13 @@ export async function createGame(
       },
       cistern.deep ? hallOnly : subjects,
       director.progress.cards,
-      (from, to, distance) =>
-        physics.ray(
-          from.x,
-          from.y,
-          from.z,
-          (to.x - from.x) / distance,
-          (to.y - from.y) / distance,
-          (to.z - from.z) / distance,
-          Math.min(distance, 400),
-        ),
+      (from, to, distance) => {
+        const x = (to.x - from.x) / distance;
+        const y = (to.y - from.y) / distance;
+        const z = (to.z - from.z) / distance;
+        const wall = physics.ray(from.x, from.y, from.z, x, y, z, Math.min(distance, 400));
+        return wall ?? crownBetween(from, { x, y, z }, Math.min(distance, 150));
+      },
     );
   let lookIn = 0;
   let seenFor = 0;

@@ -51,6 +51,18 @@ describe('postcards', () => {
     expect(motifIn(shot, both, new Set(['drone', 'ducks']), open)?.id).toBe('drone');
   });
 
+  it('of things without a solid body need a free view up to them', () => {
+    const whale = only('whale', { x: 0, y: 6, z: -60 });
+    expect(motifIn(shot, whale, new Set(), open)?.id).toBe('whale');
+    expect(
+      motifIn(shot, whale, new Set(), (_from, _to, distance) => distance - 15),
+    ).toBeUndefined();
+    // The wall of the turbine is the turbine itself.
+    const turbine = only('turbine', { x: 0, y: 6, z: -60 });
+    const itself = motifIn(shot, turbine, new Set(), (_from, _to, distance) => distance - 15);
+    expect(itself?.id).toBe('turbine');
+  });
+
   it('of the evening and from above need the right moment and place', () => {
     const evening = only('evening', { x: 0, y: 60, z: -300 });
     expect(motifIn(shot, evening, new Set(), open)).toBeUndefined();

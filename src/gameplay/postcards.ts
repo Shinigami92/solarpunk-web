@@ -28,6 +28,8 @@ export interface Motif {
   share: number;
   /** Earliest time of day, on the scale of the light. */
   dusk?: number;
+  /** How far in front of its middle a wall may be, for things that have a solid body themselves. */
+  body?: number;
   /** Lowest and highest place of the camera, measured from the sea. */
   above?: number;
   below?: number;
@@ -49,6 +51,7 @@ export const MOTIFS: readonly Motif[] = [
     text: 'They are slow, and that is the best thing about them.',
     size: 40,
     share: 0.24,
+    body: 6,
   },
   {
     id: 'drone',
@@ -211,13 +214,14 @@ export function motifIn(
   let best: Motif | undefined;
   for (const motif of MOTIFS) {
     const { id, size, share, dusk = 0, above = -Infinity, below = Infinity } = motif;
+    const { body = size * 0.6 } = motif;
     if (best && taken.has(id)) continue;
     if (shot.dusk < dusk || shot.y < above || shot.y > below) continue;
     for (const place of subjects[id]()) {
       if (shareOf(shot, place, size) < share) continue;
       const distance = Math.hypot(place.x - shot.x, place.y - shot.y, place.z - shot.z);
       const wall = look(shot, place, distance);
-      if (wall !== null && wall < distance - size * 0.6 - 0.5) continue;
+      if (wall !== null && wall < distance - body - 0.5) continue;
       if (!taken.has(id)) return motif;
       best = motif;
       break;

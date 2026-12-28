@@ -84,6 +84,18 @@ export const PLANT_SIZE: Record<PlantKind, { radius: number; height: number; tru
 
 const TREES: ReadonlySet<PlantKind> = new Set(TREE_KINDS);
 
+/** The crowns of the trees among these plants, as balls that hide what is behind them. */
+export const crownsOf = (
+  plants: readonly PlantPlacement[],
+): { x: number; y: number; z: number; radius: number }[] =>
+  plants
+    .filter(({ kind }) => TREES.has(kind))
+    .map(({ kind, x, y, z, scale, stretch }) => {
+      const { radius, height } = PLANT_SIZE[kind];
+      const high = height * scale * stretch;
+      return { x, y: y + high * 0.68, z, radius: Math.min(radius * scale * 0.8, high * 0.32) };
+    });
+
 /** The trunks among these plants. Crowns and shrubs stay soft. */
 export const trunksOf = (
   plants: readonly PlantPlacement[],

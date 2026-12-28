@@ -48,7 +48,7 @@ export class WindRingsView {
   private readonly rings: Group[];
   private readonly beam: InstancedMesh;
   private readonly dials = new Group();
-  private readonly hands: { hand: Mesh; ring: number; angle: number }[] = [];
+  private readonly hands: { hand: Mesh; gate: Mesh; ring: number; angle: number }[] = [];
   private readonly matrix = new Matrix4();
   private readonly spot = new Vector3();
   private readonly turn = new Quaternion();
@@ -127,8 +127,15 @@ export class WindRingsView {
         glowing(light, 1.25),
       );
       hand.position.z = 0.06;
+      // Fills with gold as soon as the gate stands in the wind.
+      const gate = new Mesh(
+        new SphereGeometry(0.1, 20, 12).scale(1, 1, 0.35),
+        glowing(0xffcf6e, 2.6),
+      );
+      gate.position.y = radius;
+      hand.add(gate);
       dial.add(hand);
-      return { hand, ring: i, angle };
+      return { hand, gate, ring: i, angle };
     });
     this.hands.push(...hands);
     return dial;
@@ -240,8 +247,14 @@ export class WindRingsView {
         (1 - Math.exp(-2.6 * delta));
     });
     this.dials.visible = distance < 90;
-    for (const { hand, ring, angle } of this.hands) {
-      hand.rotation.z = Math.PI + rings[ring]!.rotation.y + angle;
+    for (const { hand, gate, ring, angle } of this.hands) {
+      const { y } = rings[ring]!.rotation;
+      hand.rotation.z = Math.PI + y + angle;
+      const off = Math.abs(Math.sin((y - this.goal(ring)) / 2));
+      const lit = wind.isOpen(ring) && off < 0.05 ? 1 : 0;
+      gate.scale.setScalar(
+        Math.max(1e-3, gate.scale.x + (lit - gate.scale.x) * (1 - Math.exp(-9 * delta))),
+      );
     }
     // The wind goes on through every open gate and stops at the first closed ring.
     const goal = wind.open + 1;

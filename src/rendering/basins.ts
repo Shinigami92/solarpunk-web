@@ -19,17 +19,24 @@ import {
   Group,
   InstancedMesh,
   Matrix4,
+  Mesh,
   MeshStandardNodeMaterial,
+  SphereGeometry,
+  TorusGeometry,
+  type BufferGeometry,
   type Node,
   type Vector3,
 } from 'three/webgpu';
 import { Basins } from '../gameplay/puzzles.ts';
 import { clamp } from '../world/random.ts';
-import { BASINS, hubRoutes, waterRoutes } from '../world/sites/routes.ts';
+import { BASINS, hubRoutes, VALVES, waterRoutes } from '../world/sites/routes.ts';
 import { COLUMN } from '../world/sites/water.ts';
 import type { Currents } from './currents.ts';
+import { glowing, merged, metal } from './kit.ts';
 import { windTime } from './wind.ts';
 
+/** Small copies of the columns at the valves, because the pillars hide some of the large ones. */
+const COPY = { foot: 1.12, part: 0.11, radius: 0.085, aside: 0.68 } as const;
 /** Parts of water per second. */
 const SPEED = 2.6;
 /** These channels carry water before the riddle is solved. */
@@ -58,12 +65,12 @@ export class BasinView {
     this.water = new InstancedMesh(
       new CylinderGeometry(radius - 0.035, radius - 0.035, 1, 40, 1).translate(0, 0.5, 0),
       this.waterMaterial(),
-      BASINS.length,
+      BASINS.length * 2,
     );
     const glass = new InstancedMesh(
       new CylinderGeometry(radius, radius, 1, 40, 1, true).translate(0, 0.5, 0),
       glassMaterial(),
-      BASINS.length,
+      BASINS.length * 2,
     );
     glass.renderOrder = 2;
     BASINS.forEach(([x, z], i) => {
@@ -72,15 +79,28 @@ export class BasinView {
         i,
         this.matrix.makeScale(1, high, 1).setPosition(place.x + x, place.y + foot, place.z + z),
       );
+      glass.setMatrixAt(BASINS.length + i, this.copy(i, Basins.SIZES[i]!));
     });
     this.water.castShadow = true;
-    this.group.add(this.water, glass);
+    this.group.add(this.water, glass, ...createCopies(place));
     this.update(0, false);
+  }
+
+  /** Where the small column of a basin stands, filled with this many parts. */
+  private copy(index: number, parts: number): Matrix4 {
+    const { foot, part, radius } = COPY;
+    const wide = radius / COLUMN.radius;
+    const [x, z] = copyPlace(index);
+    const { place, matrix } = this;
+    return matrix
+      .makeScale(wide, Math.max(0.004, parts * part), wide)
+      .setPosition(place.x + x, place.y + foot, place.z + z);
   }
 
   private waterMaterial(): MeshStandardNodeMaterial {
     const material = new MeshStandardNodeMaterial({ roughness: 0.08 });
-    const stir = this.stir.element(instanceIndex) as unknown as Node<'float'>;
+    const basin = instanceIndex.mod(BASINS.length);
+    const stir = this.stir.element(basin) as unknown as Node<'float'>;
     const { y } = positionWorld;
     const around = positionLocal.x.mul(5).add(positionLocal.z.mul(4));
     // Bands of light sink slowly through the water, and rise fast while it moves.
@@ -121,6 +141,7 @@ export class BasinView {
         i,
         matrix.makeScale(1, high, 1).setPosition(place.x + x, place.y + foot, place.z + z),
       );
+      water.setMatrixAt(BASINS.length + i, this.copy(i, shown[i]!));
     });
     water.instanceMatrix.needsUpdate = true;
     const state = `${ways.join()} ${basins.open} ${solved && !moves}`;
@@ -138,8 +159,45 @@ export class BasinView {
   }
 
   dispose(): void {
-    for (const child of this.group.children as InstancedMesh[]) child.dispose();
+    for (const child of this.group.children) {
+      if (child instanceof InstancedMesh) child.dispose();
+    }
   }
+}
+
+/** Next to the wheel, on the side that is not in front of the basin. */
+function copyPlace(index: number): [number, number] {
+  const [x, z] = VALVES[index]!;
+  const share = COPY.aside / Math.hypot(x, z);
+  return [x - z * share, z + x * share];
+}
+
+/** Poles, bands and red rings of the small columns. */
+function createCopies(place: Vector3): Mesh[] {
+  const { foot, part, radius } = COPY;
+  const brass: BufferGeometry[] = [];
+  const goals: BufferGeometry[] = [];
+  Basins.SIZES.forEach((size, i) => {
+    const [x, z] = copyPlace(i);
+    const put = (geometry: BufferGeometry, y: number): BufferGeometry =>
+      geometry.translate(place.x + x, place.y + y, place.z + z);
+    const band = (tube: number): BufferGeometry =>
+      new TorusGeometry(radius + 0.006, tube, 8, 28).rotateX(Math.PI / 2);
+    brass.push(
+      put(new CylinderGeometry(0.028, 0.036, foot, 12), foot / 2),
+      put(new CylinderGeometry(0.16, 0.2, 0.05, 24), 0.025),
+      put(new CylinderGeometry(radius + 0.02, 0.03, 0.09, 24), foot - 0.045),
+      put(new CylinderGeometry(radius + 0.015, radius + 0.015, 0.02, 24), foot + size * part),
+      put(new SphereGeometry(0.035, 12, 8), foot + size * part + 0.035),
+    );
+    for (let k = 1; k < size; k++) {
+      if (k !== Basins.GOAL[i]) brass.push(put(band(0.006), foot + k * part));
+    }
+    goals.push(put(band(0.014), foot + Basins.GOAL[i]! * part + (Basins.GOAL[i] ? 0 : 0.012)));
+  });
+  const frame = new Mesh(merged(...brass), metal());
+  frame.castShadow = true;
+  return [frame, new Mesh(merged(...goals), glowing(0xff4a34, 1.6))];
 }
 
 function glassMaterial(): MeshStandardNodeMaterial {

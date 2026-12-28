@@ -769,7 +769,8 @@ aside.letter {
   /* Above the marks of the goals */
   z-index: 2;
   position: absolute;
-  top: 24%;
+  /* Below the big messages */
+  top: max(24%, 17.5rem);
   left: 2.4rem;
   width: min(24rem, 38vw);
   rotate: -1.2deg;
@@ -937,7 +938,8 @@ aside.letter {
 .lesson__text {
   display: grid;
   gap: 0.15rem;
-  max-width: 25rem;
+  max-width: 30rem;
+  text-wrap: pretty;
 }
 .lesson__text strong {
   font-size: 1.3rem;
@@ -1263,6 +1265,10 @@ aside.letter {
 }
 /* Everything in the menu should fit without scrolling on a small window. */
 @media (max-height: 60rem) {
+  /* The goal of a lesson often lies on the ground in front of the player. */
+  .lesson {
+    bottom: 1.4rem;
+  }
   .screen--menu {
     gap: 0.75rem;
     padding: 1rem 2rem;

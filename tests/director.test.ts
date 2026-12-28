@@ -152,6 +152,25 @@ describe('director', () => {
     expect(director.bloom.at(700, 700)).toBeGreaterThan(0.9);
   });
 
+  it('offers the wheel that the player looks at, not the nearest one', () => {
+    const { director, player } = setup();
+    const wheels = director.controls.filter(({ site }) => site === 'water');
+    const middle = {
+      x: wheels.reduce((sum, { x }) => sum + x, 0) / 3,
+      z: wheels.reduce((sum, { z }) => sum + z, 0) / 3,
+    };
+    for (const wheel of wheels) {
+      const other = wheels[(wheel.index + 1) % 3]!;
+      // A bit closer to another wheel
+      player.position.x = middle.x + (other.x - middle.x) * 0.2;
+      player.position.z = middle.z + (other.z - middle.z) * 0.2;
+      player.position.y = wheel.y;
+      const { x, z } = player.position;
+      director.step(1 / 60, false, false, Math.atan2(x - wheel.x, z - wheel.z));
+      expect(director.target).toBe(wheel);
+    }
+  });
+
   it('resumes puzzles that were begun', () => {
     const data = new Map<string, string>();
     const storage: Storage = {

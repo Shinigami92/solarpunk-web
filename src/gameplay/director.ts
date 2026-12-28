@@ -233,7 +233,10 @@ export class Director {
     this.findLetters();
     const { seeds, sites, drops, rings } = this.progress;
     const { crystals } = this.gardens;
-    return seeds.size + sites.size + drops.size + rings.size + crystals > 0;
+    // After the lessons there may be a riddle in progress, even if nothing was collected yet.
+    return (
+      this.lessons.finished || seeds.size + sites.size + drops.size + rings.size + crystals > 0
+    );
   }
 
   /** Puts the whole city back to sleep, like in a new game. */
@@ -605,11 +608,18 @@ export class Director {
     this.target = undefined;
     this.prompt = '';
     let best = USE_RADIUS;
+    let rank = Infinity;
     for (const control of this.controls) {
-      const distance = Math.hypot(control.x - x, control.z - z);
-      if (distance > best || Math.abs(control.y - y) > 3) continue;
+      const [dx, dz] = [control.x - x, control.z - z];
+      const distance = Math.hypot(dx, dz);
+      if (distance > USE_RADIUS || Math.abs(control.y - y) > 3) continue;
+      // Where several stand close together, the one in view counts more than the nearest one.
+      const facing = -(dx * Math.sin(yaw) + dz * Math.cos(yaw)) / Math.max(distance, 0.3);
+      const order = distance - facing * 1.6;
+      if (order >= rank) continue;
       const prompt = this.describe(control);
       if (!prompt) continue;
+      rank = order;
       best = distance;
       this.target = control;
       this.prompt = prompt;
