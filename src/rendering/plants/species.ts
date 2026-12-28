@@ -15,6 +15,8 @@ interface Look {
   flower: readonly [first: number, second: number];
   /** Share of plants that mix all accent colours instead of their own two. */
   mixed?: number;
+  /** Hearts of the flowers are dark instead of yellow. */
+  darkHeart?: boolean;
   bark: readonly [dark: number, light: number];
   /** How much light shines through. */
   through: number;
@@ -65,7 +67,7 @@ const LOOKS: Record<PlantKind, Look> = {
     dry: 0x9b7d55,
     flower: [0xe58f9c, 0xffeae6],
     bark: [0x4d352c, 0x8f6f5e],
-    through: 1.05,
+    through: 1.4,
     roughness: 0.66,
     wind: 0.4,
     reach: [36, 125],
@@ -149,9 +151,9 @@ const LOOKS: Record<PlantKind, Look> = {
     shadow: 70,
   },
   lavender: {
-    leaf: [0x55664a, 0xa3b08a],
+    leaf: [0x5d6e52, 0xb4c09c],
     dry: 0x8c8261,
-    flower: [0x5b3f9e, 0x9f86dc],
+    flower: [0x6b4596, 0xbb9fe0],
     bark: [0x6a7050, 0x8f9a70],
     through: 0.6,
     roughness: 0.75,
@@ -173,7 +175,7 @@ const LOOKS: Record<PlantKind, Look> = {
   broom: {
     leaf: [0x46602c, 0x96ad58],
     dry: 0x8f8252,
-    flower: [0xc27d00, 0xf6c40c],
+    flower: [0xcf9a00, 0xffdc2e],
     bark: [0x4d5c2c, 0x7c8c48],
     through: 0.9,
     roughness: 0.65,
@@ -284,8 +286,9 @@ const LOOKS: Record<PlantKind, Look> = {
   poppy: {
     leaf: [0x3a5820, 0x84a044],
     dry: 0xa08a55,
-    flower: [0xe2543c, 0xff9a78],
+    flower: [0xc81e0c, 0xf4512e],
     mixed: 0.4,
+    darkHeart: true,
     bark: [0x5c7030, 0x8c9c50],
     through: 1,
     roughness: 0.65,
@@ -302,7 +305,7 @@ export const ROW = {
   dry: 2, // w: wind
   flowerA: 3, // w: share of mixed colours
   flowerB: 4, // w: 1 if single plants have copper leaves
-  barkDark: 5,
+  barkDark: 5, // w: 1 if the hearts of the flowers are dark instead of yellow
   barkLight: 6,
   reach: 7, // middle level begins, its fade, far level begins, its fade
   size: 8, // radius, height, shadow distance, impostor row or -1
@@ -349,7 +352,7 @@ export function createSpeciesTable(ranges: Record<PlantKind, ClusterRange>) {
       tint(look.dry, look.wind),
       tint(look.flower[0], look.mixed ?? 0),
       tint(look.flower[1], COPPER.has(kind) ? 1 : 0),
-      tint(look.bark[0]),
+      tint(look.bark[0], look.darkHeart ? 1 : 0),
       tint(look.bark[1]),
       new Vector4(from, from * 0.22, far, far * 0.18),
       new Vector4(radius, height, look.shadow, TREE_KINDS.indexOf(kind)),

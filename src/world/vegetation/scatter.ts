@@ -1,5 +1,6 @@
 import { paintedWalls } from '../architecture/building.ts';
 import { designBuilding, type Design } from '../architecture/styles.ts';
+import type { Quay } from '../architecture/quay.ts';
 import { CHUNK_SIZE, chunkOrigin } from '../chunks.ts';
 import type { Lot } from '../plan/buildings.ts';
 import { HALF, START, TERRAIN_HALF, WATER_LEVEL, type DistrictId } from '../plan/layout.ts';
@@ -102,7 +103,9 @@ class Site {
 
   free(x: number, z: number, space: Space, gardens = false): boolean {
     if (this.plan.streetEdge.sample(x, z) < space.street) return false;
-    if (this.plan.water.edge.sample(x, z) < space.water) return false;
+    const shore = this.plan.water.edge.sample(x, z);
+    if (shore < space.water) return false;
+    if (shore < STRIP_REACH && distanceToQuay(this.plan.quays, x, z) < 0.15) return false;
     if (this.plan.height.sample(x, z) < WATER_LEVEL + 0.25) return false;
     for (const c of CLEARINGS) {
       if (Math.abs(c.x - x) < c.radius + 3 && Math.hypot(c.x - x, c.z - z) < c.radius + 1) {
@@ -508,6 +511,14 @@ function facade(s: Scatter, lot: Lot): void {
   const painted = paintedWalls(lot);
   const design = lot.roof === 'tower' ? undefined : designBuilding(lot);
   const door = design ? doorAt(design) : 0;
+  const [left, right, back] = design?.corners ?? [0, 0, 0];
+  /** Radius of the corners at both ends of each wall, for the lower and the higher `side`. */
+  const ends = [
+    [right, left],
+    [left, back],
+    [back, back],
+    [back, right],
+  ] as const;
   for (const [i, { angle, half, span }] of walls.entries()) {
     const yaw = lot.facing + angle;
     // Nothing climbs over a mural, and the bed in front of it stays low.
@@ -516,10 +527,12 @@ function facade(s: Scatter, lot: Lot): void {
       lot.x + Math.cos(yaw) * (half + out) - Math.sin(yaw) * side,
       lot.z + Math.sin(yaw) * (half + out) + Math.cos(yaw) * side,
     ];
+    // The front of these houses has bands that swing in front of glass, with plants of their own.
+    const swings = i === 0 && design?.kind === 'waves';
     // The street side keeps its doors and windows free, so vines only climb at its corners.
     // Towers stand on columns there, so vines would climb in the air.
     const count =
-      !mural && lot.roof !== 'tower' && rng.chance(lush * (i === 0 ? 0.55 : 1))
+      !mural && lot.roof !== 'tower' && !swings && rng.chance(lush * (i === 0 ? 0.55 : 1))
         ? i === 0
           ? 1
           : Math.max(1, Math.round(span / 3))
@@ -529,12 +542,15 @@ function facade(s: Scatter, lot: Lot): void {
       const kind: PlantKind = flowering ? 'bougainvillea' : 'ivy';
       const { height, radius } = PLANT_SIZE[kind];
       const scale = rng.range(0.7, 1.05) * (i === 0 ? 0.72 : 1);
-      const reach = Math.max(0, span - radius * scale * 0.95);
-      let side = i === 0 ? (rng.chance(0.5) ? reach : -reach) : rng.range(-reach, reach);
+      // Vines need a flat wall. In front of a round corner they would hang in the air.
+      const [low, high] = ends[i]!.map((r) =>
+        Math.max(0, span - Math.max(radius * scale * 0.95, r * 0.8 + 1.1 * scale)),
+      ) as [number, number];
+      let side = i === 0 ? (rng.chance(0.5) ? high : -low) : rng.range(-low, high);
       if (i === 0) {
         // Its leaves reach 2 m to both sides. The other corner may be free if there is a door here.
         const wide = 2 * scale + DOOR;
-        if (Math.abs(side - door) < wide) side = -side;
+        if (Math.abs(side - door) < wide) side = side > 0 ? -low : high;
         if (Math.abs(side - door) < wide) continue;
       }
       const [x, z] = place(0.02, side);
@@ -549,13 +565,11 @@ function facade(s: Scatter, lot: Lot): void {
         y: Math.min(plan.height.sample(x, z), lot.y + 0.4) - 0.1,
       });
     }
-    // The roof edge of a front with swinging bands carries plants of its own.
-    const edge = i === 0 && design?.kind === 'waves' ? undefined : design;
-    if (lot.roof === 'terrace' && i % 2 === 0 && rng.chance(lush) && edge) {
+    if (lot.roof === 'terrace' && i % 2 === 0 && !swings && rng.chance(lush)) {
       for (let side = -span + 1.2; side <= span - 1.2; side += 2.1) {
         // Longer stretches with and without plants, not single gaps.
         if (noise2(lot.seed % 977, side / 3.1 + i * 7, SEED + 31) < -0.12) continue;
-        const inset = i === 0 ? frontInset(edge, side) : 0;
+        const inset = i === 0 && design ? frontInset(design, side) : 0;
         const [x, z] = place(0.04 - inset, side);
         s.add('trailing', x, z, rng, {
           yaw,
@@ -594,9 +608,9 @@ function facade(s: Scatter, lot: Lot): void {
   }
 }
 
-/** Trailing plants that hang over the walls of the canals and the river. */
+/** Trailing plants that hang over the walls of the canals and the river, and reeds below them. */
 function quayside(s: Scatter): void {
-  for (const { x, z, samples, seed, stairs } of s.site.plan.quays) {
+  for (const { x, z, samples, seed, stairs, river } of s.site.plan.quays) {
     if (!near(s, x, z, 30)) continue;
     const rng = new Random(hash(SEED + 45, Math.floor(seed * 1e6)));
     let at = 0;
@@ -630,7 +644,73 @@ function quayside(s: Scatter): void {
       }
       at -= length;
     }
+    if (!stairs) reedBed(s, samples, river, seed);
   }
+}
+
+/** Reeds stand in the water in front of the walls. The ground behind them is paved. */
+function reedBed(s: Scatter, samples: Quay['samples'], river: boolean, seed: number): void {
+  const { streetEdge } = s.site.plan;
+  const rng = new Random(hash(SEED + 47, Math.floor(seed * 1e6)));
+  for (let i = 1; i < samples.length; i++) {
+    const [ax, az, nx, nz] = samples[i - 1]!;
+    const [bx, bz] = samples[i]!;
+    const count = Math.round(Math.hypot(bx - ax, bz - az) / (river ? 0.9 : 1.1));
+    for (let k = 0; k < count; k++) {
+      const t = (k + rng.next()) / count;
+      // The boats need the rest of the width.
+      const out = river ? rng.range(0.45, 1.05) : rng.range(0.4, 0.85);
+      const scale = rng.range(0.7, 1.1) * (river ? 1 : 0.62);
+      const x = lerp(ax, bx, t) + nx * out;
+      const z = lerp(az, bz, t) + nz * out;
+      // Beds end softly, and no reed grows through a bridge.
+      const bed = noise2(x / 17, z / 17, SEED + 6) - rng.range(0, 0.12);
+      if (bed < (river ? 0.12 : 0.24) || streetEdge.sample(x, z) < 1.5) continue;
+      // Where two waters meet, the wall of the other one can be in the way.
+      if ((beforeQuay(s.site.plan.quays, x, z) ?? 1) < 0.4) continue;
+      const ground = s.site.plan.height.sample(x, z);
+      if (ground > WATER_LEVEL - 0.15) continue;
+      s.add('reed', x, z, rng, { scale, y: Math.max(ground, WATER_LEVEL - 0.45) - 0.12 });
+    }
+  }
+}
+
+/** No paved strip of a wall reaches further inland than this from the bank line. */
+const STRIP_REACH = 3.6;
+
+/** Distance to the paved strip on top of the next wall, negative on it. */
+export function distanceToQuay(quays: readonly Quay[], x: number, z: number): number {
+  let best = Infinity;
+  for (const quay of quays) {
+    if (Math.abs(quay.x - x) > 30 || Math.abs(quay.z - z) > 30) continue;
+    for (let i = 1; i < quay.samples.length; i++) {
+      const [ax, az, nx, nz, , shelf] = quay.samples[i - 1]!;
+      const [bx, bz, , , , next] = quay.samples[i]!;
+      const length = Math.hypot(bx - ax, bz - az) || 1;
+      const t = ((x - ax) * (bx - ax) + (z - az) * (bz - az)) / length ** 2;
+      const beyond = Math.max(0, -t, t - 1) * length;
+      const out = (x - ax) * nx + (z - az) * nz;
+      const across = Math.max(out, -out - lerp(shelf, next, clamp(t, 0, 1)));
+      best = Math.min(best, beyond > 0 ? Math.max(across, beyond) : across);
+    }
+  }
+  return best;
+}
+
+/** How far a place lies in front of the next wall. Undefined where the bank has no wall. */
+export function beforeQuay(quays: readonly Quay[], x: number, z: number): number | undefined {
+  let best = 8;
+  let result: number | undefined;
+  for (const quay of quays) {
+    if (Math.abs(quay.x - x) > 30 || Math.abs(quay.z - z) > 30) continue;
+    for (const [px, pz, nx, nz] of quay.samples) {
+      const distance = Math.hypot(px - x, pz - z);
+      if (distance >= best) continue;
+      best = distance;
+      result = (x - px) * nx + (z - pz) * nz;
+    }
+  }
+  return result;
 }
 
 /** A few trees around the squares, inside of their ring street. The middle stays open. */
@@ -670,7 +750,7 @@ function waterside(s: Scatter): void {
         // Willows stand in groups between the bank and the promenade.
         if (noise2(x / 45, z / 45 + side * 9, SEED + 17) < -0.12 || rng.chance(0.2)) continue;
         const scale = river ? rng.range(0.78, 1.15) : rng.range(0.55, 0.72);
-        for (const distance of river ? [2.6, 13.5, 16] : [0.8, 9.6]) {
+        for (const distance of river ? [2.6, 13.5, 16] : [3.2, 9.6]) {
           const offset = (halfWidth + distance + rng.range(-0.3, 0.6)) * side;
           const px = x - (dz / length) * offset;
           const pz = z + (dx / length) * offset;
@@ -693,10 +773,12 @@ function waterside(s: Scatter): void {
     const bed = noise2(x / 17, z / 17, SEED + 6);
     const y = height.sample(x, z);
     if (streetEdge.sample(x, z) < 0.5) return;
+    const before = beforeQuay(s.site.plan.quays, x, z);
     // Banks can be steep walls. Reeds only stand where the ground meets the water.
     const flat = y < WATER_LEVEL + 0.35 && s.site.slope(x, z) < 1.35;
     if (
       flat &&
+      before === undefined &&
       y > -0.75 &&
       edge > (river ? -3.6 : -2.4) &&
       edge < 0.7 &&
@@ -711,6 +793,7 @@ function waterside(s: Scatter): void {
       return;
     }
     const lilies = noise2(x / 13 + 40, z / 13, SEED + 7);
+    if (before !== undefined && before < 1.2) return;
     if (edge < (river ? -2.8 : -1.5) && y < -0.5 && lilies > 0.22 && rng.chance(0.3)) {
       s.add('lily', x, z, rng, { y: WATER_LEVEL + 0.02, scale: rng.range(0.7, 1.15), stretch: 1 });
     }

@@ -60,6 +60,8 @@ interface DirectLight {
 
 /** Sky light turns green on its way through the leaves, so the shade of a crown is never grey. */
 const SHADE_TINT = [1.42, 1.3, 0.66] as const;
+/** Petals throw warm light on each other. Under a blue sky they would turn grey in the shade. */
+const PETAL_TINT = [1.95, 1.58, 1.4] as const;
 /** Sun light loses blue between the leaves. Without this, crowns fade to white in a low sun. */
 const SUN_TINT = [0.66, 0.82, 0.42] as const;
 
@@ -87,7 +89,7 @@ class LeafLighting extends PhysicalLightingModel {
       builder as unknown as { context: { reflectedLight: { indirectDiffuse: V3 } } }
     ).context;
     const { indirectDiffuse } = reflectedLight;
-    const tint = mix(vec3(1.12, 1.06, 0.94), vec3(...SHADE_TINT), leafiness);
+    const tint = mix(vec3(...PETAL_TINT), vec3(...SHADE_TINT), leafiness);
     (indirectDiffuse as unknown as { assign(value: Node): void }).assign(indirectDiffuse.mul(tint));
   }
 }
@@ -228,6 +230,14 @@ export function plantColors(
   };
 }
 
+/** Yellow or dark heart of a flower. `dark` is 0 or 1. */
+export const heartColor = (dark: F, depth: F): V3 =>
+  mix(
+    mix(vec3(0.5, 0.17, 0.004), vec3(1, 0.62, 0.035), depth),
+    mix(vec3(0.012, 0.014, 0.01), vec3(0.16, 0.2, 0.06), depth),
+    dark,
+  );
+
 /** Turns a texel of the leaf textures into a colour. See the comment in painter.ts. */
 export const surfaceColor = Fn(
   ([shade, tone, petal, dark, light, flower, flowerLight, barkDark, barkLight]: [
@@ -273,7 +283,7 @@ export const coverageBoost = (uv: Node<'vec2'>, size: number): F => {
 /** 1 for cards seen from the front, 0 for cards seen from the edge, which would look like paper. */
 export const cardFacing = (): F => {
   const face = normalize(cross(dFdx(positionView), dFdy(positionView)));
-  return smoothstep(0.1, 0.46, abs(dot(face, positionViewDirection)));
+  return smoothstep(0.14, 0.5, abs(dot(face, positionViewDirection)));
 };
 
 /** Bends a normal in world space with the slope from a texture and returns it in view space. */

@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createGoals } from '../src/gameplay/goals.ts';
 import { createTowerLifts } from '../src/gameplay/towers.ts';
+import { designBuilding } from '../src/world/architecture/styles.ts';
 import { CHUNK_COUNT, chunkIndex } from '../src/world/chunks.ts';
 import { DISTRICTS, HALF, START, WATER_LEVEL } from '../src/world/plan/layout.ts';
 import { createPlan, type CityPlan } from '../src/world/plan/plan.ts';
@@ -8,7 +9,15 @@ import { CLEARINGS } from '../src/world/plan/streets.ts';
 import { footprint } from '../src/world/street/kinds.ts';
 import { PLANT_KINDS, PLANT_SIZE, TREE_KINDS } from '../src/world/vegetation/kinds.ts';
 import type { PlantKind, PlantPlacement } from '../src/world/vegetation/kinds.ts';
-import { distanceToLot, facadeHeight, scatterChunk } from '../src/world/vegetation/scatter.ts';
+import {
+  beforeQuay,
+  distanceToLot,
+  distanceToQuay,
+  doorAt,
+  facadeHeight,
+  frontInset,
+  scatterChunk,
+} from '../src/world/vegetation/scatter.ts';
 
 const WALL = new Set<PlantKind>(['ivy', 'bougainvillea', 'trailing']);
 const WATER = new Set<PlantKind>(['reed', 'lily']);
@@ -115,9 +124,54 @@ describe('vegetation', () => {
     expect(blocking).toEqual([]);
   });
 
+  it('keeps front doors free and lets plants hang from the real edge of the roof', () => {
+    const houses = plan.lots.filter(({ floors, roof }) => floors > 0 && roof !== 'tower');
+    const blocked: string[] = [];
+    const floating: string[] = [];
+    for (const lot of houses) {
+      const design = designBuilding(lot);
+      const door = doorAt(design);
+      expect(Math.abs(door)).toBeLessThan(lot.width / 2);
+      const fx = Math.cos(lot.facing);
+      const fz = Math.sin(lot.facing);
+      const key = chunkIndex(lot.z) * CHUNK_COUNT + chunkIndex(lot.x);
+      for (const { kind, x, y, z, yaw, scale } of chunks[key]!) {
+        const dx = x - lot.x;
+        const dz = z - lot.z;
+        const out = dx * fx + dz * fz - lot.depth / 2;
+        const side = dz * fx - dx * fz;
+        if (out < -1.5 || out > 1.6 || Math.abs(side) > lot.width / 2) continue;
+        if (Math.abs(Math.sin(yaw - lot.facing)) > 0.01 && WALL.has(kind)) continue;
+        if (kind === 'trailing') {
+          if (y < lot.y + facadeHeight(lot.floors) - 0.1 || out < -design.hd) continue;
+          if (design.kind === 'waves') floating.push(design.kind);
+          else if (Math.abs(out - 0.04 + frontInset(design, side)) > 0.01) floating.push('edge');
+        } else if (WALL.has(kind) && out > 0 && out < 0.05) {
+          if (Math.abs(side - door) < 2 * scale + 0.9) blocked.push(kind);
+        } else if (out > 0.05 && Math.abs(side - door) < 0.95) blocked.push(kind);
+      }
+    }
+    expect(floating).toEqual([]);
+    expect(blocked).toEqual([]);
+  });
+
   it('lets reeds stand at the water and not on the walls above it', () => {
     const reeds = all.filter(({ kind }) => kind === 'reed');
     expect(reeds.filter(({ y }) => y > WATER_LEVEL + 0.1)).toEqual([]);
+    // Behind the walls lies paving, and they would grow through it.
+    const wet = all.filter(({ kind }) => kind === 'reed' || kind === 'lily');
+    expect(wet.filter(({ x, z }) => (beforeQuay(plan.quays, x, z) ?? 1) < 0.3)).toEqual([]);
+  });
+
+  it('keeps the paved strips along the water free', () => {
+    const blocking = rooted.filter(
+      ({ kind, x, z }) =>
+        kind !== 'reed' &&
+        kind !== 'lily' &&
+        plan.water.edge.sample(x, z) < 6 &&
+        distanceToQuay(plan.quays, x, z) < 0,
+    );
+    expect(blocking).toEqual([]);
   });
 
   it('leaves the way from the start to the first seed open', () => {

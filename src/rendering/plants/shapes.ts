@@ -52,13 +52,13 @@ export class QuadList {
 
   /**
    * The threshold says how awake the plant must be before this quad unfolds. Corners go around the
-   * quad, starting at the lower left.
+   * quad, starting at the lower left. On wood, `sleeping` is the moss, from 0 to 0.5.
    */
   quad(
     corners: readonly Vec3[],
     normals: readonly Vec3[],
     uvs: readonly (readonly [number, number])[],
-    occlusion: number,
+    occlusion: number | readonly number[],
     bends: readonly number[],
     meta: {
       pivot: Vec3;
@@ -69,18 +69,18 @@ export class QuadList {
       random: number;
     },
     ball = 0,
-    sleeping = 0,
+    sleeping: number | readonly number[] = 0,
   ): void {
     for (let i = 0; i < 4; i++) {
       this.vertices.push(
         ...corners[i]!,
-        occlusion,
+        typeof occlusion === 'number' ? occlusion : occlusion[i]!,
         ...normals[i]!,
         bends[i]!,
         uvs[i]![0],
         uvs[i]![1],
         ball,
-        sleeping,
+        typeof sleeping === 'number' ? sleeping : sleeping[i]!,
       );
     }
     const { pivot, layer, kind, threshold, flutter, random } = meta;
@@ -124,7 +124,11 @@ interface Card {
   sleeping?: number;
   /** Part of the texture from the base to the tip. */
   span?: readonly [base: number, tip: number];
+  /** Light at the foot of the card as a share of that at its tip. Gives the foliage depth. */
+  foot?: number;
 }
+
+const fractionOf = (value: number): number => value - Math.floor(value);
 
 /** Wind reaches the crown more than the trunk. */
 type Bend = (p: Vec3) => number;
@@ -148,16 +152,20 @@ function emitCard(list: QuadList, card: Card, bend: Bend, grow = 1): void {
   const middle = add(base, up, h * 0.5);
   const normals = corners.map((c) => unit(add(card.soft, unit(sub(c, middle)), 0.24)));
   const [v0, v1] = card.span ?? [1, 0];
+  // Half of the cards are mirrored, so that a single picture gives two.
+  const left = !card.chained && fractionOf(card.random * 5.3) < 0.5 ? 1 : 0;
+  const foot = card.occlusion * (card.foot ?? (card.chained || card.ball ? 1 : 0.62));
+  const tip = Math.min(1, card.occlusion * (card.chained || card.ball ? 1 : 1.12));
   list.quad(
     corners,
     normals,
     [
-      [0, v0],
-      [1, v0],
-      [1, v1],
-      [0, v1],
+      [left, v0],
+      [1 - left, v0],
+      [1 - left, v1],
+      [left, v1],
     ],
-    card.occlusion,
+    [foot, foot, tip, tip],
     corners.map((c) => card.bend ?? bend(c)),
     card.ball ? { ...card, pivot: middle } : card,
     card.ball ? h / 2 : 0,
@@ -170,18 +178,37 @@ interface TubePoint {
   r: number;
 }
 
+interface TubeOptions {
+  /** Light on the wood, the same everywhere or falling from the first to the last ring. */
+  occlusion?: number | readonly [first: number, last: number];
+  threshold?: number;
+  /** Factor for the radius at an angle around the axis and a point of the path. */
+  relief?: (angle: number, point: number) => number;
+  /** Moss at a point of the surface, from 0 to 1. */
+  moss?: (p: Vec3, n: Vec3) => number;
+  /** Lets the bark go on from another tube. */
+  bark?: Bark;
+}
+
+/** How often the bark repeats around a tube, and the length at which it begins. */
+interface Bark {
+  around: number;
+  start: number;
+}
+
+/** Returns the length of the path at each of its points and the repeats around it. */
 function emitTube(
   list: QuadList,
   path: readonly TubePoint[],
   sides: number,
   layer: number,
   bend: Bend,
-  options: { occlusion?: number; threshold?: number; ridges?: number; repeat?: number } = {},
-): void {
-  const { occlusion = 0.85, threshold = -1, ridges = 0, repeat = 1 } = options;
-  const rings: { p: Vec3; n: Vec3 }[][] = [];
+  options: TubeOptions = {},
+): { around: number; along: number[] } {
+  const { occlusion = 0.85, threshold = -1, relief, moss, bark } = options;
+  const rings: { p: Vec3; n: Vec3; moss: number }[][] = [];
   let reference: Vec3 = [1, 0, 0.13];
-  let travelled = 0;
+  let travelled = bark?.start ?? 0;
   const along: number[] = [];
   for (let i = 0; i < path.length; i++) {
     const previous = path[Math.max(0, i - 1)]!.p;
@@ -193,22 +220,43 @@ function emitTube(
     if (i > 0) travelled += Math.hypot(...sub(path[i]!.p, path[i - 1]!.p));
     along.push(travelled);
     const { p, r } = path[i]!;
-    const ring: { p: Vec3; n: Vec3 }[] = [];
+    const ring: { p: Vec3; n: Vec3; moss: number }[] = [];
     for (let s = 0; s <= sides; s++) {
-      const angle = (s / sides) * Math.PI * 2;
+      const angle = ((s % sides) / sides) * Math.PI * 2;
       const n = add(
         [a[0] * Math.cos(angle), a[1] * Math.cos(angle), a[2] * Math.cos(angle)],
         b,
         Math.sin(angle),
       );
-      // Buttresses at the foot of the trunk.
-      const foot = ridges * Math.max(0, 1 - i / 2.4);
-      const radius = r * (1 + foot * Math.max(0, Math.cos(angle * 5 + 0.7)));
-      ring.push({ p: add(p, n, radius), n });
+      ring.push({ p: add(p, n, r * (relief?.(angle, i) ?? 1)), n, moss: 0 });
     }
     rings.push(ring);
   }
-  const around = Math.max(1, Math.round(path[0]!.r * 5)) * repeat;
+  // Roots and folds need the normals of the real surface.
+  if (relief) {
+    const flat = rings.map((ring, i) =>
+      ring.map(({ n }, s): Vec3 => {
+        const across = sub(ring[(s + 1) % sides]!.p, ring[(s + sides - 1) % sides]!.p);
+        const up = sub(
+          rings[Math.min(rings.length - 1, i + 1)]![s]!.p,
+          rings[Math.max(0, i - 1)]![s]!.p,
+        );
+        const normal = unit(cross(across, up));
+        return dot(normal, n) < 0 ? [-normal[0], -normal[1], -normal[2]] : normal;
+      }),
+    );
+    for (const [i, ring] of rings.entries()) {
+      for (const [s, vertex] of ring.entries()) vertex.n = flat[i]![s]!;
+    }
+  }
+  if (moss) {
+    for (const vertex of rings.flat()) vertex.moss = clamp(moss(vertex.p, vertex.n), 0, 1) * 0.5;
+  }
+  const light = (i: number): number =>
+    typeof occlusion === 'number'
+      ? occlusion
+      : lerp(occlusion[0], occlusion[1], i / (path.length - 1));
+  const around = bark?.around ?? Math.max(1, Math.round(path[Math.min(3, path.length - 1)]!.r * 5));
   for (let i = 0; i < path.length - 1; i++) {
     for (let s = 0; s < sides; s++) {
       const a = rings[i]![s]!;
@@ -229,12 +277,15 @@ function emitTube(
           [u0, v1],
           [u1, v1],
         ],
-        occlusion,
+        [light(i), light(i), light(i + 1), light(i + 1)],
         [bend(b.p), bend(a.p), bend(d.p), bend(c.p)],
         { pivot: path[i]!.p, layer, kind: WOOD, threshold, flutter: 0, random: 0.5 },
+        0,
+        moss ? [b.moss, a.moss, d.moss, c.moss] : 0,
       );
     }
   }
+  return { around, along };
 }
 
 /** A smooth path through control points, with noise so that no branch is a straight pipe. */
@@ -381,6 +432,126 @@ function crownCards(rng: Random, lobes: readonly Lobe[], options: CrownOptions):
   return result;
 }
 
+interface FoliageOptions extends CrownOptions {
+  /** Cards on each spray. */
+  spray?: number;
+  /** 1 lets the leaves lie flat like the storeys of a cherry, 0 turns them all outwards. */
+  flat?: number;
+}
+
+interface Foliage {
+  cards: Card[];
+  /** Ends of some sprays of every lobe, where the visible twigs lead to. */
+  tips: Vec3[][];
+}
+
+/**
+ * Leaf cards that sit on sprays, as on real branches: each one starts inside of its lobe, leads to
+ * the outside and carries leaves at its tip and at both sides. Between the sprays stay dark gaps.
+ */
+function foliage(rng: Random, lobes: readonly Lobe[], options: FoliageOptions): Foliage {
+  const { cards: wanted, size, layers, rise = 0.35, spray = 5, flat = 0.4 } = options;
+  const { flutter = 1, aspect = 1, curl = 0.16, stray = 0.16 } = options;
+  const areas = lobes.map(({ r }) => r[0] * r[2] + (r[0] + r[2]) * r[1]);
+  const total = areas.reduce((sum, area) => sum + area, 0);
+  const low = Math.min(...lobes.map(({ c, r }) => c[1] - r[1]));
+  const high = Math.max(...lobes.map(({ c, r }) => c[1] + r[1]));
+  const centre = lobes
+    .reduce<Vec3>((sum, { c }) => add(sum, c), [0, 0, 0])
+    .map((v) => v / lobes.length) as Vec3;
+  const heart: Vec3 = [centre[0], lerp(centre[1], low, 0.5), centre[2]];
+  const cards: Card[] = [];
+  const tips: Vec3[][] = [];
+  for (const [own, { c, r }] of lobes.entries()) {
+    const quota = Math.max(1, Math.round((wanted * areas[own]!) / total / spray));
+    const ends: Vec3[] = [];
+    const turn = rng.range(0, 7);
+    for (let i = 0, made = 0; made < quota && i < quota * 5; i++) {
+      // Even over the ball, and then around again with other angles.
+      const y = 1 - (2 * ((i % quota) + rng.range(0.1, 0.9))) / quota;
+      const a = turn + i * 2.39996 + rng.range(-0.35, 0.35);
+      const level = Math.sqrt(1 - y * y);
+      const d: Vec3 = [Math.cos(a) * level, y, Math.sin(a) * level];
+      if (y < -0.35 && rng.chance(0.5)) continue;
+      const shell = rng.chance(stray) ? rng.range(1.08, 1.36) : rng.range(0.82, 1.06);
+      const end: Vec3 = [
+        c[0] + d[0] * r[0] * shell,
+        c[1] + d[1] * r[1] * shell,
+        c[2] + d[2] * r[2] * shell,
+      ];
+      // Leaves need light. Few grow where another part of the crown shades them.
+      if (depthIn(lobes, end, own) > 0.36 && rng.chance(0.85)) continue;
+      made++;
+      ends.push(end);
+      const start: Vec3 = [
+        c[0] + d[0] * r[0] * 0.2,
+        c[1] + d[1] * r[1] * 0.2 - r[1] * 0.12,
+        c[2] + d[2] * r[2] * 0.2,
+      ];
+      const way = unit(add(sub(end, start), [0, rise * r[1] * 0.8, 0]));
+      const out = unit([d[0] / r[0], d[1] / r[1], d[2] / r[2]]);
+      const away = unit(sub(end, heart));
+      const plane = unit(
+        add(add(out.map((v) => v * (1 - flat)) as Vec3, [0, 1, 0], flat), randomUnit(rng), 0.3),
+      );
+      const across = unit(cross(way, plane));
+      const soft = unit(add(add(out, away, 0.7), [0, 1, 0], 0.2));
+      const own2 = rng.next();
+      for (let k = 0; k < spray; k++) {
+        const side = k === 0 ? 0 : k % 2 ? 1 : -1;
+        const f = k === 0 ? 0.92 : 0.86 - 0.44 * ((k - 1) / Math.max(1, spray - 2));
+        const splay = side * rng.range(0.55, 1.05);
+        const up = unit(
+          add(
+            add(way.map((v) => v * Math.cos(splay)) as Vec3, across, Math.sin(splay)),
+            randomUnit(rng),
+            0.22,
+          ),
+        );
+        const s = rng.range(size[0], size[1]) * (k === 0 ? 1.05 : 0.96);
+        const p = add(mixVec(start, end, f), up, -s * 0.36);
+        const middle = add(p, up, s * 0.55);
+        const depth = depthIn(lobes, middle, own);
+        const height = (middle[1] - low) / (high - low || 1);
+        let choice = rng.next();
+        let which = 0;
+        while (which < layers.length - 1 && choice > layers[which]!.share) {
+          choice -= layers[which++]!.share;
+        }
+        const { layer, kind, sleeping } = layers[which]!;
+        cards.push({
+          pivot: p,
+          up,
+          face: unit(add(plane, randomUnit(rng), 0.42)),
+          soft,
+          width: s * aspect,
+          height: s,
+          layer: layerId(layer),
+          kind,
+          occlusion: clamp(1.04 - depth * 1.7, 0.2, 1) * lerp(0.66, 1, smoothstep(0, 0.5, height)),
+          threshold: kind === FLOWER ? rng.range(0.62, 0.9) : rng.range(-0.75, 0.6),
+          ...(sleeping && { sleeping: layerId(sleeping) }),
+          flutter: flutter * rng.range(0.6, 1.2),
+          // Leaves of a spray share most of their tint, so that it stands out from the next one.
+          random: fractionOf(own2 + rng.range(0, 0.035)),
+          curl,
+        });
+      }
+    }
+    tips.push(ends);
+  }
+  return { cards: shuffled(rng, cards), tips };
+}
+
+/** Every level of detail takes cards from the front, so all parts of the plant must be there. */
+function shuffled(rng: Random, cards: Card[]): Card[] {
+  for (let i = cards.length - 1; i > 0; i--) {
+    const j = rng.int(0, i);
+    [cards[i], cards[j]] = [cards[j]!, cards[i]!];
+  }
+  return cards;
+}
+
 /** Writes the same cards in three densities. Fewer cards are larger, so that the mass stays. */
 function emitLevels(
   target: PlantShape,
@@ -409,86 +580,237 @@ const treeBend =
 interface TreeSpec {
   seed: number;
   height: number;
-  trunk: { radius: number; top: number; lean: number; stems?: number; bark: LayerName };
+  trunk: {
+    radius: number;
+    /** Height at which the trunk parts into its main limbs. */
+    top: number;
+    lean: number;
+    stems?: number;
+    bark: LayerName;
+    /** Depth of the folds along the trunk. */
+    folds?: number;
+    /** How far the roots spread, in radii of the trunk. */
+    roots?: number;
+    moss?: number;
+  };
   lobes: (rng: Random) => Lobe[];
-  crown: CrownOptions;
+  crown: FoliageOptions;
+  /** Limbs that leave the trunk. All others branch off from them. */
+  limbs?: number;
   middle: number;
   shadow: number;
   twigs?: number;
   wiggle?: number;
-  sides?: number;
 }
+
+/** A point of a limb with the direction in which it grows. */
+interface LimbPoint extends TubePoint {
+  d: Vec3;
+}
+
+/**
+ * A limb that leaves its parent in the direction of the parent and turns to its target step by step.
+ * It starts inside of the parent with a thick collar, so that the fork looks grown.
+ */
+function limb(
+  rng: Random,
+  from: LimbPoint,
+  to: Vec3,
+  radius: number,
+  tip: number,
+  steps: number,
+  wiggle: number,
+): LimbPoint[] {
+  const length = Math.hypot(...sub(to, from.p));
+  const straight = unit(sub(to, from.p));
+  const c1 = add(from.p, unit(add(from.d, straight, 0.55)), length * 0.38);
+  const c2 = add(to, unit(add(straight, [0, 1, 0], 0.35)), -length * 0.3);
+  const phase = [rng.range(0, 7), rng.range(0, 7)] as const;
+  const at = (t: number): Vec3 => {
+    const a = mixVec(from.p, c1, t);
+    const b = mixVec(c1, c2, t);
+    const c = mixVec(c2, to, t);
+    const p = mixVec(mixVec(a, b, t), mixVec(b, c, t), t);
+    const w = wiggle * length * Math.sin(t * Math.PI) ** 2;
+    return [
+      p[0] + Math.sin(t * 7 + phase[0]) * w,
+      p[1] + Math.sin(t * 5 + phase[1]) * w * 0.5,
+      p[2] + Math.sin(t * 6 + phase[1]) * w,
+    ];
+  };
+  return Array.from({ length: steps + 1 }, (_, i): LimbPoint => {
+    const t = (i / steps) ** 1.25;
+    const collar = 1 + 0.42 * Math.max(0, 1 - (t * length) / (radius * 4.5 + 0.01));
+    return {
+      p: at(t),
+      r: lerp(radius, tip, t ** 0.72) * collar,
+      d: unit(sub(at(Math.min(1, t + 0.02)), at(Math.max(0, t - 0.02)))),
+    };
+  });
+}
+
+/** Moss sits on one side of the trunk near the ground and on top of the lower limbs. */
+const mossOn =
+  (amount: number, height: number) =>
+  (p: Vec3, n: Vec3): number =>
+    amount *
+    (Math.max(0, 1 - p[1] / (height * 0.34)) * (0.35 + 0.65 * n[2]) +
+      Math.max(0, n[1] - 0.25) * Math.max(0, 1.1 - p[1] / (height * 0.62)));
+
+/** Heights of the rings of a trunk. Most of them are at the foot, where the roots begin. */
+const RINGS = [-0.45, -0.05, 0.09, 0.24, 0.46, 0.8, 1.3] as const;
 
 function tree(spec: TreeSpec): PlantShape {
   const rng = new Random(spec.seed);
   const target = shape();
   const bend = treeBend(spec.height);
   const lobes = spec.lobes(rng);
-  const { radius, top, lean, stems = 1, bark } = spec.trunk;
+  const { radius, top, lean, stems = 1, bark, folds = 0.05, roots = 1, moss = 0.8 } = spec.trunk;
   const layer = layerId(bark);
-  const { twigs = 5, wiggle = 0.06, sides = 9 } = spec;
+  const { twigs = 5, wiggle = 0.06, limbs = 5 } = spec;
+  const { cards, tips } = foliage(rng, lobes, spec.crown);
+  const mossy = mossOn(moss, spec.height);
+  /** Points from which more limbs can grow. */
+  const forks: LimbPoint[] = [];
+  const taken = new Set<number>();
+  const grow = (
+    from: LimbPoint,
+    index: number,
+    options: { radius: number; steps: number; sides: number; first: number; bark?: Bark },
+  ): void => {
+    const lobe = lobes[index]!;
+    taken.add(index);
+    const to = add(lobe.c, [0, -lobe.r[1] * 0.2, 0]);
+    const path = limb(rng, from, to, options.radius, radius * 0.045, options.steps, wiggle);
+    forks.push(...path.slice(options.first, -1));
+    emitTube(target.near, path, options.sides, layer, bend, {
+      occlusion: [0.9, 0.58],
+      moss: mossy,
+      ...(options.bark && { bark: options.bark }),
+    });
+    const coarse = [path[0]!, path[Math.floor(options.steps * 0.45)]!, path.at(-1)!];
+    emitTube(target.middle, coarse, 3, layer, bend, { occlusion: 0.62 });
+    const ends = tips[index]!;
+    for (let k = 0; k < Math.min(twigs, ends.length); k++) {
+      const begin = path[rng.int(Math.ceil(options.steps * 0.55), options.steps)]!;
+      const twig = limb(rng, begin, ends[k]!, Math.max(0.016, begin.r * 0.6), 0.005, 3, wiggle);
+      emitTube(target.near, twig, 3, layer, bend, { occlusion: 0.55 });
+    }
+  };
   for (let s = 0; s < stems; s++) {
     const turn = (s / stems) * Math.PI * 2 + rng.range(0, 1);
     const spread = stems > 1 ? radius * 0.75 : 0;
-    const foot: Vec3 = [Math.cos(turn) * spread, -0.55, Math.sin(turn) * spread];
-    const fork: Vec3 = [
-      Math.cos(turn) * (spread + lean),
-      top * rng.range(0.92, 1.08),
-      Math.sin(turn) * (spread + lean),
-    ];
+    const out: Vec3 = [Math.cos(turn), 0, Math.sin(turn)];
+    const high = top * rng.range(0.94, 1.06);
     const r = radius / Math.sqrt(stems);
-    const path = bough(rng, foot, fork, r, r * 0.62, 7, { lift: 0, wiggle: wiggle * 0.6 });
-    path[0]!.r *= 1.75;
-    path[1]!.r *= 1.18;
-    // Above the fork the trunk runs out between the limbs instead of ending in a flat cut.
-    const crownTip: TubePoint[] = [0.15, 0.3, 0.42].map((up, i) => ({
-      p: add(fork, [Math.cos(turn) * 0.12 * up, up * radius * 3.2, Math.sin(turn) * 0.12 * up]),
-      r: r * [0.42, 0.22, 0.03][i]!,
-    }));
-    emitTube(target.near, [...path, ...crownTip], sides, layer, bend, {
-      ridges: 0.22,
-      occlusion: 0.9,
+    const sway = rng.range(0, 7);
+    // The trunk swings a little on its way up instead of standing like a pole.
+    const axis = (y: number): Vec3 => {
+      const t = clamp(y / high, 0, 1);
+      const swing = Math.sin(t * 4.2 + sway) * wiggle * high * 0.22 * t;
+      const off = spread + lean * t ** 1.5;
+      return [out[0] * off - out[2] * swing, y, out[2] * off + out[0] * swing];
+    };
+    const heights = RINGS.map((y) => y * Math.max(0.6, radius / 0.34)).filter((y) => y < high);
+    for (let k = 1, left = heights.at(-1)!; k <= 4; k++) heights.push(lerp(left, high, k / 4));
+    const trunk = heights.map((y): LimbPoint => {
+      const t = clamp(y / high, 0, 1);
+      return {
+        p: axis(y),
+        r: r * lerp(1, 0.66, t) * (1 + 0.32 * Math.exp((-3.2 * Math.max(0, y)) / (r * 3))),
+        d: unit(sub(axis(y + 0.05), axis(y - 0.05))),
+      };
     });
-    const coarse = [path[0]!, path[2]!, path[4]!, path[7]!];
-    emitTube(target.middle, coarse, 5, layer, bend, { occlusion: 0.9 });
-    emitTube(target.shadow, [path[0]!, path[7]!], 3, layer, bend);
-    /** Points from which more limbs can grow. */
-    const forks: TubePoint[] = [];
-    for (const [i, lobe] of lobes.entries()) {
-      if (i % stems !== s) continue;
-      const to = add(lobe.c, [0, -lobe.r[1] * 0.25, 0]);
-      const main = i < stems * 5;
-      let start = path[rng.int(i < stems * 2 ? 7 : 5, 7)]!;
-      if (!main) {
-        // Smaller limbs branch off from the closest one that is not above them.
-        const way = (point: TubePoint): number =>
-          Math.hypot(...sub(to, point.p)) + Math.max(0, point.p[1] - to[1] + 0.2) * 3;
-        start = forks.reduce((best, other) => (way(other) < way(best) ? other : best));
+    const feet = Array.from({ length: 5 }, (_, k) => ({
+      angle: ((k + rng.range(-0.28, 0.28)) / 5) * Math.PI * 2,
+      size: rng.range(0.6, 1.15) * roots,
+    }));
+    const relief = (angle: number, i: number): number => {
+      const y = Math.max(0, heights[i]!);
+      const foot = Math.exp(-y / (r * 0.95));
+      let grown = 1;
+      for (const { angle: at, size } of feet) {
+        const off = Math.abs(((angle - at + Math.PI * 3) % (Math.PI * 2)) - Math.PI);
+        grown += size * foot * Math.max(0, 1 - off / 0.62) ** 1.3;
       }
-      const thick = Math.min(start.r * 0.78, r * 0.6) * (lobes.length > 16 ? 0.8 : 1);
-      const limb = bough(rng, start.p, to, thick, r * 0.05, 6, { lift: 0.13, wiggle });
-      forks.push(...limb.slice(main ? 2 : 3, 6));
-      emitTube(target.near, limb, 5, layer, bend, { occlusion: 0.62 });
-      emitTube(target.middle, [limb[0]!, limb[3]!, limb[6]!], 3, layer, bend, { occlusion: 0.6 });
-      for (let k = 0; k < twigs; k++) {
-        const d = unit(add(randomUnit(rng), [0, 0.5, 0]));
-        // Some twigs reach out of the leaves.
-        const reach = k === 0 ? 1.3 : 0.88;
-        const end: Vec3 = [
-          lobe.c[0] + d[0] * lobe.r[0] * reach,
-          lobe.c[1] + d[1] * lobe.r[1] * reach,
-          lobe.c[2] + d[2] * lobe.r[2] * reach,
-        ];
-        const from = limb[rng.int(3, 6)]!;
-        const twig = bough(rng, from.p, end, Math.max(0.018, from.r * 0.6), 0.004, 3, {
-          lift: 0.1,
-          wiggle: wiggle * 1.4,
-        });
-        emitTube(target.near, twig, 3, layer, bend, { occlusion: 0.55 });
-      }
+      const fold = Math.sin(angle * 3 + y * 0.7 + sway) + 0.6 * Math.sin(angle * 5 - y * 1.1);
+      return grown + folds * fold;
+    };
+    // A shoulder closes the trunk around the limb that goes on, or its rim would show.
+    const end = trunk.at(-1)!;
+    const closed = [...trunk];
+    for (const [up, wide] of [
+      [0.7, 0.86],
+      [1.5, 0.4],
+    ] as const) {
+      closed.push({ ...end, p: add(end.p, end.d, end.r * up), r: end.r * wide });
+      heights.push(high);
+    }
+    const { around, along } = emitTube(target.near, closed, 15, layer, bend, {
+      relief,
+      occlusion: 0.92,
+      moss: mossy,
+    });
+    // Surface roots creep away from the trunk and dive into the ground.
+    for (const { angle, size } of feet) {
+      const dir: Vec3 = [Math.cos(angle), 0, Math.sin(angle)];
+      const base = axis(0);
+      const long = r * (1.3 + 1.3 * size);
+      const side = rng.range(-0.8, 0.8);
+      const root = [0, 0.3, 0.62, 1].map((k, i): TubePoint => {
+        const at = add(base, dir, r * 0.7 + long * k);
+        const curve = side * r * k ** 2;
+        return {
+          p: [at[0] - dir[2] * curve, r * [0.42, 0.06, -0.1, -0.42][i]!, at[2] + dir[0] * curve],
+          r: r * size * [0.3, 0.3, 0.25, 0.2][i]!,
+        };
+      });
+      emitTube(target.near, root, 5, layer, bend, { occlusion: 0.8, moss: mossy });
+    }
+    const coarse = [trunk[1]!, trunk[3]!, trunk[6]!, trunk.at(-1)!];
+    emitTube(target.middle, coarse, 6, layer, bend, { occlusion: 0.9 });
+    emitTube(target.shadow, [trunk[0]!, trunk.at(-1)!], 3, layer, bend);
+
+    // The trunk goes on into the highest lobe, the other main limbs leave it below.
+    const mine = lobes.map((_, i) => i).filter((i) => i % stems === s);
+    const leader = mine.reduce((a, b) => (lobes[b]!.c[1] > lobes[a]!.c[1] ? b : a));
+    const last = trunk.at(-1)!;
+    grow({ ...trunk.at(-2)!, d: last.d }, leader, {
+      radius: last.r * 0.94,
+      steps: 7,
+      sides: 8,
+      first: 2,
+      bark: { around, start: along[trunk.length - 2]! },
+    });
+    const others = mine.filter((i) => i !== leader);
+    const count = Math.min(others.length, Math.max(2, Math.round(limbs / stems)));
+    for (let k = 0; k < count; k++) {
+      const index = others[Math.floor(((k + 0.4) * others.length) / count)]!;
+      const from = trunk[trunk.length - 1 - ((count - 1 - k) % 3)]!;
+      const { c } = lobes[index]!;
+      const toward = unit([c[0] - from.p[0], 0, c[2] - from.p[2]]);
+      grow({ ...from, d: unit(add(from.d, toward, 0.9)) }, index, {
+        radius: r * rng.range(0.4, 0.52),
+        steps: 7,
+        sides: 7,
+        first: 2,
+      });
     }
   }
-  emitLevels(target, crownCards(rng, lobes, spec.crown), bend, spec.middle, spec.shadow);
+  for (const [index, { c }] of lobes.entries()) {
+    if (taken.has(index)) continue;
+    // Smaller limbs branch off from the closest one that is not above them.
+    const way = ({ p, r }: LimbPoint): number =>
+      Math.hypot(...sub(c, p)) + Math.max(0, p[1] - c[1] + 0.3) * 2.5 + (r < radius * 0.09 ? 9 : 0);
+    const from = forks.reduce((best, other) => (way(other) < way(best) ? other : best));
+    grow(from, index, {
+      radius: clamp(from.r * 0.68, radius * 0.08, radius * 0.4),
+      steps: 5,
+      sides: 5,
+      first: 2,
+    });
+  }
+  emitLevels(target, cards, bend, spec.middle, spec.shadow);
   return target;
 }
 
@@ -530,6 +852,8 @@ function cloud(
   radius: number,
   size: [low: number, high: number],
   flat = 0.85,
+  /** Height of the widest part, from 0 to 1. */
+  waist = 0.18,
 ): Lobe[] {
   const start = rng.range(0, 7);
   return Array.from({ length: count }, (_, i) => {
@@ -539,7 +863,9 @@ function cloud(
     const y =
       lerp(base + s * flat, top - s * flat, t ** 0.9) + rng.range(-0.07, 0.07) * (top - base);
     // Wide below the middle and closing towards the top.
-    const profile = Math.sqrt(Math.max(0, 1 - (Math.max(0, t - 0.18) / 0.86) ** 2));
+    const above = Math.max(0, t - waist) / (1.04 - waist);
+    const below = Math.max(0, waist - t) / (waist * 2.4);
+    const profile = Math.sqrt(Math.max(0, 1 - above ** 2.3 - below ** 2));
     const distance = Math.max(0, radius * profile - s * 0.85) * rng.range(0.66, 1.1);
     return {
       c: [Math.cos(angle) * distance, y, Math.sin(angle) * distance],
@@ -575,7 +901,7 @@ function willow(): PlantShape {
       flutter: 1.4,
       stray: 0,
     },
-    middle: 90,
+    middle: 170,
     shadow: 40,
   });
   const bend = treeBend(height, 1.3);
@@ -626,52 +952,51 @@ function willow(): PlantShape {
   for (const [i, strand] of curtain.entries()) {
     for (const card of strand) {
       emitCard(base.near, card, bend);
-      if (i % 5 === 0) emitCard(base.middle, { ...card, width: card.width * 2.5 }, bend);
+      if (i % 4 === 0) emitCard(base.middle, { ...card, width: card.width * 2.7 }, bend);
       if (i % 14 === 0) emitCard(base.shadow, { ...card, width: card.width * 4 }, bend);
     }
   }
   return base;
 }
 
+/** Many slim plumes that lean on one trunk. Their tips stand away from it and break the outline. */
 function cypress(): PlantShape {
   const rng = new Random(303);
   const target = shape();
   const height = 12.5;
   const bend: Bend = (p) => clamp(p[1] / height, 0, 1) ** 2 * 0.6;
   const trunk = bough(rng, [0, -0.4, 0], [0, 10.5, 0], 0.24, 0.05, 5, { lift: 0, wiggle: 0.004 });
-  emitTube(target.near, trunk, 7, layerId('barkFibre'), bend, { ridges: 0.2 });
+  trunk[0]!.r *= 1.5;
+  emitTube(target.near, trunk, 9, layerId('barkFibre'), bend, {
+    relief: (angle, i) => 1 + (i < 2 ? 0.2 : 0.06) * Math.sin(angle * 4 + i),
+  });
   emitTube(target.middle, [trunk[0]!, trunk[5]!], 4, layerId('barkFibre'), bend);
   const profile = (t: number): number =>
-    1.18 * Math.min(1, (t + 0.05) * 5.5) ** 0.7 * (1 - t ** 2.3) ** 0.85 + 0.05;
-  const cards: Card[] = [];
-  const count = 2700;
-  for (let i = 0; i < count; i++) {
-    const t = (i + rng.next()) / count;
-    const y = 0.5 + t ** 0.94 * 11.6;
-    const angle = i * 2.39996;
-    // Vertical folds, as if several slim columns grew into one.
-    const fold = 0.88 + 0.13 * Math.sin(angle * 3 + y * 0.35) + 0.07 * Math.sin(angle * 7 - y);
-    const inner = rng.chance(0.14) ? rng.range(0.45, 0.8) : rng.range(0.86, 1.03);
-    const r = profile(t) * fold * inner;
-    const out: Vec3 = [Math.cos(angle), 0, Math.sin(angle)];
-    const s = rng.range(0.36, 0.66) * (t > 0.9 ? 0.75 : 1);
-    const up = unit(add([out[0] * 0.3, 1, out[2] * 0.3], randomUnit(rng), 0.3));
-    cards.push({
-      pivot: [out[0] * r, y - s * 0.45, out[2] * r],
-      up,
-      face: unit(add(out, randomUnit(rng), 0.75)),
-      soft: unit([out[0], 0.22, out[2]]),
-      width: s * 0.86,
-      height: s * 1.15,
-      layer: layerId('cypress'),
-      kind: LEAF,
-      occlusion: clamp((fold - 0.68) * 2.6, 0.32, 1) * (inner < 0.85 ? 0.45 : 1),
-      threshold: rng.range(-1, 0.4),
-      flutter: 0.35,
-      random: rng.next(),
-      curl: 0.06,
-    });
-  }
+    1.24 * Math.min(1, (t + 0.06) * 4.6) ** 0.7 * (1 - t ** 1.9) ** 0.9 + 0.04;
+  const count = 34;
+  const lobes = Array.from({ length: count }, (_, i): Lobe => {
+    const t = (i + rng.range(0.2, 0.8)) / count;
+    const angle = i * 2.39996 + rng.range(-0.3, 0.3);
+    const tall = lerp(1.75, 1.05, t) * rng.range(0.85, 1.2);
+    const wide = lerp(0.52, 0.27, t) * rng.range(0.85, 1.15);
+    const reach = Math.max(0, profile(t) - wide * 0.8);
+    return {
+      c: [Math.cos(angle) * reach, lerp(1.55, 11.5, t), Math.sin(angle) * reach],
+      r: [wide, tall, wide],
+    };
+  });
+  const { cards } = foliage(rng, lobes, {
+    cards: 2350,
+    size: [0.4, 0.68],
+    layers: [{ layer: 'cypress', share: 1, kind: LEAF }],
+    rise: 1.5,
+    spray: 4,
+    flat: 0,
+    flutter: 0.35,
+    aspect: 0.86,
+    curl: 0.06,
+    stray: 0.13,
+  });
   emitLevels(target, cards, bend, 640, 130);
   return target;
 }
@@ -680,7 +1005,7 @@ interface ShrubSpec {
   seed: number;
   height: number;
   lobes: (rng: Random) => Lobe[];
-  crown: CrownOptions;
+  crown: FoliageOptions;
   flowers?: { cards: number; size: [number, number]; layer: LayerName };
   stems?: number;
   middle: number;
@@ -692,21 +1017,29 @@ function shrub(spec: ShrubSpec): PlantShape {
   const target = shape();
   const bend = treeBend(spec.height * 1.5, 1.4);
   const lobes = spec.lobes(rng);
-  for (let i = 0; i < (spec.stems ?? 7); i++) {
+  const { cards, tips } = foliage(rng, lobes, spec.crown);
+  const bark = layerId('barkRough');
+  // Stems rise from one root, part inside of the bush and end in its twigs.
+  const stems = spec.stems ?? 7;
+  for (let i = 0; i < stems; i++) {
     const lobe = lobes[i % lobes.length]!;
-    const angle = rng.range(0, 7);
-    const path = bough(
-      rng,
-      [Math.cos(angle) * 0.08, -0.15, Math.sin(angle) * 0.08],
-      add(lobe.c, randomUnit(rng), lobe.r[0] * 0.4),
-      0.03,
-      0.012,
-      3,
-      { lift: 0.1 },
-    );
-    emitTube(target.near, path, 4, layerId('barkRough'), bend, { occlusion: 0.5 });
+    const angle = Math.atan2(lobe.c[2], lobe.c[0]) + rng.range(-0.4, 0.4);
+    const out: Vec3 = [Math.cos(angle), 0, Math.sin(angle)];
+    const thick = spec.height * rng.range(0.013, 0.02);
+    const foot: LimbPoint = {
+      p: [out[0] * 0.07, -0.12, out[2] * 0.07],
+      r: thick,
+      d: unit([out[0] * 0.5, 1, out[2] * 0.5]),
+    };
+    const path = limb(rng, foot, lobe.c, thick, thick * 0.5, 4, 0.05);
+    emitTube(target.near, path, 5, bark, bend, { occlusion: 0.62 });
+    if (i % 2 === 0) emitTube(target.middle, [path[0]!, path[2]!], 3, bark, bend);
+    const ends = tips[i % lobes.length]!;
+    for (let k = 0; k < 3 && k < ends.length; k++) {
+      const twig = limb(rng, path[3]!, rng.pick(ends), thick * 0.45, 0.003, 2, 0.05);
+      emitTube(target.near, twig, 3, bark, bend, { occlusion: 0.5 });
+    }
   }
-  const cards = crownCards(rng, lobes, spec.crown);
   if (spec.flowers) {
     const { cards: count, size, layer } = spec.flowers;
     for (const card of crownCards(rng, lobes, {
@@ -731,11 +1064,8 @@ function shrub(spec: ShrubSpec): PlantShape {
         ball: true,
       });
     }
-    // Mix the order, so that every level of detail gets its share of flowers.
-    for (let i = cards.length - 1; i > 0; i--) {
-      const j = rng.int(0, i);
-      [cards[i], cards[j]] = [cards[j]!, cards[i]!];
-    }
+    // Every level of detail gets its share of flowers.
+    shuffled(rng, cards);
   }
   emitLevels(target, cards, bend, spec.middle, spec.shadow);
   return target;
@@ -1094,52 +1424,345 @@ function lily(): PlantShape {
   return target;
 }
 
+/** A point of a leaf that is modelled as a strip: middle, half of the width and direction. */
+interface LeafPoint {
+  p: Vec3;
+  half: number;
+  /** Direction from the midrib to the right edge. */
+  side: Vec3;
+  /** Rise of both edges above the midrib, as a share of the half width. */
+  fold: number;
+}
+
+/**
+ * A long leaf as a strip that is folded along its midrib. All its parts grow from one root, so no
+ * gap opens between them.
+ */
+function emitLeaf(
+  list: QuadList,
+  points: readonly LeafPoint[],
+  options: {
+    layer: number;
+    occlusion: readonly [foot: number, tip: number];
+    threshold: number;
+    flutter: number;
+    random: number;
+    kind?: number;
+    /** Both halves show the whole texture instead of one half each. */
+    whole?: boolean;
+  },
+  bend: Bend,
+): void {
+  const { layer, occlusion, threshold, flutter, random, kind = LEAF, whole = false } = options;
+  const steps = points.length - 1;
+  const root = points[0]!.p;
+  const rows = points.map(({ p, half, side, fold }, i) => {
+    const ahead = unit(sub(points[Math.min(steps, i + 1)]!.p, points[Math.max(0, i - 1)]!.p));
+    const up = unit(cross(side, ahead));
+    const top: Vec3 = up[1] < 0 ? [-up[0], -up[1], -up[2]] : up;
+    const lift = add([0, 0, 0], top, fold * half);
+    return {
+      p,
+      left: add(add(p, side, -half), lift),
+      right: add(add(p, side, half), lift),
+      // The light sees a soft arch, with a hint of the fold.
+      nl: unit(add(top, side, 0.42 * Math.sign(fold || 1))),
+      nr: unit(add(top, side, -0.42 * Math.sign(fold || 1))),
+      n: top,
+      v: 1 - i / steps,
+      light: lerp(occlusion[0], occlusion[1], Math.min(1, (i / steps) * 1.6)),
+    };
+  });
+  const meta = { pivot: root, layer, kind, threshold, flutter, random };
+  for (let i = 0; i < steps; i++) {
+    const a = rows[i]!;
+    const b = rows[i + 1]!;
+    const light = [a.light, a.light, b.light, b.light];
+    const middle = whole ? 1 : 0.5;
+    list.quad(
+      [a.left, a.p, b.p, b.left],
+      [a.nl, a.n, b.n, b.nl],
+      [
+        [0, a.v],
+        [middle, a.v],
+        [middle, b.v],
+        [0, b.v],
+      ],
+      light,
+      [bend(a.left), bend(a.p), bend(b.p), bend(b.left)],
+      meta,
+      0,
+      -1,
+    );
+    list.quad(
+      [a.p, a.right, b.right, b.p],
+      [a.n, a.nr, b.nr, b.n],
+      [
+        [middle, a.v],
+        [1 - (whole ? 1 : 0), a.v],
+        [1 - (whole ? 1 : 0), b.v],
+        [middle, b.v],
+      ],
+      light,
+      [bend(a.p), bend(a.right), bend(b.right), bend(b.p)],
+      meta,
+      0,
+      -1,
+    );
+  }
+}
+
+/** Points of a leaf that rises from its root and arches over to its tip. */
+function arch(options: {
+  root: Vec3;
+  angle: number;
+  length: number;
+  width: number;
+  /** Angle to the ground at the root and at the tip. */
+  rise: number;
+  fall: number;
+  steps: number;
+  fold: number;
+  /** Turns the way sideways, so that no leaf lies in a plane. */
+  swerve?: number;
+  profile?: (t: number) => number;
+}): LeafPoint[] {
+  const { root, angle, length, width, rise, fall, steps, fold, swerve = 0 } = options;
+  const { profile = () => 1 } = options;
+  const points: LeafPoint[] = [];
+  let p = root;
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const pitch = lerp(rise, fall, t ** 0.85);
+    const a = angle + swerve * t;
+    const side: Vec3 = [-Math.sin(a), 0, Math.cos(a)];
+    points.push({ p, half: (width / 2) * profile(t), side, fold });
+    const flat = Math.cos(pitch);
+    p = add(p, [Math.cos(a) * flat, Math.sin(pitch), Math.sin(a) * flat], length / steps);
+  }
+  return points;
+}
+
+/** A rosette of fronds: old ones lie low, young ones stand, and in the middle some still uncurl. */
 function fern(): PlantShape {
   const rng = new Random(919);
   const target = shape();
-  const list: Card[] = [];
-  const count = 34;
-  const pieces = 3;
+  const bend: Bend = (p) => clamp(Math.hypot(p[0], p[2]), 0, 1) * 0.3;
+  const count = 19;
+  const layer = layerId('fern');
   for (let i = 0; i < count; i++) {
-    const angle = i * 2.39996 + rng.range(-0.2, 0.2);
-    const age = i / count;
-    const length = rng.range(0.75, 1.12) * lerp(1.05, 0.75, age);
-    const out: Vec3 = [Math.cos(angle), 0, Math.sin(angle)];
-    const threshold = rng.range(-0.9, 0.5);
-    const random = rng.next();
-    const occlusion = rng.range(0.75, 1);
-    let p: Vec3 = [out[0] * 0.04, -0.02, out[2] * 0.04];
-    // Each frond is a chain of cards that rises and then arches over to its tip.
-    for (let k = 0; k < pieces; k++) {
-      const climb = lerp(1.5, 3.4, age) - k * lerp(1.15, 1.35, age);
-      const up = unit([out[0], climb, out[2]]);
-      const face = unit([-out[0] * climb, 1, -out[2] * climb]);
-      const size = length / pieces;
-      list.push({
-        pivot: p,
-        up,
-        face,
-        soft: unit([out[0] * 0.5, 1, out[2] * 0.5]),
-        width: length * 0.44,
-        height: size,
-        layer: layerId('fern'),
-        kind: LEAF,
-        occlusion: occlusion * lerp(0.6, 1, k / (pieces - 1)),
-        threshold: threshold + k * 0.06,
-        flutter: 0.5 + k * 0.4,
-        random,
-        curl: 0,
-        span: [1 - k / pieces, 1 - (k + 1) / pieces],
-      });
-      p = add(p, up, size);
+    const age = i / (count - 1);
+    const angle = i * 2.39996 + rng.range(-0.25, 0.25);
+    const length = rng.range(0.86, 1.14) * lerp(1.12, 0.72, age);
+    const options = {
+      root: [Math.cos(angle) * 0.05, -0.03, Math.sin(angle) * 0.05] as Vec3,
+      angle,
+      length,
+      width: length * rng.range(0.42, 0.5),
+      rise: lerp(0.72, 1.36, age) + rng.range(-0.08, 0.08),
+      fall: lerp(-0.85, 0.1, age) + rng.range(-0.15, 0.15),
+      fold: rng.range(0.16, 0.34),
+      swerve: rng.range(-0.4, 0.4),
+    };
+    const look = {
+      layer,
+      occlusion: [0.3, lerp(0.78, 1, age)] as const,
+      threshold: rng.range(-0.9, 0.5),
+      flutter: 0.9,
+      random: rng.next(),
+    };
+    emitLeaf(target.near, arch({ ...options, steps: 5 }), look, bend);
+    if (i % 5 !== 4) {
+      emitLeaf(
+        target.middle,
+        arch({ ...options, steps: 2, width: options.width * 1.25 }),
+        look,
+        bend,
+      );
+    }
+    if (i % 3 === 0) {
+      const wide = options.width * 1.7;
+      emitLeaf(target.shadow, arch({ ...options, steps: 2, width: wide }), look, bend);
     }
   }
-  const bend: Bend = (p) => clamp(Math.hypot(p[0], p[2]), 0, 1) * 0.3;
-  for (const card of list) emitCard(target.near, card, bend);
-  for (const card of list.slice(0, 45))
-    emitCard(target.middle, { ...card, width: card.width * 1.3 }, bend);
-  for (const card of list.slice(0, 27))
-    emitCard(target.shadow, { ...card, width: card.width * 1.5 }, bend);
+  return target;
+}
+
+interface Bloom {
+  /** Middle of the flower and the direction in which it looks. */
+  at: Vec3;
+  look: Vec3;
+  size: number;
+  random: number;
+  threshold: number;
+}
+
+/** Petals as single cards around the middle. `open` is the angle between the petals and the stem. */
+function emitPetals(
+  list: QuadList,
+  { at, look, size, random, threshold }: Bloom,
+  options: { layer: LayerName; petals: number; open: number; width: number },
+  bend: Bend,
+): void {
+  const { layer, petals, open, width } = options;
+  const right = unit(cross(look, [0.3, 0.1, 1]));
+  const front = cross(right, look);
+  for (let k = 0; k < petals; k++) {
+    const angle = ((k + random) / petals) * Math.PI * 2;
+    const out = add(right.map((v) => v * Math.cos(angle)) as Vec3, front, Math.sin(angle));
+    // Petals of the second row stand a little higher.
+    const tilt = open - (k % 2) * 0.16;
+    const up = unit(add(out.map((v) => v * Math.sin(tilt)) as Vec3, look, Math.cos(tilt)));
+    const face = unit(add(look.map((v) => v * Math.sin(tilt)) as Vec3, out, -Math.cos(tilt)));
+    emitCard(
+      list,
+      {
+        pivot: at,
+        up,
+        face,
+        soft: unit(add(look, out, 0.4)),
+        width: size * width,
+        height: size,
+        layer: layerId(layer),
+        kind: FLOWER,
+        occlusion: 1,
+        threshold,
+        flutter: 0.12,
+        random,
+        curl: -0.12,
+        foot: 0.72,
+        chained: true,
+      },
+      bend,
+    );
+  }
+}
+
+/**
+ * Meadow flowers with real stems, leaves and heads. Each head looks up and a bit to its own side, so
+ * that the player looks into the flowers while walking past.
+ */
+function meadowFlowers(options: {
+  seed: number;
+  tuft: LayerName;
+  flowers: number;
+  height: readonly [number, number];
+  /** Radius of a flower. */
+  size: readonly [number, number];
+  head: 'star' | 'cup';
+}): PlantShape {
+  const { seed, tuft: tuftLayer, flowers, height, size, head } = options;
+  const rng = new Random(seed);
+  const target = shape();
+  const radius = 0.86;
+  const bend: Bend = (p) => clamp(p[1] / height[1], 0, 1) ** 1.4 * 0.75;
+  const stemLayer = layerId('barkFibre');
+  const heads: Card[] = [];
+  for (let i = 0; i < flowers; i++) {
+    const angle = i * 2.39996 + rng.range(-0.4, 0.4);
+    const r = radius * Math.sqrt((i + 0.4) / flowers);
+    const root: Vec3 = [Math.cos(angle) * r, -0.05, Math.sin(angle) * r];
+    const tall = rng.range(...height) * (1 - 0.22 * (r / radius));
+    const lean = rng.range(0.05, 0.2) * tall;
+    const own = rng.range(0, 7);
+    const at: Vec3 = [root[0] + Math.cos(own) * lean, tall, root[2] + Math.sin(own) * lean];
+    const random = rng.next();
+    const threshold = rng.range(0.62, 0.86);
+    // Flat heads would vanish from a few metres away, so most of them look to the side as well.
+    const tilt = rng.range(0.35, 1.25);
+    const look = unit([Math.cos(own) * tilt, 1, Math.sin(own) * tilt]);
+    const wide = rng.range(...size);
+    // A stem is a thin strip that bends to its flower.
+    const middle: Vec3 = [lerp(root[0], at[0], 0.32), tall * 0.55, lerp(root[2], at[2], 0.32)];
+    const side: Vec3 = [-Math.sin(own), 0, Math.cos(own)];
+    const stemPoints = [root, middle, at].map((p, k): LeafPoint => ({
+      p,
+      half: 0.0055 - k * 0.0012,
+      side,
+      fold: 0,
+    }));
+    for (let k = 0; k < 2; k++) {
+      const a = stemPoints[k]!;
+      const b = stemPoints[k + 1]!;
+      const corners = [
+        add(a.p, a.side, -a.half),
+        add(a.p, a.side, a.half),
+        add(b.p, b.side, b.half),
+        add(b.p, b.side, -b.half),
+      ];
+      const n = unit([Math.cos(own), 0.6, Math.sin(own)]);
+      target.near.quad(
+        corners,
+        [n, n, n, n],
+        [
+          [0, 0],
+          [0.05, 0],
+          [0.05, 0.3],
+          [0, 0.3],
+        ],
+        [0.55 + k * 0.25, 0.55 + k * 0.25, 0.8 + k * 0.2, 0.8 + k * 0.2],
+        corners.map(bend),
+        { pivot: a.p, layer: stemLayer, kind: WOOD, threshold: -1, flutter: 0, random: 0.5 },
+      );
+    }
+    const bloom: Bloom = { at, look, size: wide, random, threshold };
+    if (head === 'cup') {
+      emitPetals(target.near, bloom, { layer: 'petal', petals: 5, open: 0.95, width: 1.12 }, bend);
+    }
+    const front = unit(cross(look, unit(cross([0.1, 1, 0.05], look))));
+    const flat = (layer: LayerName, across: number, lift: number): Card => ({
+      pivot: add(add(at, look, lift), front, -across / 2),
+      up: front,
+      face: look,
+      soft: look,
+      width: across,
+      height: across,
+      layer: layerId(layer),
+      kind: FLOWER,
+      occlusion: 1,
+      threshold,
+      flutter: 0.12,
+      random,
+      curl: head === 'star' ? -0.1 : 0,
+      foot: 1,
+      chained: true,
+    });
+    if (head === 'star') {
+      emitCard(target.near, flat('daisyHead', wide * 2, 0), bend);
+      heads.push(flat('daisyHead', wide * 2.1, 0));
+    } else {
+      emitCard(target.near, flat('poppyHeart', wide * 0.8, wide * 0.24), bend);
+      heads.push(flat('poppyHead', wide * 2.1, wide * 0.3));
+    }
+  }
+  // Leaves and buds at the foot.
+  const leaves = QUADS_PER_CLUSTER * 2 - target.near.count;
+  for (let i = 0; i < leaves; i++) {
+    const angle = i * 2.39996 + 1;
+    const r = radius * Math.sqrt((i + 0.5) / leaves);
+    const tall = rng.range(0.55, 0.95) * height[0];
+    const turn = rng.range(0, 7);
+    const card: Card = {
+      pivot: [Math.cos(angle) * r, -0.05, Math.sin(angle) * r],
+      up: unit([Math.cos(angle) * 0.25, 1, Math.sin(angle) * 0.25]),
+      face: [Math.cos(turn), 0.1, Math.sin(turn)],
+      soft: unit([Math.cos(angle) * 0.3, 1, Math.sin(angle) * 0.3]),
+      width: tall * 1.15,
+      height: tall,
+      layer: layerId(tuftLayer),
+      kind: LEAF,
+      occlusion: rng.range(0.8, 1),
+      threshold: rng.range(-0.7, 0.5),
+      flutter: 0.8,
+      random: rng.next(),
+      curl: 0.14,
+      foot: 0.5,
+    };
+    emitCard(target.near, card, bend);
+    if (i % 3 === 0) emitCard(target.middle, card, bend, 1.5);
+  }
+  // From here on they turn to the camera, so that a meadow keeps its colour.
+  for (const card of heads) emitCard(target.middle, { ...card, ball: true }, bend);
   return target;
 }
 
@@ -1224,10 +1847,10 @@ export function buildShapes(): Record<PlantKind, PlantShape> {
       seed: 101,
       height: 14.5,
       trunk: { radius: 0.36, top: 4.6, lean: 0.35, bark: 'barkMottled' },
-      lobes: (rng) => cloud(rng, 33, 4, 14.3, 5.5, [0.225, 0.19], 0.74),
+      lobes: (rng) => cloud(rng, 34, 3.9, 14.4, 5.6, [0.215, 0.235], 0.74, 0.4),
       crown: {
-        cards: 1950,
-        size: [0.62, 1.05],
+        cards: 2050,
+        size: [0.72, 1.16],
         layers: leaf('plane'),
         flutter: 1.1,
         stray: 0.2,
@@ -1267,8 +1890,8 @@ export function buildShapes(): Record<PlantKind, PlantShape> {
           { layer: 'blossom', share: 0.82, kind: FLOWER, sleeping: 'cherryLeaf' },
           { layer: 'cherryLeaf', share: 0.18, kind: LEAF },
         ],
-        rise: 0.2,
-        inner: 0.1,
+        rise: 0.12,
+        flat: 0.5,
       },
       middle: 540,
       shadow: 120,
@@ -1293,13 +1916,14 @@ export function buildShapes(): Record<PlantKind, PlantShape> {
           0.6,
         ),
       crown: {
-        cards: 1650,
-        size: [0.54, 0.95],
+        cards: 1750,
+        size: [0.6, 1.02],
         layers: [
-          { layer: 'jacaranda', share: 0.72, kind: FLOWER, sleeping: 'jacarandaLeaf' },
-          { layer: 'jacarandaLeaf', share: 0.28, kind: LEAF },
+          { layer: 'jacaranda', share: 0.84, kind: FLOWER, sleeping: 'jacarandaLeaf' },
+          { layer: 'jacarandaLeaf', share: 0.16, kind: LEAF },
         ],
         rise: 0.4,
+        flat: 0.25,
       },
       middle: 560,
       shadow: 130,
@@ -1326,10 +1950,10 @@ export function buildShapes(): Record<PlantKind, PlantShape> {
         ),
       crown: {
         cards: 1900,
-        size: [0.44, 0.74],
+        size: [0.5, 0.84],
         layers: leaf('pine'),
-        rise: 0.75,
-        inner: 0.08,
+        rise: 0.5,
+        flat: 0.3,
         flutter: 0.5,
       },
       middle: 660,
@@ -1383,7 +2007,7 @@ export function buildShapes(): Record<PlantKind, PlantShape> {
         ),
       ],
       crown: { cards: 560, size: [0.3, 0.48], layers: leaf('laurel'), flutter: 0.6 },
-      middle: 120,
+      middle: 180,
       shadow: 40,
     }),
     hydrangea: shrub({
@@ -1401,9 +2025,9 @@ export function buildShapes(): Record<PlantKind, PlantShape> {
           ],
           0.85,
         ),
-      crown: { cards: 330, size: [0.28, 0.42], layers: leaf('laurel'), flutter: 0.5 },
+      crown: { cards: 360, size: [0.32, 0.48], layers: leaf('cherryLeaf'), flutter: 0.5 },
       flowers: { cards: 74, size: [0.24, 0.36], layer: 'hydrangea' },
-      middle: 120,
+      middle: 180,
       shadow: 36,
     }),
     oleander: shrub({
@@ -1422,8 +2046,8 @@ export function buildShapes(): Record<PlantKind, PlantShape> {
           0.95,
         ),
       crown: { cards: 420, size: [0.42, 0.66], layers: leaf('oleander'), rise: 0.7, flutter: 0.9 },
-      flowers: { cards: 90, size: [0.34, 0.5], layer: 'oleander' },
-      middle: 120,
+      flowers: { cards: 120, size: [0.36, 0.52], layer: 'oleander' },
+      middle: 174,
       shadow: 40,
       stems: 9,
     }),
@@ -1441,12 +2065,12 @@ export function buildShapes(): Record<PlantKind, PlantShape> {
     broom: tuft({
       seed: 444,
       layer: 'broom',
-      cards: 46,
-      radius: 0.5,
-      size: [1.15, 1.7],
-      aspect: 0.8,
-      lean: 0.62,
-      middle: 12,
+      cards: 58,
+      radius: 0.45,
+      size: [1.05, 1.75],
+      aspect: 0.62,
+      lean: 0.7,
+      middle: 16,
     }),
     ivy: assortment(
       [555, 556, 559].map((seed) =>
@@ -1504,25 +2128,21 @@ export function buildShapes(): Record<PlantKind, PlantShape> {
       square: true,
       flutter: 0.9,
     }),
-    daisy: tuft({
+    daisy: meadowFlowers({
       seed: 999,
-      layer: 'daisy',
-      cards: 15,
-      radius: 0.85,
-      size: [0.42, 0.66],
-      aspect: 1.2,
-      lean: 0.1,
-      middle: 6,
+      tuft: 'daisy',
+      flowers: 30,
+      height: [0.34, 0.58],
+      size: [0.042, 0.062],
+      head: 'star',
     }),
-    poppy: tuft({
+    poppy: meadowFlowers({
       seed: 1010,
-      layer: 'poppy',
-      cards: 15,
-      radius: 0.85,
-      size: [0.46, 0.74],
-      aspect: 1.1,
-      lean: 0.1,
-      middle: 6,
+      tuft: 'poppy',
+      flowers: 13,
+      height: [0.38, 0.7],
+      size: [0.058, 0.082],
+      head: 'cup',
     }),
   };
 }

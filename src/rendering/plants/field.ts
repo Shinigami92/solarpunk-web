@@ -71,6 +71,7 @@ import {
   coverageBoost,
   crossFade,
   growthOf,
+  heartColor,
   LeafMaterial,
   leafShadowPosition,
   openness,
@@ -349,7 +350,7 @@ export class PlantField {
     const vLayer = varyingProperty('float', 'plantLayer');
     const vNormal = varyingProperty('vec3', 'plantNormal');
     const vSurface = varyingProperty('vec4', 'plantSurface'); // occlusion, kind, through, roughness
-    const vOpen = varyingProperty('float', 'plantOpen'); // open flowers
+    const vOpen = varyingProperty('vec2', 'plantOpen'); // open flowers, dark hearts
     const vColors = Array.from({ length: 6 }, (_, i) => varyingProperty('vec3', `plantColor${i}`));
 
     const material = new LeafMaterial();
@@ -457,14 +458,15 @@ export class PlantField {
             v0.w,
             kind,
             speciesRow(table, species, ROW.leafDark).w,
-            speciesRow(table, species, ROW.leafLight).w,
+            // Wood is always rough, so it brings its moss instead.
+            select(wood, v2.w.mul(2), speciesRow(table, species, ROW.leafLight).w),
           ),
         );
         const d = plantDistance(root, this.eye as unknown as V3).div(detail);
         const middle = crossFade(d as unknown as F, near.x, near.y, seed);
         const far = crossFade(d as unknown as F, near.z, near.w, seed);
         const isNear = float(cluster).lessThan(speciesRow(table, species, ROW.clusters).z);
-        vOpen.assign(openness(grown));
+        vOpen.assign(vec2(openness(grown), speciesRow(table, species, ROW.barkDark).w));
         // Twigs of both levels take turns. Those that are not shown have no size.
         const rank = select(wood, float(0.5), fract(q1.w.mul(13.7)).mul(0.98).add(0.01));
         const shown = select(
@@ -492,9 +494,13 @@ export class PlantField {
 
     const surface = vSurface as unknown as V4;
     const isCard = surface.y.greaterThan(LEAF - 0.5);
-    const open = vOpen as unknown as F;
+    const open = vOpen.x as unknown as F;
     material.maskNode = Fn(() => {
-      const cover = texel.a.mul(coverageBoost(uv, 512)).mul(mix(0.35, 1, cardFacing()));
+      // The boost must not bring back cards that are seen from the edge.
+      const cover = texel.a
+        .mul(coverageBoost(uv, 512))
+        .min(1)
+        .mul(mix(0.3, 1, cardFacing()));
       // Closed flowers are not there yet. Their random value lets them open one by one.
       const petal = texel.b.greaterThan(texel.a.mul(0.5));
       const closed = petal.and(open.lessThanEqual(texel.g.div(max(texel.a, 0.01)).mul(0.9)));
@@ -518,6 +524,17 @@ export class PlantField {
         select(isCard, mix(barkDark, dark, 0.8).mul(0.9), barkDark) as unknown as V3,
         select(isCard, mix(barkLight, dark, 0.8).mul(0.9), barkLight) as unknown as V3,
       ).toVar();
+      // Moss fills the furrows of the bark first.
+      const moss = smoothstep(
+        0.42,
+        0.7,
+        surface.w.add(plain.y.sub(0.5).mul(0.5)).sub(plain.x.mul(2.2)).add(0.12),
+      );
+      const green = mix(dark, light, plain.y.mul(0.7)).mul(vec3(0.95, 0.98, 0.7));
+      mixed.assign(mix(mixed, green, select(isCard, float(0), moss.mul(0.8))));
+      const heart = smoothstep(0.94, 0.98, plain.y).mul(smoothstep(0.5, 0.7, plain.z));
+      const knob = plain.x.sub(0.3).div(0.6).clamp() as unknown as F;
+      mixed.assign(mix(mixed, heartColor(vOpen.y as unknown as F, knob), heart));
       const through = mix(vec3(1.25, 1.12, 0.42), vec3(1.05, 0.95, 0.95), plain.z);
       const leaf = select(isCard, plain.z.oneMinus(), float(0)) as unknown as F;
       setLeafLight(

@@ -11,7 +11,6 @@ import {
   uint,
   varying,
   varyingProperty,
-  vec2,
   vec3,
   vec4,
 } from 'three/tsl';
@@ -178,7 +177,7 @@ function bakeImpostors(
 
   const leaf = attribute<'vec4'>('leaf', 'vec4');
   const surface = attribute<'vec4'>('surface', 'vec4');
-  const positionInView = varyingProperty('vec2', 'vBakeCorner');
+  const positionInView = varyingProperty('vec3', 'vBakeCorner'); // place in the view, height
   const material = new NodeMaterial();
   material.side = DoubleSide;
   material.vertexNode = Fn(() => {
@@ -208,14 +207,15 @@ function bakeImpostors(
     const depth = flat.mul(elevation.cos()).add(p.y.mul(elevation.sin()));
     const u = float(column).add(x.mul(0.5).add(0.5)).div(columns);
     const w = row.add(y.mul(-0.5).add(0.5)).div(TREE_KINDS.length);
-    positionInView.assign(vec2(x, y));
+    positionInView.assign(vec3(x, y, positionGeometry.y));
     const near = depth.div(renderer.reversedDepthBuffer ? 64 : -64).add(0.5);
     return vec4(u.mul(2).sub(1), w.mul(-2).add(1), near, 1);
   })();
   const uv = varying(leaf.xy, 'vBakeUv');
   const layer = varying(leaf.z, 'vBakeLayer').setInterpolation('flat', 'first' as never);
   const soft = varying(surface, 'vBakeSurface');
-  // Roots reach below the view of their tree and must not appear in the next one.
+  // Roots reach below the view of their tree and must not appear in the next one. In their own view
+  // the buried ends would look like a flat foot.
   const texel = texture(textures.shade, uv).depth(
     layer.add(0.5).toInt(),
   ) as unknown as Node<'vec4'>;
@@ -223,6 +223,7 @@ function bakeImpostors(
     texel.a
       .lessThan(0.42)
       .or(positionInView.x.abs().max(positionInView.y.abs()).greaterThan(0.985))
+      .or(positionInView.z.lessThan(-0.06))
       .discard();
     return vec4(texel.rgb.div(texel.a.max(0.01)).clamp(), 1);
   })();

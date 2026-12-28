@@ -74,7 +74,7 @@ import { CELL, SIDE, stampSegment } from '../../world/plan/raster.ts';
 import { buildTracks, GAUGE, TRACK } from '../../world/life/tram.ts';
 import { floorRadius } from '../../world/street/place.ts';
 import { fieldsAt, HEX_SIZE, hexagons, PLANTED_HEX } from '../paving.ts';
-import { distanceToLot, grassGrowth } from '../../world/vegetation/scatter.ts';
+import { distanceToLot, distanceToQuay, grassGrowth } from '../../world/vegetation/scatter.ts';
 import { sway } from '../wind.ts';
 import { growthOf, LeafMaterial, setLeafLight } from './shading.ts';
 
@@ -193,6 +193,14 @@ function groundTexture(plan: CityPlan): DataTexture {
   for (let i = 0; i < SIDE * SIDE; i++) {
     data[i * 2] = height.data[i]!;
     data[i * 2 + 1] = Math.min(20, streetEdge.data[i]! - 0.15, water.edge.data[i]! - 0.7);
+  }
+  // The walls along the water have a paved strip on top, and blades would grow through it.
+  for (const quay of plan.quays) {
+    stamp(quay.x, quay.z, 24, (cell, x, z) => {
+      const shore = water.edge.data[cell]!;
+      if (shore < -1 || shore > 6) return;
+      data[cell * 2 + 1] = Math.min(data[cell * 2 + 1]!, distanceToQuay([quay], x, z) - 0.05);
+    });
   }
   const result = new DataTexture(data, SIDE, SIDE, RGFormat, FloatType);
   result.minFilter = result.magFilter = NearestFilter;
