@@ -3,7 +3,7 @@ import {
   DataTexture,
   Light,
   LinearFilter,
-  RedFormat,
+  RGFormat,
   UnsignedByteType,
   type Node,
   type NodeBuilder,
@@ -35,8 +35,8 @@ import { bakeLampLight } from '../world/street/lamps.ts';
 import { fieldsAt } from './paving.ts';
 
 /**
- * The light of all street lamps and windows at once, and that of the water. It is baked into a map of the city, so that thousands of
- * lamps cost one texture lookup.
+ * The light of all street lamps and windows at once, and that of the water. It is baked into a map
+ * of the city, so that thousands of lamps cost one texture lookup.
  */
 export class LampLight extends Light {
   readonly map: DataTexture;
@@ -56,13 +56,16 @@ export class LampLight extends Light {
     this.awake = awake;
     this.dusk = dusk;
     const garlands = furniture.filter(({ kind }) => kind === 'garland');
-    this.map = new DataTexture(
-      bakeLampLight(lamps, lots, garlands),
-      SIDE,
-      SIDE,
-      RedFormat,
-      UnsignedByteType,
-    );
+    // Apart from each other, because the windows of a street add up to one long bright band, in
+    // which the pools below the lamps would drown.
+    const pools = bakeLampLight(lamps);
+    const rooms = bakeLampLight([], lots, garlands);
+    const data = new Uint8Array(SIDE * SIDE * 2);
+    for (let i = 0; i < SIDE * SIDE; i++) {
+      data[i * 2] = pools[i]!;
+      data[i * 2 + 1] = rooms[i]!;
+    }
+    this.map = new DataTexture(data, SIDE, SIDE, RGFormat, UnsignedByteType);
     this.map.unpackAlignment = 1;
     this.map.minFilter = this.map.magFilter = LinearFilter;
     this.map.needsUpdate = true;
@@ -131,25 +134,42 @@ class LampLightNode extends AnalyticLightNode<LampLight> {
   override setup(builder: NodeBuilder): undefined {
     const { map, fields, awake, dusk, strength } = this.light as LampLight;
     const place = positionWorld.xz;
-    const pool = texture(map, place.add(TERRAIN_HALF + CELL / 2).div(SIDE * CELL)).r;
+    const lit = texture(map, place.add(TERRAIN_HALF + CELL / 2).div(SIDE * CELL)).toVar();
     const field = fieldsAt(fields, place).toVar();
     const above = positionWorld.y.sub(field.z);
     // Bright below the leaves of the lamps, fading out above them.
     const height = exp(max(above.sub(3.4), 0).div(-2.6));
     const facing = mix(float(0.42), float(1), normalWorld.y.mul(0.5).add(0.5));
-    const irradiance = vec3(1, 0.64, 0.32)
-      // Bright pools below the lamps, with blue evening between them.
-      .mul(pow(pool, 2.1))
+    const evening = smoothstep(0.35, 0.95, dusk).toVar();
+    // Streets lie deep between the houses. The pink of the evening sky hardly gets down to them, so
+    // the ground between the lamps is blue. Occlusion is the only way to dim the light of the sky
+    // from here. It also dims what is added below, so that is divided by it.
+    const deep = exp(max(above.sub(1.5), 0).div(-6))
+      // Meadows and the beach lie open below the sky and keep its colours.
+      .mul(smoothstep(16, 4, field.x))
+      .mul(evening)
+      .toVar();
+    const sky = mix(float(1), 0.44, deep).toVar();
+    // Bright pools below the lamps, and a little light from the windows along the houses.
+    const irradiance = vec3(1, 0.55, 0.2)
+      .mul(pow(lit.r, 2).mul(30))
+      .add(vec3(1, 0.6, 0.32).mul(pow(lit.g, 1.5).mul(1.6)))
       .mul(height)
       .mul(facing)
       .mul(mix(0.6, 1.05, awake))
-      .mul(smoothstep(0.35, 0.95, dusk))
+      .mul(evening)
       .mul(strength)
-      .mul(14);
-    const { irradiance: total } = (
-      builder as unknown as { context: { irradiance: { addAssign(value: Node): void } } }
+      .add(vec3(0.21, 0.5, 1.05).mul(deep).mul(facing));
+    const { irradiance: total, ambientOcclusion } = (
+      builder as unknown as {
+        context: {
+          irradiance: { addAssign(value: Node): void };
+          ambientOcclusion: { mulAssign(value: Node): void };
+        };
+      }
     ).context;
-    total.addAssign(irradiance);
+    ambientOcclusion.mulAssign(sky);
+    total.addAssign(irradiance.div(sky));
     // By day, the towers of the centre send some sun into the streets below.
     const tall = smoothstep(560, 330, place.length())
       .mul(smoothstep(0.55, 0.1, dusk))
