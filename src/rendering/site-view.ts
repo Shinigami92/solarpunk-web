@@ -65,8 +65,10 @@ import { cable, DOWNWIND, MAST, PENNANT_TOP, PENNANTS } from '../world/sites/win
 import type { Furniture } from '../world/street/furniture.ts';
 import type { Vec3 } from '../world/surface.ts';
 import { addHub, BasinView } from './basins.ts';
+import { Blossoms } from './blossoms.ts';
 import { Currents, LOOK } from './currents.ts';
 import { ceramic, glowing, merged, metal, PALETTE, turned, wing } from './kit.ts';
+import { NEAR_LAYER } from './layers.ts';
 import { hexagons } from './paving.ts';
 import { gust, windTime } from './wind.ts';
 
@@ -134,6 +136,8 @@ export class SiteView {
   /** Shows on the ground where the head of the turbine looks to, because it is far above. */
   private readonly compass = new Object3D();
   private readonly rotor = new Object3D();
+  /** Great flower on the tower of the solar array. It opens when the light gets there. */
+  private readonly lotus: Blossoms;
   private readonly waterPlace: Vector3;
   private readonly basins: BasinView;
   private spin = 0;
@@ -168,6 +172,22 @@ export class SiteView {
     this.wheels = this.createWheels();
     this.createTurbine();
     this.createPennants();
+    const sun = this.place('solar');
+    this.lotus = new Blossoms(
+      [
+        { size: 5, hue: 0.1, low: -2.2 },
+        { size: 8.5, hue: 0.95, low: -0.4 },
+      ].map(({ size, hue, low }) => ({
+        x: sun.x + 19.5,
+        y: sun.y + LIFT + LANTERN - low,
+        z: sun.z - 13,
+        size,
+        hue,
+      })),
+      900,
+    );
+    this.lotus.mesh.layers.set(NEAR_LAYER);
+    this.group.add(this.lotus.mesh);
     // Everything has to stand in its place before the renderer measures it.
     this.update(0);
   }
@@ -355,7 +375,7 @@ export class SiteView {
         look: LOOK.pulses,
       });
     }
-    // Arrow of light from the gate to the mast
+    // Line of light from the gate to the mast
     const d = Math.cos(WIND_FROM);
     const e = Math.sin(WIND_FROM);
     flow.ribbon(
@@ -763,15 +783,15 @@ export class SiteView {
     };
     // An arrow head, and an arc behind it that stays readable from the side.
     const arrow = new Shape([
-      new Vector2(4.55, 0),
-      new Vector2(3.72, 0.62),
-      new Vector2(3.9, 0),
-      new Vector2(3.72, -0.62),
+      new Vector2(10.1, 0),
+      new Vector2(8.2, 1.3),
+      new Vector2(8.6, 0),
+      new Vector2(8.2, -1.3),
     ]);
     compass.add(
       flat(new ShapeGeometry(arrow)),
-      flat(new RingGeometry(3.45, 3.62, 40, 1, -0.5, 1)),
-      flat(new RingGeometry(3.45, 3.52, 72)),
+      flat(new RingGeometry(7.6, 7.95, 40, 1, -0.4, 0.8)),
+      flat(new RingGeometry(7.6, 7.68, 96)),
     );
     this.group.add(compass);
   }
@@ -814,7 +834,7 @@ export class SiteView {
   refresh(now = false): void {
     const { director, flows } = this;
     const { progress } = director;
-    this.refreshSolar();
+    this.refreshSolar(now);
 
     const { wind, water, tram, vine } = director;
     wind.clamps.forEach((open, i) => flows.wind.set(`clamp-${i}`, open));
@@ -852,7 +872,7 @@ export class SiteView {
     if (now) for (const flow of Object.values(flows)) flow.finish();
   }
 
-  private refreshSolar(): void {
+  private refreshSolar(now: boolean): void {
     const { director, flows, beams } = this;
     const { source, mirrors, target } = director.solar;
     const { path, solved } = director.solar.trace();
@@ -864,7 +884,9 @@ export class SiteView {
       flows.solar.set(`solar-${i}`, order[i] === i && order[i + 1] === i + 1),
     );
     flows.solar.set('sun', true, 1.3);
-    flows.solar.set('tower', solved);
+    flows.solar.set('tower', solved || director.progress.sites.has('solar'));
+    const awake = director.progress.sites.has('solar');
+    for (const i of [0, 1]) this.lotus.set(i, awake, now);
     // One beam from mirror to mirror, and the last one to where the light ends
     const y = director.controls.find(({ site }) => site === 'solar')!.y + LIFT + BEAM;
     const corners = path.filter(
@@ -907,7 +929,8 @@ export class SiteView {
     });
   }
 
-  update(delta: number): void {
+  update(delta: number, player = { x: 0, z: 0 }): void {
+    this.lotus.update(delta, player.x, player.z);
     const { director, mirrors, pointers, valves, levers, matrix, spot, turn, size } = this;
     const { progress, solar, tram, water, wind } = director;
     for (const flow of Object.values(this.flows)) flow.update(delta);

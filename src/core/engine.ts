@@ -5,9 +5,10 @@ import { CONFIG } from '../config.ts';
 import { CameraRig } from '../player/camera.ts';
 import { Input } from '../player/input.ts';
 import { Physics } from '../player/physics.ts';
+import { Player } from '../player/player.ts';
+import { Cinema, freeWay } from '../player/cinema.ts';
 import { PhotoCamera } from '../player/photo.ts';
 import { PortSolids } from '../player/port.ts';
-import { Player } from '../player/player.ts';
 import { City } from '../world/city.ts';
 import { Director } from '../gameplay/director.ts';
 import { BLOOM_RADIUS, createGoals } from '../gameplay/goals.ts';
@@ -225,6 +226,12 @@ export async function createGame(
       sound.audio.seed(director.progress.grown);
       toast('A seed has grown', `You carry ${director.progress.carried} now.`);
     },
+    numb: () => {
+      const now = performance.now();
+      if (now - missedAt < 20000) return;
+      missedAt = now;
+      toast('You sense nothing yet', 'Wake the solar array first. Its light finds seeds for you.');
+    },
     needSeed: () => {
       sound.audio.needSeed();
       toast('You carry no seed', 'Look for a golden glow, or collect sun drops.');
@@ -277,7 +284,8 @@ export async function createGame(
     sense: (seeds) => {
       sound.audio.sense();
       if (seeds.length > 0) effects.sense.value = 1;
-      toast(seeds.length > 0 ? `${seeds.length} seeds nearby` : 'No seeds nearby');
+      const count = seeds.length;
+      toast(count > 0 ? `${count} ${count === 1 ? 'seed' : 'seeds'} nearby` : 'No seeds nearby');
     },
     ring: ({ id, index, x, y, z }, first, complete) => {
       sky.flash(id);
@@ -303,6 +311,7 @@ export async function createGame(
     },
     finale: () => {
       day.finish();
+      if (!rig.reducedMotion) cinema.start(freeWay(player.position, high));
       life.crowd.celebrate(0, 0, 1500, 125);
       // Three waves leave the central tower, one after the other.
       [0xffc062, 0x6dffb8, 0xff8fa8].forEach((color, i) => {
@@ -325,7 +334,13 @@ export async function createGame(
       if (over) toast('Nothing left to solve', `The ${spec.name} bows to you.`, true);
       else if (extra > 0) toast('Solved', 'The garden thanks you with a seed.');
       else if (done) toast(`${spec.name} shines`, 'Harder riddles follow, if you like.', true);
-      else toast('Light crystal', `You have ${crystals}. Open the pause menu to spend them.`);
+      else
+        toast(
+          'Light crystal',
+          crystals === 1
+            ? 'Your first one. The pause menu shows what it can teach you.'
+            : `You have ${crystals}. The pause menu shows what they can teach you.`,
+        );
     },
     helped: (garden, mirror) => {
       if (mirror === undefined) {
@@ -344,7 +359,11 @@ export async function createGame(
     lesson: (_, last) => {
       sound.audio.seed(last ? 6 : 2);
       if (last)
-        toast('The city is yours', 'Five sites wait for you. The compass shows the way.', true);
+        toast(
+          'The city is yours',
+          'The golden mark suggests what to do next. Or go wherever you like.',
+          true,
+        );
     },
     gear: (gear) => {
       sound.audio.bloomFull();
@@ -600,6 +619,12 @@ export async function createGame(
     statsAt = now;
   };
 
+  const cinema = new Cinema();
+  /** What the camera has to fly around when it rises. */
+  const high = city.plan.lots
+    .filter(({ floors }) => floors > 5)
+    .map(({ x, y, z, width, depth }) => ({ x, y, z, reach: Math.hypot(width, depth) / 2 }));
+  const lessonsOver = (): boolean => director.lessons.finished;
   let debug: DebugApi | undefined;
   let forcedDusk: number | undefined;
   const photo = new PhotoCamera({
@@ -649,25 +674,21 @@ export async function createGame(
 
   const publishHud = (now: number): void => {
     if (!running) return;
-    const { lessons, lessonGoal } = director;
+    const { lessons, goal } = director;
     const { x: px, y: py, z: pz } = player.position;
     // One goal is enough while the player learns.
-    const hints: { kind: string; x: number; z: number; distance: number }[] = lessons.finished
-      ? director.hints()
-      : lessonGoal
-        ? [
-            {
-              kind: 'goal',
-              ...lessonGoal,
-              distance: Math.hypot(lessonGoal.x - px, lessonGoal.z - pz),
-            },
-          ]
-        : [];
+    const hints: { kind: string; x: number; z: number; distance: number }[] = [
+      ...(goal ? [{ kind: 'goal', ...goal, distance: Math.hypot(goal.x - px, goal.z - pz) }] : []),
+      // One goal is enough while the player learns.
+      ...(lessons.finished
+        ? director.hints().filter(({ x, z }) => !goal || Math.hypot(x - goal.x, z - goal.z) > 1)
+        : []),
+    ];
     const marks: CompassMark[] = hints.map(({ kind, x, z, distance }) => {
       const angle = input.yaw - Math.atan2(px - x, pz - z);
       return { kind, distance, bearing: Math.atan2(Math.sin(angle), Math.cos(angle)) };
     });
-    events.emit('compass', { yaw: input.yaw, marks, goal: goalMark(camera, lessonGoal, py) });
+    events.emit('compass', { yaw: input.yaw, marks, goal: goalMark(camera, goal, py) });
     if (now - hudAt < 100) return;
     hudAt = now;
     const { progress } = director;
@@ -707,6 +728,7 @@ export async function createGame(
         step: lessons.step,
         steps: LESSONS.length,
       },
+      scene: cinema.running,
       device: input.device,
       crystals: progress.crystals,
       riddle,
@@ -799,6 +821,10 @@ export async function createGame(
         if (input.device === 'gamepad' && intent.bicycle) input.onCamera('light');
         continue;
       }
+      if (cinema.running) {
+        if (intent.interact || intent.jump) cinema.skip();
+        continue;
+      }
       player.step(CONFIG.loop.step, intent, input.yaw, input.pitch);
       director.step(
         CONFIG.loop.step,
@@ -814,6 +840,7 @@ export async function createGame(
       photo.update(camera, player.position, input.yaw, input.pitch, step);
       publishPhoto();
     }
+    if (running) cinema.update(camera, delta / 1000, { yaw: input.yaw, pitch: input.pitch });
     if (intro > 0) {
       if (running) intro = Math.max(0, intro - delta / 2600);
       rig.rise(intro, now / 1000);
@@ -826,7 +853,7 @@ export async function createGame(
       camera.position.z,
       player.mode === 'lift' && !photo.on,
     );
-    gear.group.visible = !photo.on;
+    gear.group.visible = !photo.on && !cinema.running;
     gear.update(camera, player, input.yaw, Math.min(delta / 1000, 0.1));
     drops.update(step);
     motion.update(player, Math.min(delta / 1000, 0.1), rig.reducedMotion);
@@ -841,9 +868,17 @@ export async function createGame(
       camera.position.z,
       target && 'site' in target && target.site === 'riddle' ? target.id : '',
     );
-    beacon.update(running ? delta / 1000 : 0, director.lessonGoal, player.position);
+    // The column of light helps where no street leads to the goal.
+    const guided = !lessonsOver() || director.objective?.goal === 'blossom';
+    beacon.update(
+      running ? delta / 1000 : 0,
+      guided && !photo.on ? director.goal : undefined,
+      player.position,
+    );
     publishHud(now);
-    if (letters[0] && (letters[0].wait -= step) <= 0) {
+    // Nobody reads in the air.
+    const calm = player.grounded || player.cabin?.inside;
+    if (calm && letters[0] && (letters[0].wait -= step) <= 0) {
       const { id, title, text, where } = letters.shift()!.letter;
       if (letters[0]) letters[0].wait = readingTime({ text });
       events.emit('letter', { id, title, text, where });

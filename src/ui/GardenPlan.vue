@@ -33,6 +33,9 @@ const arrow = computed(() => {
   const { x, z, yaw } = props.plan.player;
   return `translate(${at(x)} ${at(z)}) rotate(${(-yaw * 180) / Math.PI})`;
 });
+const coloured = computed(() =>
+  props.plan.pieces.some(({ kind, color }) => kind === 'flower' && color !== 7),
+);
 /** Signs that this level needs an explanation for. */
 const legend = computed(() => {
   const kinds = new Set(props.plan.pieces.map(({ kind }) => kind));
@@ -122,11 +125,14 @@ const legend = computed(() => {
             :stroke="COLORS[piece.color]"
             :fill="COLORS[piece.color]"
           />
-          <text y="3.4" :class="{ lit: piece.lit }">{{ NAMES[piece.color] }}</text>
+          <text v-if="coloured" y="3.4" :class="{ lit: piece.lit }">{{ NAMES[piece.color] }}</text>
         </template>
       </g>
       <path :transform="arrow" d="M0 -6L4 5L0 2.8L-4 5Z" class="plan__player" />
     </svg>
+    <p v-if="!plan.solved" class="plan__goal">
+      Bring light to every flower{{ coloured ? ', in the colour of its letter' : '' }}.
+    </p>
     <p v-if="plan.solved" class="plan__hint">All flowers are open.</p>
     <p v-else class="plan__hint">{{ plan.hint }}</p>
     <p v-if="plan.helps" class="plan__help">

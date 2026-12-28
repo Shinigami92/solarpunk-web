@@ -6,6 +6,8 @@ const NIGHT = 240;
 const SUNRISE = 60;
 const DAY = 300;
 const CYCLE = SUNSET + NIGHT + SUNRISE + DAY;
+/** How late it is after each restored site. The last one brings the evening itself. */
+const STORY = [0, 0.14, 0.32, 0.52, 0.7] as const;
 /** Seconds of a whole change when the player chooses another time of day. */
 const TURN = 9;
 
@@ -49,8 +51,11 @@ export class DayCycle {
     };
     if (time === 'day' || time === 'evening') return to(time === 'day' ? 0 : 1, TURN);
     if (time === 'cycle') return to(phase(this.clock), TURN);
-    // Early sites move the light so slowly that nobody sees it happen.
-    if (this.since === undefined) return to(sites * 0.055, this.value > 0.3 ? TURN : 100);
+    // Every site moves the light so slowly that nobody sees it happen.
+    if (this.since === undefined) {
+      const goal = STORY[Math.min(sites, STORY.length - 1)]!;
+      return to(goal, this.value > goal + 0.01 ? TURN : 150);
+    }
     const falling = this.since < SUNSET ? Math.max(this.value, phase(this.since)) : 0;
     return to(falling || phase(this.since), TURN);
   }

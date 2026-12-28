@@ -2,6 +2,7 @@ import {
   BoxGeometry,
   Color,
   CylinderGeometry,
+  DoubleSide,
   Euler,
   Group,
   InstancedBufferAttribute,
@@ -30,6 +31,7 @@ const UP = new Vector3(0, 1, 0);
 /** Metres up to which seeds and the stone bowls are drawn. */
 const SEED_REACH = 260;
 const HEART_REACH = 320;
+const CABIN_REACH = 230;
 const GOLDEN = 0.618034;
 
 /** Everything the player can collect, plant or use. */
@@ -47,6 +49,9 @@ export class GoalView {
   private readonly shafts: { pads: NearInstances; lines: InstancedMesh; power: Float32Array };
   private readonly rungs: NearInstances;
   private readonly cabin: Group;
+  /** Cabins that wait at the foot of the towers whose lifts have power. */
+  private readonly waiting: readonly InstancedMesh[];
+  private readonly nearTowers: NearPlaces;
   private readonly matrix = new Matrix4();
   private readonly spot = new Vector3();
   private readonly turn = new Quaternion();
@@ -57,6 +62,9 @@ export class GoalView {
   /** True when a stone flower has changed. */
   private stale = true;
   private time = 0;
+  /** True when a cabin came or went. */
+  private moved = true;
+  private riding = false;
 
   constructor(director: Director) {
     this.director = director;
@@ -100,6 +108,11 @@ export class GoalView {
     this.nearHearts = new NearPlaces(goals.hearts, HEART_REACH);
     this.shafts = this.addTowerLifts();
     this.cabin = this.createCabin();
+    this.waiting = this.createWaiting();
+    this.nearTowers = new NearPlaces(
+      director.towers.map(({ foot }) => foot),
+      CABIN_REACH,
+    );
     this.sites = new SiteView(director, this.group);
     this.refresh(true);
   }
@@ -205,6 +218,79 @@ export class GoalView {
   }
 
   /** Round glass cabin around the player during the ride. */
+  /** Glass cabins with an open side. The glass is only a few bright edges and a breath of light. */
+  private createWaiting(): InstancedMesh[] {
+    const { length } = this.director.towers;
+    const open = 0.9;
+    const around = Math.PI * 2 - open;
+    const wall = (height: number, y: number, segments: number): BufferGeometry =>
+      new CylinderGeometry(1.1, 1.1, height, segments, 1, true, open / 2, around).translate(
+        0,
+        y,
+        0,
+      );
+    const posts = [0, 1, 2, 3, 4].map((i) => {
+      const angle = open / 2 + (around * i) / 4;
+      return new CylinderGeometry(0.028, 0.028, 2.5, 8).translate(
+        Math.sin(angle) * 1.1,
+        1.25,
+        Math.cos(angle) * 1.1,
+      );
+    });
+    const frame = this.many(
+      merged(
+        new CylinderGeometry(1.16, 1.2, 0.07, 40).translate(0, 0.035, 0),
+        new CylinderGeometry(0.55, 1.18, 0.2, 40).translate(0, 2.62, 0),
+        new TorusGeometry(1.1, 0.05, 8, 48).rotateX(Math.PI / 2).translate(0, 2.5, 0),
+        ...posts,
+      ),
+      ceramic(),
+      length,
+    );
+    const light = this.many(
+      merged(
+        new TorusGeometry(0.86, 0.022, 6, 48).rotateX(Math.PI / 2).translate(0, 0.085, 0),
+        new TorusGeometry(0.7, 0.035, 6, 40).rotateX(Math.PI / 2).translate(0, 2.5, 0),
+      ),
+      glowing(0x8ff5d8, 2.6),
+      length,
+    );
+    const glass = this.many(
+      wall(2.4, 1.27, 32),
+      new MeshStandardNodeMaterial({
+        color: 0xbfeee2,
+        transparent: true,
+        opacity: 0.22,
+        roughness: 0.06,
+        metalness: 0.2,
+        side: DoubleSide,
+        depthWrite: false,
+      }),
+      length,
+    );
+    glass.castShadow = light.castShadow = false;
+    glass.renderOrder = 5;
+    return [frame, light, glass];
+  }
+
+  private drawWaiting(x: number, z: number): void {
+    const { director, waiting } = this;
+    let count = 0;
+    for (const i of this.nearTowers.shown) {
+      const { foot, path } = director.towers[i]!;
+      if (!director.liftRuns(i)) continue;
+      if (this.riding && Math.hypot(foot.x - x, foot.z - z) < 40) continue;
+      // The open side looks away from the tower.
+      const yaw = Math.atan2(foot.x - path[1]!.x, foot.z - path[1]!.z);
+      for (const mesh of waiting) this.put(mesh, count, foot.x, foot.y + 0.02, foot.z, yaw);
+      count++;
+    }
+    for (const mesh of waiting) {
+      mesh.count = count;
+      mesh.visible = count > 0;
+    }
+  }
+
   private createCabin(): Group {
     const cabin = new Group();
     const frame = this.solid(
@@ -238,6 +324,7 @@ export class GoalView {
       changed = true;
     });
     if (changed) {
+      this.moved = true;
       pads.source(1).set(power);
       pads.touch();
       const values = lines.geometry.getAttribute('power') as InstancedBufferAttribute;
@@ -248,6 +335,8 @@ export class GoalView {
 
   /** Moves the cabin with the player. */
   showCabin(x: number, y: number, z: number, visible: boolean): void {
+    if (visible !== this.riding) this.moved = true;
+    this.riding = visible;
     this.cabin.visible = visible;
     this.cabin.position.set(x, y, z);
   }
@@ -299,6 +388,10 @@ export class GoalView {
     this.rungs.update(x, z);
     this.shafts.pads.update(x, z);
     if (this.nearHearts.update(x, z) || this.stale) this.drawHearts();
+    if (this.nearTowers.update(x, z) || this.moved) {
+      this.moved = false;
+      this.drawWaiting(x, z);
+    }
     let count = 0;
     for (const seed of goals.seeds) {
       const { id } = seed;
@@ -315,6 +408,6 @@ export class GoalView {
     this.seeds.count = this.rings.count = count;
     this.seeds.visible = this.rings.visible = count > 0;
     this.rings.instanceMatrix.needsUpdate = true;
-    this.sites.update(delta);
+    this.sites.update(delta, { x, z });
   }
 }

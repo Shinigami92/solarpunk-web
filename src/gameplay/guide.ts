@@ -22,9 +22,15 @@ export interface GuideState {
   liftReady: boolean;
 }
 
+/** What the golden mark points at. */
+export type GoalKind = 'seed' | 'heart' | 'lift' | 'ring' | 'riddle' | 'site' | 'blossom';
+
 export interface Objective {
   title: string;
   text: string;
+  goal?: GoalKind;
+  /** Rules of a riddle stay on the screen as long as the player is there. */
+  stays?: boolean;
 }
 
 const PUZZLES: Record<SiteId, Objective> = {
@@ -34,7 +40,7 @@ const PUZZLES: Record<SiteId, Objective> = {
   },
   wind: {
     title: 'Wind turbine',
-    text: 'Release the three clamps, then turn the head until the arrow on the ground meets the golden wind line.',
+    text: 'Release the three clamps. Then turn the head until the red arrow on the ground points at the golden line, because the wind comes from there.',
   },
   garden: {
     title: 'Rooftop garden',
@@ -67,33 +73,50 @@ const MIRROR_HELP: Objective = {
 
 /** The next thing worth doing. It suggests and never forces. */
 export function objective(state: GuideState): Objective | undefined {
-  if (state.site === 'solar' && state.puzzled.solar > 0) return MIRROR_HELP;
+  if (state.site === 'solar' && state.puzzled.solar > 0) return { ...MIRROR_HELP, stays: true };
   const thought = state.site === 'water' && WATER_HELP[state.puzzled.water - 1];
-  if (thought) return thought;
-  if (state.site) return PUZZLES[state.site];
+  if (thought) return { ...thought, stays: true };
+  if (state.site) {
+    return {
+      ...PUZZLES[state.site],
+      stays: true,
+      goal: state.site === 'garden' ? 'blossom' : undefined,
+    };
+  }
   if (state.finale) return undefined;
   if (state.walked < 5 && state.seeds === 0) {
-    return { title: 'Good afternoon', text: 'Look around with the mouse and walk with WASD.' };
+    return {
+      title: 'Good afternoon',
+      text: 'Look around with the mouse and walk with WASD.',
+      goal: 'seed',
+    };
   }
   if (state.seeds === 0) {
-    return { title: 'A seed glows ahead', text: 'Walk through the golden light to pick it up.' };
+    return {
+      title: 'A seed glows ahead',
+      text: 'Walk through the golden light to pick it up.',
+      goal: 'seed',
+    };
   }
   if (state.hearts === 0) {
     return {
       title: 'Plant the seed',
       text: 'Bring it to the white stone flower and press E. The block around it will wake up.',
+      goal: state.carried > 0 ? 'heart' : 'seed',
     };
   }
   if (state.carried >= 3) {
     return {
       title: 'Seeds to plant',
       text: `You carry ${state.carried} of them. Green light rises over every stone flower that still sleeps.`,
+      goal: 'heart',
     };
   }
   if (state.glided < 3) {
     return {
       title: 'Fly into the city',
       text: 'Jump and press Space again in the air to open the wing. Look down to get faster, then up to climb.',
+      goal: 'lift',
     };
   }
   if (state.lifts === 0) {
@@ -102,12 +125,14 @@ export function objective(state: GuideState): Objective | undefined {
       text: state.liftReady
         ? 'A glass lift is running again. The compass shows the way to it.'
         : 'Wake the block around a skyscraper, then take its glass lift to the top.',
+      goal: state.liftReady ? 'lift' : state.carried > 0 ? 'heart' : 'seed',
     };
   }
   if (state.rings < 3) {
     return {
       title: 'Ride the light rings',
       text: 'Jump from the roof and glide through the rings. Each one wakes the streets below.',
+      goal: 'ring',
     };
   }
   if (state.crystals >= 2) {
@@ -120,13 +145,15 @@ export function objective(state: GuideState): Objective | undefined {
     return {
       title: 'Riddles of light',
       text: 'Three light gardens wait in the city, blue on the map. Each solved riddle gives you a crystal.',
+      goal: 'riddle',
     };
   }
   const left = 5 - state.sites.size;
   if (left > 0) {
     return {
       title: left === 1 ? 'One site still sleeps' : `${left} sites still sleep`,
-      text: 'Follow the compass or press M for the map. All five together wake the whole city.',
+      text: 'Follow the golden mark or press M for the map. All five together wake the whole city.',
+      goal: 'site',
     };
   }
   return undefined;

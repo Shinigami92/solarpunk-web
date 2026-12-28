@@ -34,9 +34,11 @@ export interface HudState {
   /** Metres that rising air has carried the glider up, 0 outside of it. */
   climbed: number;
   /** The next thing worth doing. */
-  objective: { title: string; text: string } | undefined;
+  objective: { title: string; text: string; goal?: string; stays?: boolean } | undefined;
   /** What the player learns at this moment. */
   lesson: LessonCard | undefined;
+  /** The camera shows something, so everything else steps back. */
+  scene: boolean;
   /** The input that was used last. Hints name its buttons. */
   device: 'keyboard' | 'gamepad';
   /** Light crystals that can be spent on skills. */

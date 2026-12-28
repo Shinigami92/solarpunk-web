@@ -130,7 +130,7 @@ function drawCity(
     context.restore();
   }
 
-  const { goals, progress, player } = director.forMap();
+  const { goals, progress, player, goal } = director.forMap();
   if (showWay) {
     context.lineCap = context.lineJoin = 'round';
     const legs = progress.journey.legs();
@@ -219,6 +219,27 @@ function drawCity(
     const y = atZ(z) - reach * scale * 0.42;
     context.strokeText(label, atX(x), y);
     context.fillText(label, atX(x), y);
+  }
+
+  if (goal) {
+    // The golden mark, like in the picture
+    const [x, y] = [atX(goal.x), atZ(goal.z)];
+    for (const [r, style] of [
+      [15, 'rgb(255 200 107 / 32%)'],
+      [9, '#ffc86b'],
+    ] as const) {
+      context.beginPath();
+      context.moveTo(x, y - r * unit);
+      context.lineTo(x + r * unit, y);
+      context.lineTo(x, y + r * unit);
+      context.lineTo(x - r * unit, y);
+      context.closePath();
+      context.fillStyle = style;
+      context.fill();
+    }
+    context.lineWidth = 2 * unit;
+    context.strokeStyle = '#0c2224';
+    context.stroke();
   }
 
   context.save();

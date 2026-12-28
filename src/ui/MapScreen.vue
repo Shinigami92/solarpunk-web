@@ -139,7 +139,7 @@ useEventListener(window, 'keydown', ({ key, metaKey, ctrlKey }) => {
         <p>
           Green dots bloom already. White dots wait for a seed, and the large golden ones mark the
           five sites. Blue diamonds are light gardens with riddles, and the pale blocks are
-          skyscrapers with a lift.
+          skyscrapers with a lift. The whale marks the port of the airships.
         </p>
         <p>Scroll or pinch to zoom, drag to move.</p>
         <p v-if="visited.length > 0" class="aim">

@@ -5,8 +5,10 @@ describe('day cycle', () => {
   it('moves slowly towards evening with every restored site', () => {
     const day = new DayCycle();
     let value = 0;
+    for (let t = 0; t < 60; t += 0.5) value = day.update(0.5, 2);
+    expect(value).toBeCloseTo(0.32, 2);
     for (let t = 0; t < 60; t += 0.5) value = day.update(0.5, 4);
-    expect(value).toBeCloseTo(0.22, 2);
+    expect(value).toBeCloseTo(0.7, 2);
   });
 
   it('falls into dusk without a jump and returns to day', () => {

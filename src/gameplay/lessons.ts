@@ -71,7 +71,7 @@ export const LESSONS: readonly Lesson[] = [
   {
     id: 'run',
     title: 'Run and jump',
-    text: 'Hold the first key while you walk, then jump. Low walls are climbed by jumping at them.',
+    text: 'Keep the first one pressed to run, and jump with the second. Jump at low walls to climb them.',
     keys: ['run', 'jump'],
     progress: ({ ran, jumps }) => Math.min(1, ran / 7) * 0.5 + done(jumps > 0) * 0.5,
   },

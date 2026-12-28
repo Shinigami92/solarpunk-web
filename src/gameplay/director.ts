@@ -8,7 +8,7 @@ import { DOWNWIND } from '../world/sites/wind.ts';
 import { BloomField } from './bloom.ts';
 import { BLOOM_RADIUS, ladderTest, wallTest, type Goals, type Heart, type Seed } from './goals.ts';
 import { LightChain, Basins, Switches, VineTrail, WindHead } from './puzzles.ts';
-import { objective, type Objective } from './guide.ts';
+import { objective, type GoalKind, type Objective } from './guide.ts';
 import { createDrops, type Drop } from './drops.ts';
 import { createRings, RINGS_PER_TRAIL, passes, type Ring } from './rings.ts';
 import { GIFTS, Lessons, NOTHING, type Gear, type LessonId } from './lessons.ts';
@@ -49,6 +49,8 @@ export interface DirectorEvents {
   district(id: string, name: string): void;
   districtBloomed(id: string): void;
   sense(seeds: Seed[]): void;
+  /** The player wants to sense seeds but can't do it yet. */
+  numb(): void;
   needSeed(): void;
   travel(control: Control): void;
   lift(control: Control): void;
@@ -159,6 +161,9 @@ export class Director {
   private walked = 0;
   private saveTimer = 0;
   private senseTimer = 0;
+  private goalTimer = 0;
+  /** The one place that the game suggests now. Everything else is up to the player. */
+  goal: Spot | undefined;
   private district = '';
 
   constructor(
@@ -239,9 +244,9 @@ export class Director {
     this.bloom.clear();
     this.bloom.add(START.x, START.z, START_BLOOM, 0);
     this.letters.clear();
-    this.run = this.target = undefined;
+    this.run = this.target = this.goal = undefined;
     this.prompt = this.district = '';
-    this.streak = this.walked = this.saveTimer = this.senseTimer = this.yaw = 0;
+    this.streak = this.walked = this.saveTimer = this.senseTimer = this.goalTimer = this.yaw = 0;
     this.sinceDrop = Infinity;
   }
 
@@ -420,6 +425,11 @@ export class Director {
     }
     for (const letter of this.findLetters()) this.events.letter?.(letter);
     this.senseTimer = Math.max(0, this.senseTimer - delta);
+    this.goalTimer -= delta;
+    if (this.goalTimer <= 0) {
+      this.goalTimer = 0.2;
+      this.goal = this.suggest();
+    }
     const garden = this.gardens.at(x, z, 1.5);
     garden?.think(delta);
     if (sense && garden && !garden.over && garden.rest <= 0) {
@@ -432,7 +442,7 @@ export class Director {
         (seed) => !this.progress.seeds.has(seed.id) && Math.hypot(seed.x - x, seed.z - z) < reach,
       );
       this.events.sense?.(found);
-    }
+    } else if (sense && !this.progress.has('sense')) this.events.numb?.();
     const { id, name } = districtAt(x, z);
     if (id !== this.district) {
       this.district = id;
@@ -533,7 +543,7 @@ export class Director {
   }
 
   /** The blossom that continues a vine on its way over the roofs. */
-  private get nextBlossom(): { x: number; z: number } | undefined {
+  private get nextBlossom(): Spot | undefined {
     const { reached, solved } = this.vine;
     return reached > 0 && !solved ? this.goals.vine[reached] : undefined;
   }
@@ -627,7 +637,9 @@ export class Director {
 
   private describe({ site, index }: Control): string {
     if (site === 'tower') {
-      return this.liftRuns(index) ? 'Take the lift to the sky garden' : 'The lift sleeps';
+      return this.liftRuns(index)
+        ? 'Take the lift to the sky garden'
+        : 'The lift sleeps until a flower nearby wakes up';
     }
     if (site === 'stop') return this.progress.has('tram') ? 'Take the tram' : '';
     if (site === 'riddle') return '';
@@ -822,7 +834,7 @@ export class Director {
   /** The place that the current lesson is about. */
   get lessonGoal(): { x: number; y: number; z: number } | undefined {
     const { lessons, progress, goals, school } = this;
-    const { x, y, z } = this.player.position;
+    const { x, z } = this.player.position;
     const nearest = <T extends { x: number; y: number; z: number }>(
       items: readonly T[],
       from: { x: number; z: number } = { x, z },
@@ -858,14 +870,7 @@ export class Director {
       case 'dive':
       case 'climb':
       case 'ring': {
-        const flying = this.player.mode === 'glide';
-        const ahead = this.rings.filter(
-          (ring) =>
-            !progress.rings.has(ring.id) && ring.y < y + (flying ? 3 : 8) && ring.y > y - 60,
-        );
-        // On the ground, the lift is the way back up.
-        const high = flying || y - this.plan.height.sample(x, z) > 20;
-        return high ? nearest(ahead) : nearest(this.awakeLifts());
+        return nearest(this.flights());
       }
       default: {
         return undefined;
@@ -873,9 +878,74 @@ export class Director {
     }
   }
 
+  /** Rings that can be reached from here. On the ground, the lift is the way back up. */
+  private flights(): Spot[] {
+    const { x, y, z } = this.player.position;
+    const flying = this.player.mode === 'glide';
+    if (!flying && y - this.plan.height.sample(x, z) <= 20) return this.awakeLifts();
+    return this.rings.filter(
+      (ring) =>
+        !this.progress.rings.has(ring.id) && ring.y < y + (flying ? 3 : 8) && ring.y > y - 60,
+    );
+  }
+
+  private placesFor(kind: GoalKind): Spot[] {
+    const { progress, goals } = this;
+    switch (kind) {
+      case 'seed': {
+        return goals.seeds.filter(({ id }) => !progress.seeds.has(id));
+      }
+      case 'heart': {
+        return goals.hearts.filter(({ id }) => !progress.hearts.has(id));
+      }
+      case 'lift': {
+        return this.awakeLifts();
+      }
+      case 'ring': {
+        return this.flights();
+      }
+      case 'riddle': {
+        return this.gardens.list
+          .filter(({ done }) => !done)
+          .map(({ spec, y }) => ({ x: spec.x, y, z: spec.z }));
+      }
+      case 'blossom': {
+        const next = this.nextBlossom ?? goals.vine[0];
+        return next ? [next] : [];
+      }
+      default: {
+        return SITES.filter(({ id }) => !progress.sites.has(id)).map(({ x, z }) => ({
+          x,
+          y: this.ground(x, z),
+          z,
+        }));
+      }
+    }
+  }
+
+  private suggest(): Spot | undefined {
+    if (!this.lessons.finished) return this.lessonGoal;
+    const kind = this.objective?.goal;
+    if (!kind) return undefined;
+    const { x, z } = this.player.position;
+    const far = (spot: Spot): number => Math.hypot(spot.x - x, spot.z - z);
+    const places = this.placesFor(kind);
+    if (places.length === 0) return undefined;
+    const best = places.reduce((a, b) => (far(a) < far(b) ? a : b));
+    // The mark doesn't jump to and fro between two places that are about as far away.
+    const last = places.find((spot) => spot.x === this.goal?.x && spot.z === this.goal.z);
+    return last && far(last) < far(best) * 1.4 + 8 ? last : best;
+  }
+
   /** What the map needs to know. */
-  forMap(): { goals: Goals; progress: Progress; player: { x: number; z: number } } {
-    return { goals: this.goals, progress: this.progress, player: this.player.position };
+  forMap(): {
+    goals: Goals;
+    progress: Progress;
+    player: { x: number; z: number };
+    goal: Spot | undefined;
+  } {
+    const { goals, progress, goal } = this;
+    return { goals, progress, player: this.player.position, goal };
   }
 
   /** The goals that the compass shows: something to do now, and the next site. */

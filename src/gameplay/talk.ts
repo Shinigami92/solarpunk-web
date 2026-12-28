@@ -49,6 +49,8 @@ const TIPS = [
   'You can swim in the canals. Just climb up the wall when you have had enough.',
   'On the map you can travel to every flower that you woke.',
   'The signposts are right again. Somebody must have turned them.',
+  'The airships land at the Sky Port, north of the towers. Take the lift at its foot. A ship comes about every minute.',
+  'If you want to see everything, take the whale from the Sky Port. The pilot knows every corner.',
   'A bicycle is the best way along the avenues. Press B, there is always one nearby.',
 ];
 

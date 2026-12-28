@@ -45,7 +45,10 @@ onMounted(() => {
   const place = (element: HTMLElement, bearing: number, row: number): void => {
     const share = Math.max(-1, Math.min(1, bearing / VIEW));
     element.style.transform = `translate(${share * 47}cqw, ${row * 2.35}rem) translateX(-50%)`;
-    element.style.opacity = String(Math.abs(share) === 1 ? 0.35 : 1 - Math.abs(share) * 0.4);
+    element.style.setProperty(
+      '--clear',
+      String(Math.abs(share) === 1 ? 0.35 : 1 - Math.abs(share) * 0.4),
+    );
   };
   const point = (goal: GoalMark | undefined): void => {
     const element = marker.value;
@@ -107,6 +110,8 @@ watch(
   () => {
     explained.value = true;
     window.clearTimeout(timer);
+    // The rules of a riddle stay until it is solved.
+    if (props.state?.objective?.stays) return;
     timer = window.setTimeout(() => (explained.value = false), 16000);
   },
   { immediate: true },
@@ -125,8 +130,17 @@ const bloom = computed(() =>
 </script>
 
 <template>
-  <div class="hud" :class="{ 'hud--hidden': hidden }">
-    <div ref="compass" class="compass" aria-hidden="true">
+  <div class="hud" :class="{ 'hud--hidden': hidden || state?.scene }">
+    <Transition name="scene">
+      <div v-if="state?.scene" class="scene" />
+    </Transition>
+    <div
+      ref="compass"
+      class="compass"
+      :class="{ 'compass--free': !state?.objective?.goal }"
+      aria-hidden="true"
+    >
+      <i class="compass__shade" />
       <span v-for="{ name } in POINTS" :key="name" :data-kind="name" class="point">{{ name }}</span>
       <span
         v-for="kind in KINDS"
@@ -168,7 +182,7 @@ const bloom = computed(() =>
         <b :key="state.carried" class="bag__count">{{ state.carried }}</b>
         <small>{{ state.carried === 1 ? 'seed' : 'seeds' }}</small>
       </span>
-      <span title="Blooming green hearts" class="bag__hearts">
+      <span title="Stone flowers in bloom" class="bag__hearts">
         <svg viewBox="0 0 40 40" aria-hidden="true">
           <circle cx="20" cy="20" r="17" />
           <circle cx="20" cy="20" r="17" pathLength="100" :stroke-dasharray="`${bloom} 100`" />
@@ -187,7 +201,7 @@ const bloom = computed(() =>
       </div>
     </Transition>
     <LetterCard :game="game" />
-    <div ref="marker" class="marker" hidden>
+    <div ref="marker" class="marker" :class="{ 'marker--quiet': !state?.lesson }" hidden>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 9-8 9-8-9z" /></svg>
       <small />
     </div>

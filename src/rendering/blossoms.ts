@@ -178,7 +178,10 @@ export class Blossoms {
   private readonly goal: Float32Array;
   private readonly near: NearPlaces;
 
-  constructor(places: readonly { x: number; y: number; z: number; size: number; hue: number }[]) {
+  constructor(
+    places: readonly { x: number; y: number; z: number; size: number; hue: number }[],
+    reach = REACH,
+  ) {
     const geometry = flower();
     const spots = new Float32Array(places.length * 4);
     const tints = new Float32Array(places.length * 3);
@@ -187,7 +190,7 @@ export class Blossoms {
       spots.set([x, y, z, size], i * 4);
       color.setHSL(hue, 0.78, 0.62).toArray(tints, i * 3);
     });
-    this.near = new NearPlaces(places, REACH);
+    this.near = new NearPlaces(places, reach);
     this.geometry = geometry;
     this.spots = spots;
     this.tints = tints;
