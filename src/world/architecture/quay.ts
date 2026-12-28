@@ -76,9 +76,14 @@ export function planQuays(plan: Pick<CityPlan, 'waters' | 'height' | 'streetEdge
         const x = line.x[i]! - nx * away;
         const z = line.z[i]! - nz * away;
         if (river) {
-          // Where the land is low, the strip reaches back until it meets the ground.
+          // Where the land is low, the strip reaches back until it meets the ground. At the mouth
+          // of another water it ends in front of it, or it would hang over that water as a slab.
           let width: number = shelf;
-          while (width < 8 && height.sample(x - nx * width, z - nz * width) < RIVER.top) {
+          while (
+            width < 8 &&
+            height.sample(x - nx * width, z - nz * width) < RIVER.top &&
+            free(x - nx * (width + 0.4), z - nz * (width + 0.4))
+          ) {
             width += 0.4;
           }
           return [x, z, nx, nz, RIVER.top, width];
@@ -127,9 +132,17 @@ export function planQuays(plan: Pick<CityPlan, 'waters' | 'height' | 'streetEdge
 
       let run: QuaySample[] = [];
       let runs = 0;
+      /** The strip gets narrow where another water flows behind the wall. */
+      const narrowed = ([x, z, nx, nz, top, width]: QuaySample): QuaySample => {
+        let wide = width;
+        while (wide > 0.6 && !free(x - nx * wide, z - nz * wide)) wide -= 0.2;
+        return [x, z, nx, nz, top, wide];
+      };
       const finish = (): void => {
         for (let i = 0; i < run.length - 1; i += PIECE) {
-          const samples = run.slice(i, i + PIECE + 1);
+          const samples = run
+            .slice(i, i + PIECE + 1)
+            .map((sample) => (river ? narrowed(sample) : sample));
           const middle = samples[Math.floor(samples.length / 2)]!;
           const index = i + runs * 211 + w * 1009 + (hand > 0 ? 0 : 503);
           const seed = Math.abs(Math.sin(index * 12.9898) * 43758.5453) % 1;

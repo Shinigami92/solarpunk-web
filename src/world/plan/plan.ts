@@ -181,6 +181,7 @@ export function createPlan(): CityPlan {
       }
     }
   }
+  const ground = height.data.slice();
   for (let cell = 0; cell < height.data.length; cell++) {
     const index = water.index[cell]!;
     if (index < 0) continue;
@@ -189,6 +190,19 @@ export function createPlan(): CityPlan {
     const bank = kind === 'river' ? smoothstep(-7, 2, edge) : smoothstep(-0.95, 0.8, edge);
     const land = height.data[cell]!;
     height.data[cell] = lerp(Math.min(bed, land), land < 0 ? land : Math.max(land, 1.4), bank);
+  }
+  // At a mouth, the cells of a canal can belong to the river. Its bank rises gently, so earth would
+  // stand in the canal, in front of the walls.
+  for (const { kind, line, halfWidth, bed } of waters) {
+    if (kind === 'river') continue;
+    for (let s = 0; s < line.x.length - 1; s++) {
+      stampSegment(line, s, halfWidth, (cell, distance) => {
+        const land = ground[cell]!;
+        const bank = smoothstep(-0.95, 0.8, distance - halfWidth);
+        const carved = lerp(Math.min(bed, land), land < 0 ? land : Math.max(land, 1.4), bank);
+        height.data[cell] = Math.min(height.data[cell]!, carved);
+      });
+    }
   }
 
   const lots = buildLots(streets, { height, street: streetEdge, water });

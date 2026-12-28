@@ -3,7 +3,9 @@ import { buildBridge, planBridges, type Bridge } from '../src/world/architecture
 import { buildQuay, planQuays, type Quay } from '../src/world/architecture/quay.ts';
 import { CHUNK_COUNT } from '../src/world/chunks.ts';
 import { forEachDeck } from '../src/world/greybox.ts';
+import { WATER_LEVEL } from '../src/world/plan/layout.ts';
 import { createPlan, type CityPlan } from '../src/world/plan/plan.ts';
+import { stampSegment } from '../src/world/plan/raster.ts';
 import { SurfaceBuilder, type SurfaceMesh } from '../src/world/surface.ts';
 
 const LODS = [0, 1, 2, 3] as const;
@@ -121,6 +123,29 @@ describe('quays', () => {
       }
     }
     expect(blocked).toEqual([]);
+  });
+
+  it('have no earth in front of them and no strip over a canal, also at the mouths', () => {
+    const earth: string[] = [];
+    const slabs: string[] = [];
+    for (const { kind, line, halfWidth } of plan.waters) {
+      if (kind === 'river') continue;
+      for (let i = 0; i < line.x.length - 1; i++) {
+        stampSegment(line, i, halfWidth - 1, (cell) => {
+          if (plan.height.data[cell]! > WATER_LEVEL - 0.5) earth.push(`${kind} ${cell}`);
+        });
+        for (const { samples, river } of quays) {
+          if (!river) continue;
+          for (const [x, z, nx, nz, , shelf] of samples) {
+            const [bx, bz] = [x - nx * shelf, z - nz * shelf];
+            const away = Math.hypot(line.x[i]! - bx, line.z[i]! - bz);
+            if (away < halfWidth - 1) slabs.push(`${bx.toFixed(1)}, ${bz.toFixed(1)}`);
+          }
+        }
+      }
+    }
+    expect(earth).toEqual([]);
+    expect(slabs).toEqual([]);
   });
 
   it('are sound meshes within their budgets', () => {
