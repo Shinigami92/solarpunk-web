@@ -7,6 +7,7 @@ import {
   float,
   fract,
   max,
+  min,
   mix,
   normalLocal,
   normalize,
@@ -30,7 +31,7 @@ import {
   MeshStandardNodeMaterial,
   type Node,
 } from 'three/webgpu';
-import { buildAirLoops, buildDroneLanes, buildFlocks } from '../../world/life/air.ts';
+import { buildAirLoops, buildDroneLanes, buildFlocks, GULLS } from '../../world/life/air.ts';
 import type { Airline } from '../../world/life/airline.ts';
 import type { CityPlan } from '../../world/plan/plan.ts';
 import { Random } from '../../world/random.ts';
@@ -284,16 +285,26 @@ function buildBird(): WeaveMesh {
   return w.build();
 }
 
-function createBirds(plan: CityPlan, count: number): Mesh {
+function createBirds(plan: CityPlan, small: number, dusk: Node<'float'>): Mesh {
   const flocks = buildFlocks(plan, 6);
   const rng = new Random(404);
+  const count = small + Math.ceil(small / 16);
   const home = new Float32Array(count * 4);
   const flight = new Float32Array(count * 4);
   const seeds = new Float32Array(count * 4);
   for (let i = 0; i < count; i++) {
-    const { x, y, z, radius, phase, turn } = flocks[i % flocks.length]!;
-    home.set([x, y, z, radius], i * 4);
-    flight.set([phase, turn, rng.next(), rng.range(0.85, 1.25)], i * 4);
+    if (i < small) {
+      const { x, y, z, radius, phase, turn } = flocks[i % flocks.length]!;
+      home.set([x, y, z, radius], i * 4);
+      flight.set([phase, turn, rng.next(), rng.range(0.85, 1.25)], i * 4);
+    } else {
+      // A few gulls, each on a way of its own. Their size tells the shader that they are white.
+      const radius = GULLS.radius * rng.range(0.5, 1.3);
+      const turn = ((rng.chance(0.5) ? 1 : -1) * 6.5) / radius;
+      const x = GULLS.x + rng.range(-34, 34);
+      home.set([x, GULLS.up + rng.range(-1, 8), GULLS.z + rng.range(-8, 12), radius], i * 4);
+      flight.set([rng.range(0, Math.PI * 2), turn, rng.next(), rng.range(2.1, 2.5)], i * 4);
+    }
     seeds.set([rng.next(), rng.next(), rng.next(), rng.next()], i * 4);
   }
   const geometry = instanced(buildBird(), count, { home, flight, seeds });
@@ -351,7 +362,10 @@ function createBirds(plan: CityPlan, count: number): Mesh {
     const wing = attribute<'float'>('wing', 'float');
     // Some quick beats, then a glide.
     const active = smoothstep(-0.2, 0.3, sin(time.mul(1.1).add(s.z.mul(40))));
-    const beat = sin(time.mul(17).mul(f.w).add(s.w.mul(60)))
+    // Large wings beat slowly.
+    const beat = sin(
+      time.mul(float(17).mul(min(f.w, 1.3)).div(max(f.w, 1).pow(1.6))).add(s.w.mul(60)),
+    )
       .mul(active.mul(0.85).add(0.06))
       .add(0.12);
     const w = abs(wing);
@@ -369,7 +383,19 @@ function createBirds(plan: CityPlan, count: number): Mesh {
     return place.add(turned) as unknown as V3;
   });
   const pale = smoothstep(0.004, -0.01, varying(positionGeometry.y));
-  material.colorNode = mix(vec3(0.03, 0.04, 0.07), vec3(0.55, 0.5, 0.44), pale) as never;
+  const gull = smoothstep(1.6, 1.8, varying(f.w));
+  const tip = smoothstep(0.8, 0.93, abs(varying(attribute<'float'>('wing', 'float'))));
+  const white = mix(vec3(0.62, 0.66, 0.7), vec3(0.95, 0.94, 0.9), pale);
+  material.colorNode = mix(
+    mix(vec3(0.03, 0.04, 0.07), vec3(0.55, 0.5, 0.44), pale),
+    mix(white, vec3(0.06, 0.06, 0.07), tip),
+    gull,
+  ) as never;
+  // Light shines through white feathers and comes back from the water.
+  material.emissiveNode = white
+    .mul(gull)
+    .mul(tip.oneMinus())
+    .mul(mix(float(0.42), float(0.03), dusk)) as never;
   material.roughnessNode = float(0.7) as never;
   const mesh = new Mesh(geometry, material);
   mesh.name = 'birds';
@@ -394,7 +420,7 @@ export class SkyView {
     this.vehicles = this.ships.vehicles;
     this.small = [
       createDrones(plan, Math.max(1, Math.round(130 * amount)), dusk),
-      createBirds(plan, Math.max(1, Math.round(420 * amount))),
+      createBirds(plan, Math.max(1, Math.round(420 * amount)), dusk),
     ];
     for (const mesh of this.small) {
       mesh.frustumCulled = false;

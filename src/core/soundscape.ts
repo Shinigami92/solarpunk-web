@@ -1,3 +1,4 @@
+import { GULLS } from '../world/life/air.ts';
 import { sandAt } from '../world/plan/beach.ts';
 import { AudioEngine, type AudioState, type ControlKind, type Surface } from '../audio/engine.ts';
 import type { SourceHandle } from '../audio/engine.ts';
@@ -74,6 +75,7 @@ export class Soundscape {
       if (id === 'wind') add('turbine', x, z, 40, () => (director.progress.sites.has(id) ? 1 : 0));
       if (id === 'tram') add('market', x, z, 2, () => director.bloom.at(x, z));
     }
+    add('gulls', GULLS.x, GULLS.z, GULLS.up, () => 1);
     for (const { x, z } of director.lifts) {
       add('fountain', x, z, 1, () => (director.progress.has('lifts') ? 0.8 : 0));
     }

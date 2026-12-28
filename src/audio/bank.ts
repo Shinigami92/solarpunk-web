@@ -907,6 +907,38 @@ add('bird-blackbird', FULL, 4, (random, rate) =>
   }),
 );
 
+add('gull', FULL, 4, (random, rate) =>
+  tail(2.8, rate, (out) => {
+    // One long call, then a laugh of short ones that sinks and gets faster.
+    let at = 0.02;
+    const voice = random.range(0.92, 1.1);
+    const cry = (length: number, top: number, level: number): void => {
+      for (const [k, share] of [
+        [1, 0.62],
+        [2, 0.5],
+        [3, 0.26],
+        [4, 0.1],
+      ] as const) {
+        const line: Point[] = [
+          [0, top * 0.62 * k, 0],
+          [length * 0.16, top * k, level * share],
+          [length * 0.5, top * 0.93 * k, level * share * 0.9],
+          [length, top * 0.66 * k, 0],
+        ];
+        whistle(out, rate, at, line, 0.02, 0.35);
+      }
+    };
+    cry(random.range(0.42, 0.6), 1280 * voice, 1);
+    at += random.range(0.55, 0.7);
+    const laughs = random.int(3, 6);
+    for (let i = 0; i < laughs; i++) {
+      const t = i / laughs;
+      cry(0.2 - t * 0.05, (1180 - t * 190) * voice, 0.85 - t * 0.4);
+      at += 0.27 - t * 0.06;
+    }
+  }),
+);
+
 add('bird-tit', FULL, 3, (random, rate) =>
   tail(1.5, rate, (out) => {
     // Great tit: tea-cher, tea-cher, tea-cher.

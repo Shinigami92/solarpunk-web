@@ -3,7 +3,14 @@ import type { AudioState } from './engine.ts';
 import { glide, type Mixer, type Place } from './mixer.ts';
 import { chordTone, type Chord } from './theory.ts';
 
-export type SourceKind = 'fountain' | 'turbine' | 'tram' | 'birds' | 'market' | 'windchime';
+export type SourceKind =
+  | 'fountain'
+  | 'turbine'
+  | 'tram'
+  | 'birds'
+  | 'gulls'
+  | 'market'
+  | 'windchime';
 
 export interface SourceHandle {
   move(x: number, y: number, z: number): void;
@@ -26,6 +33,7 @@ const KINDS: Record<SourceKind, Kind> = {
   turbine: { loop: 'turbine', gain: 0.4, near: 14, range: 190, room: 0.1 },
   tram: { loop: 'tram', gain: 0.45, near: 6, range: 130, room: 0.3 },
   birds: { gain: 0.14, near: 10, range: 70, room: 0.4 },
+  gulls: { gain: 0.13, near: 16, range: 130, room: 0.2 },
   market: { loop: 'voices', gain: 0.17, near: 7, range: 65, room: 0.4 },
   windchime: { gain: 0.11, near: 4, range: 38, room: 0.35 },
 };
@@ -189,6 +197,11 @@ export class Sources {
         at += random.range(0.09, 0.4);
       }
       source.wait = random.range(1.5, 6) / (0.4 + state.wind);
+    } else if (source.kind === 'gulls') {
+      const rate = random.range(0.9, 1.1);
+      const level = gain * random.range(0.35, 1);
+      mixer.play({ ...common, name: 'gull', rate, gain: level, hrtf: true, room: 0.2 });
+      source.wait = random.range(2.5, 9) / (1 - state.dusk * 0.7);
     } else if (source.kind === 'birds') {
       const name = random.pick(['bird-sparrow', 'bird-sparrow', 'bird-tit', 'bird-robin']);
       const rate = random.range(0.93, 1.07);

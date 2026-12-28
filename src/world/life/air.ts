@@ -210,6 +210,9 @@ export interface Flock {
 }
 
 /** Finds open sky for flocks: above the river, the squares and gardens. */
+/** The gulls circle over the surf, in front of the liveliest part of the beach. */
+export const GULLS = { x: 318, z: 1004, up: 15, radius: 46 } as const;
+
 export function buildFlocks(plan: CityPlan, count: number): Flock[] {
   const rng = new Random(771);
   const peaks = findPeaks(plan);
