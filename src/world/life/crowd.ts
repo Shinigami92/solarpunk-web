@@ -1,3 +1,5 @@
+import { halfAt, wayAt } from '../crossings/shape.ts';
+import { toCity, type Crossing } from '../plan/crossings.ts';
 import type { CityPlan, PlannedStreet } from '../plan/plan.ts';
 import { DISTRICTS, SITES, START } from '../plan/layout.ts';
 import { footprint } from '../street/kinds.ts';
@@ -140,6 +142,7 @@ export class Crowd {
     // Last and with numbers of their own, so that nobody else moves because of them.
     this.addSellers(new Random(5151), amount);
     this.addBeach(new Random(6262), amount);
+    this.addBridges(new Random(7373), amount);
   }
 
   private add(rng: Random, role: Role, place: Partial<Resident>): Resident {
@@ -431,6 +434,73 @@ export class Crowd {
         this.locate(walker);
       }
     }
+  }
+
+  /** People who cross the footbridges, and some who stop at the railing to look at the water. */
+  private addBridges(rng: Random, amount: number): void {
+    for (const crossing of this.plan.crossings) {
+      // Nobody hops over the pads, and the island has narrow ways around its seats.
+      if (crossing.kind === 'pads' || crossing.kind === 'isle') continue;
+      const { start, end } = crossing;
+      const long = end - start;
+      const route = this.overBridge(crossing);
+      const count = Math.round(2 + long / 9);
+      for (let i = 0; i < count; i++) {
+        if (!rng.chance(amount)) continue;
+        const walker = this.add(rng, 'walk', {
+          route,
+          lane: rng.range(-0.06, 0.06),
+          at: ((i + rng.range(0, 0.6)) / count) * route.length,
+          rank: rng.next() * 0.6,
+        });
+        walker.look.wears &= ~wearing('chair');
+        // All at one pace, because nobody can overtake here.
+        walker.speed = 0.95;
+        this.locate(walker);
+      }
+      for (const side of [1, -1] as const) {
+        if (!rng.chance(0.75 * amount)) continue;
+        const px = (rng.chance(0.5) ? 1 : -1) * rng.range(0.16, 0.24) * long;
+        const [x, z] = toCity(crossing, px, side * (halfAt(crossing, px) - 0.42));
+        const [ax, az] = toCity(crossing, px, side * 9);
+        const watcher = this.add(rng, 'stand', {
+          x,
+          z,
+          y: wayAt(crossing, px),
+          yaw: Math.atan2(ax - x, az - z) + rng.range(-0.3, 0.3),
+          rank: rng.next() * 0.6,
+        });
+        watcher.look.wears &= ~wearing('chair');
+      }
+    }
+  }
+
+  /** A narrow loop over a bridge that turns on both banks. */
+  private overBridge(crossing: Crossing): Route {
+    const turn = 0.34;
+    const from = crossing.start - 0.7;
+    const to = crossing.end + 0.7;
+    const way = to - from;
+    const arc = Math.PI * turn;
+    const length = 2 * (way + arc);
+    const count = Math.round(length * 2);
+    const x = new Float32Array(count);
+    const y = new Float32Array(count);
+    const z = new Float32Array(count);
+    for (let i = 0; i < count; i++) {
+      const at = (i / count) * length;
+      const back = at >= way + arc;
+      const along = back ? at - way - arc : at;
+      const a = Math.max(0, along - way) / turn;
+      const ahead = Math.min(along, way) + Math.sin(a) * turn;
+      const px = back ? to - ahead : from + ahead;
+      const [cx, cz] = toCity(crossing, px, Math.cos(a) * turn * (back ? 1 : -1));
+      x[i] = cx;
+      z[i] = cz;
+      const ashore = px < crossing.start || px > crossing.end;
+      y[i] = ashore ? this.plan.height.sample(cx, cz) : wayAt(crossing, px);
+    }
+    return { x, y, z, step: length / count, length };
   }
 
   /** A long loop over the sand: there close to the surf, and back a few steps higher. */

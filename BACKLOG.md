@@ -11,7 +11,7 @@ Feedback from four players of the live game on 27 December 2026, sorted by prior
 ## Then: more to do and a livelier city
 
 - **Rest of the models with more detail.** Residents, houses up to the first floor, street furniture, shops, trams, stations, trees, flowers and the five sites were rebuilt in the second night. Still plain when seen closely: bark below 1 m, bicycles and boats, skyscrapers above their base, and the middle of large sky gardens. More variety between copies matters more now than more triangles, because some views draw more than 6 million of them.
-- **Residents on the new ways across the water.** Nine more ways cross river and canals now (footbridges, stepping pads and an island), but only the player uses them. The hanging bridge and the island draw more triangles than planned.
+- **Rest of the new ways across the water.** Residents cross six of the nine now. The island and the stepping pads are still only for the player. The hanging bridge and the island draw more triangles than planned.
 - **Rest of the talks with residents.** They give hints, talk about their own quarter and about what they sell. Missing: a voice or sound, lines for children, and small wishes that the player can fulfil.
 - **Rest of the guidance in the world.** Signposts point to sites and districts now. Still open: names on streets and districts, symbols, and light in the golden thread of the paving that runs towards the next goal.
 - **Rest of the quick travel.** The map takes the player to every restored site and every stone flower that blooms. Squares, lifts and sky gardens can't be chosen yet. Think about what is left for the tram stops, which only offer the districts.
@@ -45,7 +45,7 @@ Places:
 
 - A sky port north of the towers. An airship lands there about every minute and carries the player on a round over the whole city.
 - A beach in the south with surf, dunes, parasols, boats, a fire, strollers and a city of sand.
-- Nine more ways across river and canals: six footbridges, two rows of stepping pads and an island.
+- Nine more ways across river and canals: six footbridges, two rows of stepping pads and an island. Residents cross the bridges and stop at the railings.
 - A full market square with sellers and customers at stalls of five trades, shops with their own wares, and a clear fountain.
 - Garden site, light gardens, sky gardens and the turbines on the hills in more detail.
 

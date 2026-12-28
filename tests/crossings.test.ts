@@ -213,20 +213,36 @@ describe('ways over the water', () => {
     expect(close).toEqual([]);
   });
 
-  it('has no resident in its way', () => {
+  it('has no resident in its way, except those who cross it', () => {
     const { residents } = new Crowd(plan, new Actors(), 1);
-    const places = residents.flatMap(({ route, x, z }) =>
-      route ? Array.from(route.x, (rx, i) => [rx, route.z[i]!] as const) : [[x, z] as const],
+    const ways = residents.map(({ route, x, y, z }) =>
+      route
+        ? Array.from(route.x, (rx, i) => [rx, route.y[i]!, route.z[i]!] as const)
+        : [[x, y, z] as const],
     );
     const blocked = new Set<string>();
+    const used = new Set<string>();
     for (const c of bridges()) {
-      for (const [px, pz] of places) {
+      const inside = (px: number, pz: number, beyond: number, beside: number): boolean => {
         const [x, z] = toCrossing(c, px, pz);
-        const beyond = Math.max(c.start - x, x - c.end);
-        if (beyond < 0.6 && Math.abs(z) < halfAt(c, x) + 0.6) blocked.add(nameOf(c));
+        return Math.max(c.start - x, x - c.end) < beyond && Math.abs(z) < halfAt(c, x) + beside;
+      };
+      for (const way of ways) {
+        if (!way.every(([x, , z]) => inside(x, z, 1.2, -0.3))) {
+          if (way.some(([x, , z]) => inside(x, z, 0.6, 0.6))) blocked.add(nameOf(c));
+          continue;
+        }
+        used.add(nameOf(c));
+        // Their feet are on the walkway.
+        const off = way.map(([px, y, pz]) => {
+          const [x] = toCrossing(c, px, pz);
+          return x > c.start && x < c.end ? Math.abs(y - wayAt(c, x)) : 0;
+        });
+        expect(Math.max(...off)).toBeLessThan(0.02);
       }
     }
     expect([...blocked]).toEqual([]);
+    expect(used.size).toBeGreaterThanOrEqual(5);
   });
 
   it('lets the boats pass', () => {

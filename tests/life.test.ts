@@ -74,7 +74,8 @@ describe('crowd', () => {
   it('walks on streets and never in the water', () => {
     const { residents } = new Crowd(plan, new Actors(), 1);
     const all = [...new Set(residents.flatMap(({ route }) => route ?? []))];
-    const routes = all.filter(({ z }) => z[0]! < 950);
+    // Without the beach and the short ways over the footbridges
+    const routes = all.filter(({ z, length }) => z[0]! < 950 && length > 120);
     expect(routes.length).toBeGreaterThan(100);
     expect(share(routes, (x, _, z) => plan.streetEdge.sample(x, z) > 0.3)).toBeLessThan(0.005);
     expect(share(routes, (x, y, z) => plan.water.edge.sample(x, z) < 0 && y < 1)).toBeLessThan(
