@@ -13,8 +13,8 @@ export interface GuideState {
   finale: boolean;
   /** Site whose place the player is on, if it still waits. */
   site: SiteId | undefined;
-  /** True once the player has turned the mirrors for a while without success. */
-  puzzled: boolean;
+  /** How much help a riddle gives, after the player has tried it for a while without success. */
+  puzzled: { solar: number; water: number };
   /** Light crystals that were earned, and those that can be spent. */
   riddles: number;
   crystals: number;
@@ -42,7 +42,7 @@ const PUZZLES: Record<SiteId, Objective> = {
   },
   water: {
     title: 'Water channel',
-    text: 'Set the four sluices so that water reaches every basin.',
+    text: 'Share the water evenly: fill the great and the middle basin up to their red rings. Open one basin, then the one it shall run into. The water stops when one is empty or the other is full.',
   },
   tram: {
     title: 'Tram stop',
@@ -50,6 +50,16 @@ const PUZZLES: Record<SiteId, Objective> = {
   },
 };
 
+const WATER_HELP: readonly Objective[] = [
+  {
+    title: 'What stays behind',
+    text: 'A basin can only be emptied or filled to the brim. But what stays behind in the other one is a new amount: the middle basin fills the small one, and 2 parts are left.',
+  },
+  {
+    title: 'The first half of the way',
+    text: 'Great into middle, middle into small, small into great, middle into small. Then the small basin has room for just one more part.',
+  },
+];
 const MIRROR_HELP: Objective = {
   title: 'Think backwards',
   text: 'Whoever follows the light undoes their own work. Set the mirror next to the tower first, and go back from there.',
@@ -57,7 +67,9 @@ const MIRROR_HELP: Objective = {
 
 /** The next thing worth doing. It suggests and never forces. */
 export function objective(state: GuideState): Objective | undefined {
-  if (state.site === 'solar' && state.puzzled) return MIRROR_HELP;
+  if (state.site === 'solar' && state.puzzled.solar > 0) return MIRROR_HELP;
+  const thought = state.site === 'water' && WATER_HELP[state.puzzled.water - 1];
+  if (thought) return thought;
   if (state.site) return PUZZLES[state.site];
   if (state.finale) return undefined;
   if (state.walked < 5 && state.seeds === 0) {

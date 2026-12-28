@@ -73,7 +73,7 @@ export const LETTERS: readonly Letter[] = [
     id: 'water',
     title: 'Under the last sluice',
     where: 'At the water channel',
-    text: 'Every quarter wanted the water first. So we closed the sluices until we would agree. We were still talking when the last basin was dry. Four levers, and nobody pulled one.',
+    text: 'Every quarter wanted the water first. So we closed the sluices until we would agree. We were still talking when the last basin was dry. Three valves, and nobody opened one.',
     found: site('water'),
   },
   {

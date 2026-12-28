@@ -17,10 +17,10 @@ import {
   CLAMP,
   CLAMPS,
   HEAD_CONTROL,
-  SLUICES,
   SOLAR_NODES,
   SWITCH,
   tramRoutes,
+  VALVES,
   waterRoutes,
   WIND_FROM,
 } from '../src/world/sites/routes.ts';
@@ -127,7 +127,7 @@ describe('plan of the sites', () => {
     const off = (a: Point, b: Point): number => Math.hypot(a[0] - b[0], a[1] - b[1]);
     const misses = [
       ...[0, 1, 2, 3].map((i) => off(at('solar', i), SOLAR_NODES[i + 1]!)),
-      ...[0, 1, 2, 3].map((i) => off(at('water', i), SLUICES[i]!)),
+      ...[0, 1, 2].map((i) => off(at('water', i), VALVES[i]!)),
       ...[0, 1, 2, 3].map((i) =>
         off(at('tram', i), [Math.cos(SWITCH(i)) * 12, Math.sin(SWITCH(i)) * 12]),
       ),
@@ -301,7 +301,7 @@ describe('shapes of the sites', () => {
 });
 
 describe('ways on the sites', () => {
-  it('leaves 3 m around each control free', () => {
+  it('leaves enough room around each control', () => {
     const tight = sites.flatMap((item) => {
       const high = furnitureVolumes(item).filter(
         ({ bottom, top }) => top - item.y > LIFT + 0.45 && bottom - item.y < 2.2,
@@ -310,7 +310,8 @@ describe('ways on the sites', () => {
         .filter(({ site: id }) => `${id}site` === item.kind)
         .flatMap(({ id, x, z }) => {
           const free = Math.min(...high.map((volume) => gap(volume, x, z)));
-          return free < 3 ? [`${id} has ${free}`] : [];
+          // The valves of the basins stand close together, below the arches of the aqueducts.
+          return free < (item.kind === 'watersite' ? 1.4 : 3) ? [`${id} has ${free}`] : [];
         });
     });
     expect(tight).toEqual([]);

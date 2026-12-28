@@ -1,3 +1,4 @@
+import { Basins } from './puzzles.ts';
 import {
   DISTRICTS,
   LIGHT_GARDENS,
@@ -75,10 +76,12 @@ const positions = (value: unknown, length: number, limit: number): number[] | un
 function puzzleState(value: Partial<PuzzleState> | undefined): PuzzleState | undefined {
   const solar = positions(value?.solar, 4, 8);
   const clamps = positions(value?.clamps, 3, 2);
-  const water = positions(value?.water, 4, 2);
+  // Older saves hold the four sluices that were here before the basins.
+  const levels = positions(value?.water, 3, 9);
+  const water = levels && Basins.valid(levels) ? levels : [Basins.SIZES[0], 0, 0];
   const tram = positions(value?.tram, 4, 2);
   const [heading, vine] = positions([value?.heading, value?.vine], 2, 100) ?? [];
-  if (!solar || !clamps || !water || !tram || heading === undefined || vine === undefined) {
+  if (!solar || !clamps || !tram || heading === undefined || vine === undefined) {
     return undefined;
   }
   return { solar, clamps, heading: heading % 8, water, tram, vine };

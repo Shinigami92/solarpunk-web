@@ -2,7 +2,7 @@ import type { Vec3 } from '../surface.ts';
 import type { Draft } from '../towers/draft.ts';
 import { grow } from '../street/green.ts';
 import { brass, coolLine, glow, shell, wood } from '../street/kinds.ts';
-import { plank } from '../street/craft.ts';
+import { fine, plank } from '../street/craft.ts';
 import { ball, disc, hoop, lathe, TAU } from '../street/shapes.ts';
 import {
   band,
@@ -21,7 +21,17 @@ import {
   type Site,
 } from './common.ts';
 import { roundBench, stand, trestle } from './details.ts';
-import { BASINS, DUCT_ENDS, DUCTS, SLUICES, SPRING, waterRoutes } from './routes.ts';
+import { Basins } from '../../gameplay/puzzles.ts';
+import {
+  BASINS,
+  DUCT_ENDS,
+  DUCTS,
+  hubRoutes,
+  SLUICES,
+  SPRING,
+  VALVES,
+  waterRoutes,
+} from './routes.ts';
 
 /** Two wheels lift the water from the sluices into the aqueducts. */
 export const WHEEL = 2.1;
@@ -39,6 +49,92 @@ export const WHEELS = ([0, 1] as const).map((i) => {
 });
 
 const DARK = [0.1, 0.24, 0.27] as const;
+/** Arches of an aqueduct. An odd number keeps the middle free, where the valves stand. */
+const SPANS = 3;
+
+/** Glass column that shows how much water a basin holds: its foot, one part, and its radius. */
+export const COLUMN = { foot: LIFT + 0.72, part: 0.46, radius: 0.6 } as const;
+
+/** Brass would look the same in daylight. */
+const coral = (d: Draft): void => void d.use('emissive', [1, 0.26, 0.2], 0, 0.8);
+
+/** One brass ring for each part of water, and a bright one for the amount that is wanted. */
+function gauge(d: Draft, x: number, z: number, k: number): void {
+  const { foot, part, radius } = COLUMN;
+  const size = Basins.SIZES[k]!;
+  const goal = Basins.GOAL[k]!;
+  const top = foot + size * part;
+  const n = d.by(24, 9, 6, 4);
+  shell(d);
+  lathe(
+    d,
+    x,
+    z,
+    [
+      [0.95, LIFT + 0.34],
+      [0.92, LIFT + 0.46],
+      [0.76, LIFT + 0.6],
+      [radius + 0.1, foot - 0.02],
+      [radius + 0.02, foot],
+    ],
+    n,
+    { sharp: true },
+  );
+  // Crown like an opening bud
+  for (let i = 0; i < d.by(6, 4, 0, 0); i++)
+    drawPetal(
+      d,
+      {
+        x,
+        z,
+        angle: (i / d.by(6, 4, 1, 1)) * TAU,
+        spine: (t) => [radius + 0.03 + 0.34 * t ** 1.7, top + 0.52 * t],
+        width: 0.5,
+        cup: 0.12,
+      },
+      d.by(3, 1, 1, 1),
+      d.by(3, 2, 1, 1),
+      () => d.use('ceramic', [0.5, 0.9, 0.86], 0.05, 0.3),
+      () => shell(d),
+    );
+  if (d.lod > 1) return;
+  const ring = (level: number, far: number, thick: number): void =>
+    void d.tube(
+      hoop(x, foot + level * part, z, radius + far, d.by(20, 9, 6, 6)),
+      thick,
+      d.by(4, 3, 3, 3),
+    );
+  brass(d);
+  ring(0, 0.03, 0.045);
+  ring(size, 0.03, 0.045);
+  coral(d);
+  ring(goal, 0.13, goal ? 0.055 : 0.03);
+  if (d.lod > 0) return;
+  fine(d, () => {
+    brass(d);
+    for (let i = 1; i < size; i++) ring(i, 0.03, 0.02);
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * TAU + 0.6 + (k * TAU) / 3;
+      const [px, pz] = [x + Math.cos(a) * (radius + 0.045), z + Math.sin(a) * (radius + 0.045)];
+      d.tube(
+        [
+          [px, foot, pz],
+          [px, top, pz],
+        ],
+        0.022,
+        4,
+      );
+    }
+    if (goal === 0) return;
+    // Pearls of light on the wanted ring, so that nobody mistakes it for the others.
+    coral(d);
+    for (let i = 0; i < 6; i++) {
+      const a = ((i + 0.5) / 6) * TAU;
+      const far = radius + 0.13;
+      ball(d, x + Math.cos(a) * far, foot + goal * part, z + Math.sin(a) * far, 0.085, 7);
+    }
+  });
+}
 
 function aqueduct(d: Draft, i: 0 | 1): void {
   const [a, b] = DUCT_ENDS[i];
@@ -89,11 +185,10 @@ function aqueduct(d: Draft, i: 0 | 1): void {
     0.37,
   );
   // Slender arches with leaves as capitals
-  const spans = 4;
   const steps = d.by(12, 6, 3, 2);
-  for (let k = 0; k < spans; k++) {
-    const from = (l * k) / spans;
-    const to = (l * (k + 1)) / spans;
+  for (let k = 0; k < SPANS; k++) {
+    const from = (l * k) / SPANS;
+    const to = (l * (k + 1)) / SPANS;
     if (d.lod > 2) continue;
     for (const side of [-0.42, 0.42]) {
       shell(d);
@@ -112,8 +207,8 @@ function aqueduct(d: Draft, i: 0 | 1): void {
       );
     }
   }
-  for (let k = 0; k <= spans; k++) {
-    const [x, , z] = put((l * k) / spans, 0, 0);
+  for (let k = 0; k <= SPANS; k++) {
+    const [x, , z] = put((l * k) / SPANS, 0, 0);
     if (d.lod > 1) {
       shell(d);
       d.tube(
@@ -176,6 +271,7 @@ function around(d: Draft, x: number, z: number, k: number): void {
     );
     d.use('ceramic', DARK, 0, 0.3);
     disc(d, x, LIFT + 0.55, z, 2.95, n);
+    gauge(d, x, z, k);
     return;
   }
   lay(d, SAND, 0.3 + k * 0.2);
@@ -209,10 +305,11 @@ function around(d: Draft, x: number, z: number, k: number): void {
     x,
     z,
   );
-  // Lotus in the middle, from which the fountain rises
+  gauge(d, x, z, k);
+  // Lotus around the foot of the column
   for (const [count, far, high, wide] of [
-    [9, 1.35, 0.5, 0.95],
-    [7, 0.8, 1, 0.72],
+    [9, 0.95, 0.16, 0.95],
+    [7, 0.55, 0.3, 0.72],
   ] as const) {
     for (let i = 0; i < d.by(count, count, 1, 1); i++)
       drawPetal(
@@ -221,12 +318,12 @@ function around(d: Draft, x: number, z: number, k: number): void {
           x,
           z,
           angle: ((i + far) / count) * TAU,
-          spine: (t) => [0.12 + far * t, LIFT + 0.4 + high * t ** 1.6 + 0.22 * t],
+          spine: (t) => [0.8 + far * t, LIFT + 0.4 + high * t ** 1.6 + 0.1 * t],
           width: wide,
           cup: 0.2,
         },
+        d.by(3, 1, 1, 1),
         d.by(4, 2, 1, 1),
-        d.by(5, 2, 1, 1),
         () => d.use('ceramic', [1, 0.86, 0.84], 0.05, 0.3),
         () => d.use('ceramic', [0.98, 0.74, 0.74], 0.05, 0.3),
       );
@@ -343,7 +440,7 @@ export const water: Site = {
           );
         }
       }
-      for (const { points } of waterRoutes) {
+      for (const { points } of [...waterRoutes, ...hubRoutes]) {
         if (points[0]![1] > 1) continue;
         shell(d, 0.4);
         ribbon(d, points, 0.52, 0.014);
@@ -351,7 +448,7 @@ export const water: Site = {
         ribbon(d, points, 0.36, 0.023);
       }
       // From bottom to top: stone, ring, channel and water, which the renderer adds.
-      for (const [x, z] of SLUICES) {
+      for (const [x, z] of [...SLUICES, [0, 0] as const]) {
         shell(d, 0.4);
         disc(d, x, LIFT + 0.0165, z, 1.35, d.by(48, 12, 4, 4));
         d.use('ceramic', DARK, 0, 0.3);
@@ -414,7 +511,7 @@ export const water: Site = {
     for (const [r0, r1, from, to] of BEDS) bed(stage, r0, r1, from, to, 'willow', 0.62);
     if (d.lod > 1) return;
     for (const [k, [a, r]] of SEATS.entries()) roundBench(d, r, a, 1.35, LIFT, 0, k * 0.3);
-    for (const [i, [x, z]] of SLUICES.entries())
+    for (const [i, [x, z]] of VALVES.entries())
       stand(spot(x, z, Math.atan2(z, x), LIFT + 0.03), 'water', 0.25 + i * 0.18);
     if (d.lod > 0) return;
     for (const [x, z] of BASINS)
@@ -434,21 +531,21 @@ export const water: Site = {
       );
   },
   shape(b) {
-    for (const [x, z] of BASINS) {
+    for (const [k, [x, z]] of BASINS.entries()) {
       b.ring(x, z, 3.53, 0.42, 0, TAU, 16, 0, LIFT + 0.16, true);
       b.ring(x, z, 3.33, 0.23, 0, TAU, 16, 0, LIFT + 0.36, true);
       b.ring(x, z, 2.98, 0.14, 0, TAU, 16, 0, LIFT + 0.74, true);
-      for (let k = 0; k < 4; k++) b.add(x, z, 2.7, 1.1, 0, LIFT + 0.4, true, (k * Math.PI) / 4);
-      b.add(x, z, 0.5, 0.5, 0, LIFT + 1.3);
+      for (let j = 0; j < 4; j++) b.add(x, z, 2.7, 1.1, 0, LIFT + 0.4, true, (j * Math.PI) / 4);
+      b.add(x, z, 0.6, 0.6, 0, COLUMN.foot + Basins.SIZES[k]! * COLUMN.part);
     }
     for (const i of [0, 1] as const) {
       const [a, e] = DUCT_ENDS[i];
       const l = Math.hypot(e[0] - a[0], e[1] - a[1]);
       const angle = Math.atan2(e[1] - a[1], e[0] - a[0]);
-      for (let k = 0; k <= 4; k++)
+      for (let k = 0; k <= SPANS; k++)
         b.add(
-          a[0] + ((e[0] - a[0]) * k) / 4,
-          a[1] + ((e[1] - a[1]) * k) / 4,
+          a[0] + ((e[0] - a[0]) * k) / SPANS,
+          a[1] + ((e[1] - a[1]) * k) / SPANS,
           0.24,
           0.24,
           0,

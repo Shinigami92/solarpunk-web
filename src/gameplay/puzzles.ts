@@ -97,57 +97,66 @@ export class WindHead {
   }
 }
 
-/** Water channel: every sluice sends its water to one of two outlets. */
-export class Sluices {
-  static readonly BASINS = 3;
-  /** Outlets of each gate: `g1` is another gate, `b0` a basin, `x` a drain. */
-  private static readonly OUTLETS = [
-    [
-      ['g1', 'x'],
-      ['g2', 'b0'],
-    ],
-    [
-      ['b0', 'x'],
-      ['b1', 'g3'],
-    ],
-    [
-      ['x', 'b2'],
-      ['g3', 'x'],
-    ],
-    [
-      ['b1', 'x'],
-      ['b2', 'b1'],
-    ],
-  ] as const;
-  readonly gates = [0, 0, 0, 0];
+/**
+ * Water channel: three basins of different size share all the water. Whoever opens one and then
+ * another lets the water run until the first is empty or the second is full. There is nothing to
+ * measure with except the basins themselves, so that an even share needs a plan.
+ */
+export class Basins {
+  static readonly SIZES = [8, 5, 3] as const;
+  static readonly GOAL = [4, 4, 0] as const;
+  static readonly NAMES = ['great', 'middle', 'small'] as const;
+  readonly levels: number[] = [8, 0, 0];
+  /** The basin whose water is about to run. */
+  open: number | undefined;
+  /** Pours since the player began. */
+  pours = 0;
+
+  static valid(levels: readonly number[]): boolean {
+    return (
+      levels.length === Basins.SIZES.length &&
+      levels.every(
+        (level, i) => Number.isInteger(level) && level >= 0 && level <= Basins.SIZES[i]!,
+      ) &&
+      levels.reduce((sum, level) => sum + level, 0) === Basins.SIZES[0]
+    );
+  }
 
   reset(): void {
-    this.gates.fill(0);
+    this.set([Basins.SIZES[0], 0, 0]);
+    this.pours = 0;
   }
 
-  turn(index: number): void {
-    if (index in this.gates) this.gates[index] = 1 - this.gates[index]!;
+  set(levels: readonly number[]): void {
+    levels.forEach((level, i) => (this.levels[i] = level));
+    this.open = undefined;
   }
 
-  /** Follows the water from the first gate. */
-  flow(): { gates: Set<number>; basins: Set<number> } {
-    const gates = new Set<number>();
-    const basins = new Set<number>();
-    const queue = [0];
-    while (queue.length > 0) {
-      const gate = queue.pop()!;
-      if (gates.has(gate)) continue;
-      gates.add(gate);
-      for (const outlet of Sluices.OUTLETS[gate]![this.gates[gate]!]!) {
-        if (outlet.startsWith('g')) queue.push(Number(outlet[1]));
-        else if (outlet.startsWith('b')) basins.add(Number(outlet[1]));
-      }
+  /** Whether the valve of a basin would do anything now. */
+  usable(index: number): boolean {
+    if (this.open === index) return true;
+    if (this.open === undefined) return this.levels[index]! > 0;
+    return this.levels[index]! < Basins.SIZES[index]!;
+  }
+
+  /** Opens a basin, closes it again, or lets the water of the open one run into this one. */
+  use(index: number): boolean {
+    const { levels, open } = this;
+    if (!(index in levels) || !this.usable(index)) return false;
+    if (open === undefined) this.open = index;
+    else {
+      this.open = undefined;
+      if (open === index) return true;
+      const amount = Math.min(levels[open]!, Basins.SIZES[index]! - levels[index]!);
+      levels[open]! -= amount;
+      levels[index]! += amount;
+      this.pours++;
     }
-    return { gates, basins };
+    return true;
   }
 
   get solved(): boolean {
-    return this.flow().basins.size === Sluices.BASINS;
+    return this.levels.every((level, i) => level === Basins.GOAL[i]);
   }
 }
 

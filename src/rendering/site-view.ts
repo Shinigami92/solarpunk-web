@@ -64,6 +64,7 @@ import { WHEEL, WHEELS } from '../world/sites/water.ts';
 import { cable, DOWNWIND, MAST, PENNANT_TOP, PENNANTS } from '../world/sites/wind.ts';
 import type { Furniture } from '../world/street/furniture.ts';
 import type { Vec3 } from '../world/surface.ts';
+import { addHub, BasinView } from './basins.ts';
 import { Currents, LOOK } from './currents.ts';
 import { ceramic, glowing, merged, metal, PALETTE, turned, wing } from './kit.ts';
 import { hexagons } from './paving.ts';
@@ -77,18 +78,12 @@ const WATER = 0x2fd0dc;
 const CORAL = 0xff5a42;
 const BEAM = 1.95;
 
-/** Lines that a switch or sluice feeds, for both of its positions. */
+/** Lines that a switch feeds, for both of its positions. */
 const TRACKS = [
   ['s0>s1', 's0>s2'],
   ['s1>end', 's1>s3'],
   ['s2>s3', 's2>end'],
   ['s3>end', 's3>stop'],
-] as const;
-const RILLS = [
-  [['g0>g1'], ['g0>g2', 'g0>b0']],
-  [['g1>b0'], ['g1>b1', 'g1>g3']],
-  [['g2>b2'], ['g2>g3']],
-  [['g3>b1'], ['g3>b2', 'g3>b1']],
 ] as const;
 
 type Turner = { x: number; y: number; z: number; angle: number; goal: number };
@@ -140,6 +135,7 @@ export class SiteView {
   private readonly compass = new Object3D();
   private readonly rotor = new Object3D();
   private readonly waterPlace: Vector3;
+  private readonly basins: BasinView;
   private spin = 0;
 
   constructor(director: Director, group: Group) {
@@ -162,6 +158,8 @@ export class SiteView {
 
     const others = of('wind', 'water', 'tram', 'stop');
     this.createStands(others);
+    this.basins = new BasinView(director.water, this.flows.water, this.waterPlace);
+    this.group.add(this.basins.group);
     this.valves = this.createValves(of('water'));
     this.levers = this.createLevers(of('wind', 'tram'));
     this.createSails(of('stop'));
@@ -435,25 +433,33 @@ export class SiteView {
         WATER,
       ),
     );
+    flow.shape(
+      'hub',
+      new RingGeometry(0.01, 1.08, 40, 3).rotateX(-Math.PI / 2).translate(0, LIFT + 0.036, 0),
+      WATER,
+      { look: LOOK.hidden, seconds: 0.3 },
+    );
+    addHub(flow, WATER, 0.03, LOOK.hidden);
     BASINS.forEach(([x, z], i) => {
       flow.shape(
         `b${i}`,
         new RingGeometry(0.01, 2.93, 56, 5).rotateX(-Math.PI / 2).translate(x, LIFT + 0.6, z),
         WATER,
       );
-      for (let k = 0; k < 11; k++) {
-        const angle = (k / 11) * Math.PI * 2;
-        const far = k ? (k % 2 ? 1.75 : 2.3) : 0;
-        const high = k ? (k % 2 ? 2.5 : 1.7) : 4.2;
+      // Jets rise around the column and fall back into the basin.
+      for (let k = 0; k < 10; k++) {
+        const angle = (k / 10) * Math.PI * 2;
+        const far = k % 2 ? 1.1 : 1.6;
+        const high = k % 2 ? 2.1 : 1.35;
         flow.tube(
           `b${i}`,
           Array.from({ length: 13 }, (_, j): Vec3 => {
             const t = j / 12;
-            const up = k ? 1.25 + 4 * high * t * (1 - t) - 0.65 * t * t : 1.25 + high * t;
-            const out = 0.1 + far * t;
+            const up = 0.62 + 4 * high * t * (1 - t) - 0.04 * t;
+            const out = 0.98 + far * t;
             return [x + Math.cos(angle) * out, LIFT + up, z + Math.sin(angle) * out];
           }),
-          (t) => (k ? 0.028 + 0.03 * t : 0.11 * (1 - t) + 0.02),
+          (t) => 0.028 + 0.03 * t,
           0xb8fbf8,
           { look: LOOK.hidden, seconds: 0.8, after: `b${i}` },
         );
@@ -820,15 +826,6 @@ export class SiteView {
     const eager = vine.reached > 0 ? 1 : 0.55;
     for (const id of ['way', 'climb', 'bridge']) flows.garden.set(id, true, eager);
 
-    const { gates, basins } = water.flow();
-    const wet = new Set<string>(['in']);
-    RILLS.forEach((ways, i) => {
-      if (gates.has(i)) for (const id of ways[water.gates[i]!]!) wet.add(id);
-      flows.water.set(`g${i}`, gates.has(i));
-    });
-    for (const { id } of waterRoutes) flows.water.set(id, wet.has(id));
-    BASINS.forEach((_, i) => flows.water.set(`b${i}`, basins.has(i)));
-
     const { powered } = tram.route();
     flows.tram.set('in', true);
     TRACKS.forEach((ways, i) =>
@@ -847,7 +844,7 @@ export class SiteView {
     this.rings.controls.forEach(({ site, index }, i) => {
       let on = false;
       if (site === 'tram') on = powered.includes(index);
-      else if (site === 'water') on = gates.has(index);
+      else if (site === 'water') on = water.open === index;
       else if (site === 'stop') on = progress.has('tram');
       else if (site === 'wind') on = index < 3 ? wind.clamps[index]! : wind.free;
       this.light(this.rings, i, on ? AQUA : GOLD, on ? 1 : 0.45);
@@ -937,7 +934,8 @@ export class SiteView {
       );
       mesh.instanceMatrix.needsUpdate = true;
     };
-    water.gates.forEach((gate, i) => (valves.list[i]!.goal = (gate * Math.PI) / 2));
+    valves.list.forEach((valve, i) => (valve.goal = water.open === i ? Math.PI / 2 : 0));
+    this.basins.update(delta, progress.sites.has('water'));
     this.ease(valves.list, share, (item, i) => tilt(valves.mesh, item, i));
     wind.clamps.forEach((open, i) => (levers.list[i]!.goal = open ? 0.8 : -0.8));
     // The handle of the head swings with every turn.
@@ -946,9 +944,8 @@ export class SiteView {
     this.ease(levers.list, share, (item, i) => tilt(levers.mesh, item, i));
 
     // Wheels turn while they lift water.
-    const { gates } = water.flow();
     WHEELS.forEach((wheel, i) => {
-      if (gates.has(i) && water.gates[i] === 1) this.rolls[i]! -= delta * 0.9;
+      if (progress.sites.has('water')) this.rolls[i]! -= delta * 0.9;
       const place = this.waterPlace;
       matrix.compose(
         spot.set(place.x + wheel.x, place.y + wheel.y, place.z + wheel.z),

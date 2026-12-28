@@ -8,7 +8,7 @@ import {
   type Goals,
 } from '../src/gameplay/goals.ts';
 import { createTowerLifts } from '../src/gameplay/towers.ts';
-import { LightChain, Sluices, Switches, VineTrail, WindHead } from '../src/gameplay/puzzles.ts';
+import { LightChain, Basins, Switches, VineTrail, WindHead } from '../src/gameplay/puzzles.ts';
 import { FIRST_CITY, follow, pointsOf } from '../src/gameplay/moved.ts';
 import { Progress, type Storage } from '../src/gameplay/state.ts';
 import { Physics } from '../src/player/physics.ts';
@@ -138,21 +138,15 @@ describe('puzzles', () => {
       state.forEach((turn, i) => (puzzle.mirrors[i]!.turn = turn));
       return puzzle.trace().solved;
     };
-    const sluices = (state: number[]): boolean => {
-      const puzzle = new Sluices();
-      state.forEach((position, i) => position && puzzle.turn(i));
-      return puzzle.solved;
-    };
     const switches = (state: number[]): boolean => {
       const puzzle = new Switches();
       state.forEach((position, i) => position && puzzle.turn(i));
       return puzzle.route().solved;
     };
     expect(solutions(4, 8, chain)).toBeGreaterThan(0);
-    expect(solutions(4, 2, sluices)).toBeGreaterThan(0);
     expect(solutions(4, 2, switches)).toBeGreaterThan(0);
     expect(new LightChain().trace().solved).toBe(false);
-    expect(new Sluices().solved).toBe(false);
+    expect(new Basins().solved).toBe(false);
     expect(new Switches().route().solved).toBe(false);
   });
 

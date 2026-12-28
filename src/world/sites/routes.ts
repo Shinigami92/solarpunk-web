@@ -70,6 +70,13 @@ export const windRoutes: readonly Route[] = [
 
 export const SLUICES = [0, 1, 2, 3].map((i) => polar(15, 0.7 + (i / 4) * TAU));
 export const BASINS = [0, 1, 2].map((i) => polar(7, (i / 3) * TAU));
+/** Valves of the basins, in the middle where all of them can be seen. */
+export const VALVES = [0, 1, 2].map((i) => polar(2.05, 0.42 + (i / 3) * TAU));
+/** Way of the water between a basin and the pool in the middle. */
+export const hubRoutes: readonly Route[] = [0, 1, 2].map((i) => {
+  const a = (i / 3) * TAU;
+  return { id: `b${i}`, points: straight(polar(3.12, a), polar(0.8, a), 8) };
+});
 /** Heights of the two aqueducts that cross in the middle. */
 export const DUCTS = [3.4, 4.7] as const;
 const near = (from: Point, to: Point, distance: number): Point => {
@@ -90,7 +97,7 @@ export const DUCT_ENDS = [
 export const SPRING = polar(18.6, 0.86);
 const duct = (i: 0 | 1): Vec3[] =>
   straight(DUCT_ENDS[i][0], DUCT_ENDS[i][1], 20, DUCTS[i] + LIFT - 0.06);
-/** From gate to gate or basin, named like the outlets in the puzzle. */
+/** From pool to pool and basin. The first and the fourth always carry water, the others at last. */
 export const waterRoutes: readonly Route[] = [
   { id: 'in', points: smooth([SPRING, [13.6, 12.2], G0], 8) },
   { id: 'g0>g1', points: around(15, 0.7, 0.7 + TAU / 4, 26) },
@@ -102,10 +109,6 @@ export const waterRoutes: readonly Route[] = [
   },
   { id: 'g1>b1', points: smooth([G1, [-7.6, 9.6], near(B1, G1, 3.7)], 6) },
   { id: 'g2>b2', points: smooth([G2, [-8.6, -8.9], near(B2, G2, 3.7)], 6) },
-  {
-    id: 'g3>b1',
-    points: smooth([G3, [5, -6.6], [0.4, -1.2], near(B1, [-0.6, 1.8], 3.7)], 24),
-  },
   { id: 'g3>b2', points: smooth([G3, [4.2, -11.4], near(B2, [0.4, -8.6], 3.7)], 14) },
   { id: 'g0>g2', points: duct(0) },
   { id: 'g1>g3', points: duct(1) },

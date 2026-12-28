@@ -37,6 +37,17 @@ function setup(storage?: Storage) {
 }
 
 /** Uses the controls of a site like a player who knows the solution. */
+/** The seven pours that share the water evenly, from basin to basin. */
+const POURS = [
+  [0, 1],
+  [1, 2],
+  [2, 0],
+  [1, 2],
+  [0, 1],
+  [1, 2],
+  [2, 0],
+] as const;
+
 function solveSites({ director, at }: ReturnType<typeof setup>): void {
   const press = (id: string): void =>
     at(
@@ -59,7 +70,7 @@ function solveSites({ director, at }: ReturnType<typeof setup>): void {
   }
   [0, 1, 2].forEach((i) => press(`wind-${i}`));
   for (let i = 0; i < 8 && !director.wind.solved; i++) press('wind-3');
-  for (const gate of [0, 2, 3]) press(`water-${gate}`);
+  for (const pour of POURS) for (const basin of pour) press(`water-${basin}`);
   for (const point of [0, 3]) press(`tram-${point}`);
   for (const blossom of goals.vine) at(blossom);
 }
@@ -150,7 +161,7 @@ describe('director', () => {
       removeItem: (key) => void data.delete(key),
     };
     const { director, at } = setup(storage);
-    for (const id of ['wind-0', 'wind-2', 'solar-1', 'water-3', 'tram-0']) {
+    for (const id of ['wind-0', 'wind-2', 'solar-1', 'water-0', 'water-1', 'tram-0']) {
       at(
         director.controls.find((c) => c.id === id)!,
         true,
@@ -161,7 +172,7 @@ describe('director', () => {
     next.director.restore();
     expect(next.director.wind.clamps).toEqual([true, false, true]);
     expect(next.director.solar.mirrors[1]!.turn).toBe(director.solar.mirrors[1]!.turn);
-    expect(next.director.water.gates).toEqual([0, 0, 0, 1]);
+    expect(next.director.water.levels).toEqual([3, 5, 0]);
     expect(next.director.tram.points).toEqual([1, 0, 0, 0]);
     expect(next.director.vine.reached).toBe(4);
     for (const blossom of goals.vine.slice(4)) next.at(blossom);

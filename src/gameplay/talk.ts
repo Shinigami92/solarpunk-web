@@ -57,7 +57,7 @@ const PLACES: Partial<Record<Hint['kind'], string>> = {
   solar: 'Somebody should look after the mirrors of the solar array.',
   wind: 'The old wind turbine is still held by its clamps.',
   garden: 'The great vine on the roofs waits for somebody to lead it.',
-  water: 'The basins at the water channel are dry. It must be the sluices.',
+  water: 'All the water of the channel stands in one basin. Nobody remembers how to share it.',
   riddle:
     'In the light gardens you have to bring light to every flower. My head still hurts from the last one.',
   tram: 'No tram has come for ages. The switches at the tram stop are set wrong.',

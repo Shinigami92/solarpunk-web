@@ -7,7 +7,7 @@ import { LETTERS, type Letter, type StoryState } from './story.ts';
 import { DOWNWIND } from '../world/sites/wind.ts';
 import { BloomField } from './bloom.ts';
 import { BLOOM_RADIUS, ladderTest, wallTest, type Goals, type Heart, type Seed } from './goals.ts';
-import { LightChain, Sluices, Switches, VineTrail, WindHead } from './puzzles.ts';
+import { LightChain, Basins, Switches, VineTrail, WindHead } from './puzzles.ts';
 import { objective, type Objective } from './guide.ts';
 import { createDrops, type Drop } from './drops.ts';
 import { createRings, RINGS_PER_TRAIL, passes, type Ring } from './rings.ts';
@@ -111,6 +111,8 @@ function schoolOf(
 
 /** Turns of the big mirrors after which the guide gives away where to begin. */
 const MIRROR_PATIENCE = 22;
+/** Pours after which the guide gives a thought, and later the first half of the way. */
+const POUR_PATIENCE = [12, 26] as const;
 
 /** Connects the player's actions with goals, puzzles, abilities and saving. */
 export class Director {
@@ -120,7 +122,7 @@ export class Director {
   readonly controls: Control[] = [];
   readonly solar = new LightChain();
   readonly wind = new WindHead();
-  readonly water = new Sluices();
+  readonly water = new Basins();
   readonly tram = new Switches();
   readonly vine: VineTrail;
   readonly gardens: LightGardens;
@@ -293,7 +295,7 @@ export class Director {
     puzzles.solar.forEach((turn, i) => (this.solar.mirrors[i]!.turn = turn));
     puzzles.clamps.forEach((open, i) => open === 1 && this.wind.open(i));
     this.wind.heading = puzzles.heading;
-    puzzles.water.forEach((position, i) => (this.water.gates[i] = position));
+    this.water.set(puzzles.water);
     puzzles.tram.forEach((position, i) => (this.tram.points[i] = position));
     // The last blossom has to be touched again, because that is what solves the garden.
     this.vine.reached = Math.min(puzzles.vine, this.vine.count - 1);
@@ -307,9 +309,8 @@ export class Director {
       [0, 1, 2].forEach((clamp) => this.wind.open(clamp));
       this.wind.heading = this.wind.wind;
     } else if (site === 'garden') this.vine.reached = this.vine.count;
-    else if (site === 'water') {
-      [1, 0, 1, 1].forEach((position, i) => (this.water.gates[i] = position));
-    } else [1, 0, 0, 1].forEach((position, i) => (this.tram.points[i] = position));
+    else if (site === 'water') this.water.set(Basins.GOAL);
+    else [1, 0, 0, 1].forEach((position, i) => (this.tram.points[i] = position));
   }
 
   private ground(x: number, z: number): number {
@@ -335,7 +336,7 @@ export class Director {
     };
     ring('wind', 3, solar.radius * 0.75, 0.4);
     ring('wind', 1, 6, 2.2, 3);
-    ring('water', 4, 15, 0.7);
+    ring('water', 3, 2.05, 0.42);
     ring('tram', 4, 12, 0.3);
     for (const { x, z, square } of DISTRICTS) {
       this.control('stop', this.controls.length, x + square * 0.6, z + 4);
@@ -449,7 +450,7 @@ export class Director {
       solar: this.solar.mirrors.map(({ turn }) => turn),
       clamps: this.wind.clamps.map(Number),
       heading: this.wind.heading,
-      water: [...this.water.gates],
+      water: [...this.water.levels],
       tram: [...this.tram.points],
       vine: this.vine.reached,
     };
@@ -559,7 +560,10 @@ export class Director {
       riddles: this.gardens.crystals,
       crystals: progress.crystals,
       site: site?.id ?? (onVine ? 'garden' : undefined),
-      puzzled: this.solar.turns > MIRROR_PATIENCE,
+      puzzled: {
+        solar: this.solar.turns > MIRROR_PATIENCE ? 1 : 0,
+        water: POUR_PATIENCE.filter((pours) => this.water.pours > pours).length,
+      },
       liftReady: this.awakeLifts().length > 0,
     });
   }
@@ -631,13 +635,37 @@ export class Director {
     if (site === 'solar') {
       return index === 0 ? 'Turn the mirror' : 'Turn this mirror and the one before it';
     }
-    if (site === 'water') return 'Turn the sluice';
+    if (site === 'water') return this.describeBasin(index);
     if (site === 'tram') return 'Throw the switch';
     if (site !== 'wind') return '';
     if (index < 3) return this.wind.clamps[index] ? '' : 'Release the clamp';
     if (!this.wind.free) return 'Three clamps still hold the head';
     const angle = (this.wind.heading / WindHead.STEPS) * Math.PI * 2;
     return `Turn the head. It faces ${directionName(Math.cos(angle), Math.sin(angle))}`;
+  }
+
+  private describeBasin(index: number): string {
+    const { water } = this;
+    const name = `the ${Basins.NAMES[index]} basin`;
+    if (water.open === index) return `Close ${name} again`;
+    if (water.open === undefined) {
+      return water.usable(index)
+        ? `Open ${name}`
+        : `${name[0]!.toUpperCase()}${name.slice(1)} is empty`;
+    }
+    return water.usable(index)
+      ? `Let the water run into ${name}`
+      : `${name[0]!.toUpperCase()}${name.slice(1)} is full`;
+  }
+
+  /** False when the prompt of a control only explains why nothing happens. */
+  get works(): boolean {
+    const { target } = this;
+    if (!target) return true;
+    if (!('site' in target)) return this.progress.carried > 0;
+    if (target.id === 'wind-3') return this.wind.free;
+    if (target.site === 'water') return this.water.usable(target.index);
+    return target.site !== 'tower' || this.liftRuns(target.index);
   }
 
   private use(): void {
@@ -665,8 +693,9 @@ export class Director {
       return;
     }
     if (site === 'solar') this.solar.turn(index);
-    else if (site === 'water') this.water.turn(index);
-    else if (site === 'tram') this.tram.turn(index);
+    else if (site === 'water') {
+      if (!this.water.use(index)) return;
+    } else if (site === 'tram') this.tram.turn(index);
     else if (site === 'wind') {
       if (index < 3) this.wind.open(index);
       else this.wind.turn();

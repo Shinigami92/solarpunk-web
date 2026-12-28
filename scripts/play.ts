@@ -137,7 +137,8 @@ check('solar array', (await progress()).sites.includes('solar'));
 for (const id of ['wind-0', 'wind-1', 'wind-2', 'wind-3', 'wind-3', 'wind-3', 'wind-3'])
   await use(id);
 check('wind turbine', (await progress()).sites.includes('wind'));
-for (const id of ['water-0', 'water-2', 'water-3']) await use(id);
+// Seven pours: open one basin, then choose where its water runs.
+for (const basin of '01122012011220'.split('')) await use(`water-${basin}`);
 check('water channel', (await progress()).sites.includes('water'));
 for (const id of ['tram-0', 'tram-3']) await use(id);
 check('tram stop', (await progress()).sites.includes('tram'));

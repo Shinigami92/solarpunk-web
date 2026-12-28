@@ -129,7 +129,7 @@ describe('guide', () => {
     riddles: 0,
     crystals: 0,
     liftReady: false,
-    puzzled: false,
+    puzzled: { solar: 0, water: 0 },
     site: undefined,
   };
 

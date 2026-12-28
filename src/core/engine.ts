@@ -624,14 +624,12 @@ export async function createGame(
     events.emit('compass', { yaw: input.yaw, marks, goal: goalMark(camera, lessonGoal, py) });
     if (now - hudAt < 100) return;
     hudAt = now;
-    const { progress, target } = director;
+    const { progress } = director;
     const guide = ride.inside ? ride.prompt : director.prompt || ride.prompt;
     const prompt = guide || (resident?.talk === 0 ? 'Say hello' : '');
     const passive =
       (guide === ride.prompt && guide !== '' && !ride.usable) ||
-      (target && !('site' in target) && progress.carried === 0) ||
-      (target && 'site' in target && target.id === 'wind-3' && !director.wind.free) ||
-      (target && 'site' in target && target.site === 'tower' && !director.liftRuns(target.index));
+      (guide === director.prompt && !director.works);
     const riddle = riddlePlan(director, input.yaw);
     const next = {
       prompt,
