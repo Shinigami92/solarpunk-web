@@ -54,7 +54,8 @@ import {
   type Node,
   type PerspectiveCamera,
 } from 'three/webgpu';
-import { PLANT_KINDS, TREE_KINDS, type PlantPlacement } from '../../world/vegetation/kinds.ts';
+import { TREE_KINDS, type PlantPlacement } from '../../world/vegetation/kinds.ts';
+import { kindCode, LEAN_CODE } from '../../world/vegetation/packing.ts';
 import { sway } from '../wind.ts';
 import {
   IMPOSTOR,
@@ -404,12 +405,17 @@ export class PlantField {
 
       const size = a.w.mul(mix(0.86, 1, smoothstep(0, 0.9, grown))).toVar();
       const turn = vec2(cos(b.x), sin(b.x)).toVar();
-      const rotate = (p: V3): V3 =>
-        vec3(
-          p.x.mul(turn.x).sub(p.z.mul(turn.y)),
-          p.y,
-          p.x.mul(turn.y).add(p.z.mul(turn.x)),
+      // Vines on a slope lean back with it.
+      const back = max(fract(b.w).sub(LEAN_CODE.zero), 0).div(LEAN_CODE.scale);
+      const lean = vec2(cos(back), sin(back)).toVar();
+      const rotate = (p: V3): V3 => {
+        const level = p.x.mul(lean.x).sub(p.y.mul(lean.y));
+        return vec3(
+          level.mul(turn.x).sub(p.z.mul(turn.y)),
+          p.x.mul(lean.y).add(p.y.mul(lean.x)),
+          level.mul(turn.y).add(p.z.mul(turn.x)),
         ) as unknown as V3;
+      };
       // Round flower heads turn to the camera instead of showing their edge.
       const ball = v2.z.mul(leafSize).mul(size);
       const stem = select(v2.z.greaterThan(0), pivot, local);
@@ -751,7 +757,7 @@ export class PlantField {
         this.data[at + 4] = plant.yaw;
         this.data[at + 5] = plant.stretch;
         this.data[at + 6] = plant.seed;
-        this.data[at + 7] = PLANT_KINDS.indexOf(plant.kind) + 0.25;
+        this.data[at + 7] = kindCode(plant);
       }
       this.plants.addUpdateRange(start, PAGE * FLOATS);
     }

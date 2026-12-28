@@ -7,8 +7,16 @@ import { DISTRICTS, HALF, START, WATER_LEVEL } from '../src/world/plan/layout.ts
 import { createPlan, type CityPlan } from '../src/world/plan/plan.ts';
 import { CLEARINGS } from '../src/world/plan/streets.ts';
 import { footprint } from '../src/world/street/kinds.ts';
-import { PLANT_KINDS, PLANT_SIZE, TREE_KINDS } from '../src/world/vegetation/kinds.ts';
+import {
+  MOST_LEAN,
+  PLANT_KINDS,
+  PLANT_SIZE,
+  TREE_KINDS,
+  trunksOf,
+} from '../src/world/vegetation/kinds.ts';
 import type { PlantKind, PlantPlacement } from '../src/world/vegetation/kinds.ts';
+import { bedAt } from '../src/world/vegetation/ledges.ts';
+import { packPlants, unpackPlants } from '../src/world/vegetation/packing.ts';
 import {
   beforeQuay,
   distanceToLot,
@@ -22,6 +30,12 @@ import {
 const WALL = new Set<PlantKind>(['ivy', 'bougainvillea', 'trailing']);
 const WATER = new Set<PlantKind>(['reed', 'lily']);
 const isTree = (kind: PlantKind): boolean => TREE_KINDS.includes(kind);
+
+const slopeAt = (x: number, z: number): number =>
+  Math.hypot(
+    plan.height.sample(x + 1, z) - plan.height.sample(x - 1, z),
+    plan.height.sample(x, z + 1) - plan.height.sample(x, z - 1),
+  ) / 2;
 
 let plan: CityPlan;
 let chunks: PlantPlacement[][];
@@ -79,8 +93,12 @@ describe('vegetation', () => {
   });
 
   it('keeps water free, except for reeds and lilies', () => {
+    // The rock of the steep banks rises out of this strip. What grows on its ledges is dry.
+    const onRock = ({ x, y, z }: PlantPlacement): boolean =>
+      y > WATER_LEVEL + 1.4 && slopeAt(x, z) > 0.75;
     const wet = rooted.filter(
-      ({ kind, x, z }) => !WATER.has(kind) && plan.water.edge.sample(x, z) < 0.5,
+      (plant) =>
+        !WATER.has(plant.kind) && plan.water.edge.sample(plant.x, plant.z) < 0.5 && !onRock(plant),
     );
     expect(wet).toEqual([]);
     const lilies = all.filter(({ kind }) => kind === 'lily');
@@ -101,13 +119,62 @@ describe('vegetation', () => {
 
   it('grows vines on walls and not above the roof', () => {
     const houses = plan.lots.filter(({ floors }) => floors > 0);
-    const vines = all.filter(({ kind }) => kind === 'ivy' || kind === 'bougainvillea');
+    // Those that lean lie on the rock of a bank, see below.
+    const vines = all.filter(
+      ({ kind, lean }) => (kind === 'ivy' || kind === 'bougainvillea') && !lean,
+    );
     expect(vines.length).toBeGreaterThan(2000);
     for (const vine of vines) {
       const wall = houses.find((lot) => Math.abs(distanceToLot(lot, vine.x, vine.z)) < 0.1);
       expect(wall).toBeDefined();
       const top = vine.y + PLANT_SIZE[vine.kind].height * vine.scale * vine.stretch;
       expect(top).toBeLessThan(wall!.y + facadeHeight(wall!.floors) + 0.6);
+    }
+  });
+
+  it('lays the vines of the banks on the rock', () => {
+    const leaning = all.filter(({ lean }) => lean !== undefined);
+    expect(leaning.length).toBeGreaterThan(500);
+    for (const { kind, x, z, lean } of leaning) {
+      expect(WALL.has(kind)).toBe(true);
+      expect(lean!).toBeGreaterThan(0);
+      expect(lean!).toBeLessThanOrEqual(MOST_LEAN);
+      expect(slopeAt(x, z)).toBeGreaterThan(0.4);
+    }
+  });
+
+  it('lets no reed hang in the water', () => {
+    const hanging = all.filter(
+      ({ kind, x, y, z }) => kind === 'reed' && y > plan.height.sample(x, z) + 0.1,
+    );
+    expect(hanging).toEqual([]);
+  });
+
+  it('keeps the lean of a plant on its way to the main thread', () => {
+    const plants = all.filter(({ lean }, i) => lean !== undefined || i % 500 === 0);
+    const back = unpackPlants(packPlants(plants));
+    expect(back.length).toBe(plants.length);
+    back.forEach((plant, i) => {
+      expect(plant.kind).toBe(plants[i]!.kind);
+      expect(plant.lean ?? 0).toBeCloseTo(plants[i]!.lean ?? 0, 2);
+    });
+  });
+
+  it('makes big stones solid', () => {
+    const stones = all.filter(({ kind }) => kind === 'boulder');
+    expect(stones.length).toBeGreaterThan(300);
+    expect(trunksOf(stones).length).toBe(stones.length);
+  });
+
+  it('counts the beds of the rock upwards', () => {
+    for (const [x, z] of [
+      [-470, -150],
+      [-219, 40],
+      [12, 300],
+    ] as const) {
+      for (let y = 0; y < 8; y += 0.1) {
+        expect(bedAt(x, y + 0.1, z)).toBeGreaterThan(bedAt(x, y, z));
+      }
     }
   });
 
@@ -198,12 +265,26 @@ describe('vegetation', () => {
       trees.some(({ x, z }) => Math.abs(x - p.x) < 4 && Math.hypot(x - p.x, z - p.z) < 4),
     );
     expect(close).toEqual([]);
+    // Only the plants of the cells around it can touch a thing. All pairs would take half a minute.
+    const cells = new Map<string, PlantPlacement[]>();
+    for (const plant of rooted) {
+      const key = `${Math.floor(plant.x / 12)} ${Math.floor(plant.z / 12)}`;
+      const cell = cells.get(key);
+      if (cell) cell.push(plant);
+      else cells.set(key, [plant]);
+    }
+    const around = (x: number, z: number): PlantPlacement[] =>
+      [-1, 0, 1].flatMap((dx) =>
+        [-1, 0, 1].flatMap(
+          (dz) => cells.get(`${Math.floor(x / 12) + dx} ${Math.floor(z / 12) + dz}`) ?? [],
+        ),
+      );
     const inside = plan.furniture.filter(({ kind, size, angle, x, z }) => {
       if (kind === 'paving') return false;
       const { hx, hz } = footprint(kind, size);
       const c = Math.cos(angle);
       const s = Math.sin(angle);
-      return rooted.some((plant) => {
+      return around(x, z).some((plant) => {
         const dx = plant.x - x;
         const dz = plant.z - z;
         if (Math.abs(dx) > 12 || Math.abs(dz) > 12) return false;

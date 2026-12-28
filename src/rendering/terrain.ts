@@ -1,4 +1,5 @@
-import { noise4, noise4Sharp, wallPlace } from './noise-map.ts';
+import { rockBeds } from './banks.ts';
+import { noise4, noise4Sharp } from './noise-map.ts';
 import { fallenPetals, fieldsAt, HEX_SIZE, hexagons, PLANTED_HEX, streetInlay } from './paving.ts';
 import { offShore, sandColor, surfOnSand } from './surf.ts';
 import { grassGroundColor } from './plants/grass.ts';
@@ -114,23 +115,15 @@ export function createTerrainMaterial(options: TerrainOptions): MeshStandardNode
   // Open ground: lawn, soil near water, rock on steep slopes.
   const patches = noise4(place.mul(0.045)).x.mul(0.6).add(medium.x.mul(0.4));
   const lawn = surfaces.sample(float(surfaceId('grass')), place);
-  const rough = smoothstep(0.27, 0.4, steep.add(wobble.mul(0.07)));
+  const rough = smoothstep(0.27, 0.4, steep.add(wobble.mul(0.11)));
   const bank = smoothstep(1.6, -0.6, shore.add(wobble));
-  // Seen from above, rock on a slope would be stretched, so it gets its texture from the side.
-  const across = normalWorldGeometry.x.abs().greaterThan(normalWorldGeometry.z.abs());
-  const cliff = vec2(select(across, place.y, place.x), positionWorld.y.mul(1.15)).mul(0.62);
+  const isRock = rough.greaterThan(0.3);
+  const rock = rockBeds(medium);
   const second = surfaces.sample(
-    select(rough.greaterThan(0.3), float(surfaceId('rock')), float(surfaceId('earth'))),
-    mix(place.mul(0.8), cliff, step(0.12, steep)),
+    select(isRock, float(surfaceId('rock')), float(surfaceId('earth'))),
+    select(isRock, rock.uv, mix(place.mul(0.8), rock.flat, step(0.12, steep))),
   );
-  // Layers of stone and moss break up large walls.
-  const strata = noise4(
-    wallPlace(vec3(place.x.mul(0.05), positionWorld.y.mul(0.9), place.y.mul(0.05))),
-  ).x;
-  const stone = mix(vec3(0.8, 0.82, 0.74), vec3(1.16, 1.06, 0.92), strata.mul(0.5).add(0.5));
-  const mossy = smoothstep(0.1, 0.5, noise4(place.mul(0.33)).x.add(strata.mul(0.5)))
-    .mul(rough)
-    .mul(0.75);
+  const mossy = rock.moss.mul(rough);
   const bare = clamp(
     rough.max(bank).max(smoothstep(0.25, 0.7, patches.mul(0.8).sub(awake.mul(0.7)))),
     0,
@@ -307,7 +300,11 @@ export function createTerrainMaterial(options: TerrainOptions): MeshStandardNode
   );
   const inlandGround = mix(
     turf,
-    mix(second.albedo.mul(mix(vec3(1), stone, rough)), turf.mul(0.8), mossy),
+    mix(
+      second.albedo.mul(mix(vec3(1), rock.tone, rough)),
+      turf.mul(vec3(1.05, 0.9, 0.62)).mul(lawn.height.mul(0.7).add(0.45)),
+      mossy,
+    ),
     groundMix,
   );
   // Pale sand with ripples and patches of algae, or a diver would see nothing but mud.
@@ -329,16 +326,23 @@ export function createTerrainMaterial(options: TerrainOptions): MeshStandardNode
 
   const hard = onStreet.mul(open.oneMinus()).toVar();
   const flatNormal = mix(mix(lawn.normal, second.normal, groundMix), road.normal, hard);
+  // The hollows of the beach are shallow. Their steep sides would turn away from the sun and show
+  // nothing but the blue of the sky, like stains on the pale sand.
   const pitted = noise4(place.mul(1.7))
-    .yz.mul(0.5)
-    .add(noise4(place.mul(43)).yz.mul(0.35));
+    .yz.mul(mix(0.5, 0.07, sandy))
+    .add(noise4(place.mul(43)).yz.mul(mix(0.35, 0.2, sandy)));
+  const uneven = mix(0.17, 0.06, sandy);
   const relief = mix(
-    vec3(flatNormal.x, 0, flatNormal.y.negate()),
+    mix(
+      vec3(flatNormal.x, 0, flatNormal.y.negate()),
+      rock.relief(mix(second.normal, lawn.normal, mossy)),
+      rough.mul(groundMix).mul(hard.oneMinus()),
+    ),
     // Many small feet have left their hollows in dry sand.
     vec3(
-      grain.y.mul(0.17).add(pitted.x),
+      grain.y.mul(uneven).add(pitted.x),
       0,
-      grain.z.mul(0.17).add(ripples.mul(0.24)).add(pitted.y),
+      grain.z.mul(uneven).add(ripples.mul(0.24)).add(pitted.y),
     ).mul(mix(1, 0.25, soaked).sub(film.mul(0.25))),
     sandy.max(deep).mul(hard.oneMinus()),
   );
@@ -367,7 +371,11 @@ export function createTerrainMaterial(options: TerrainOptions): MeshStandardNode
     wet.mul(0.7),
   ).max(deep.mul(0.9));
   material.aoNode = mix(
-    mix(mix(lawn.occlusion, second.occlusion, groundMix), 1, sandy.max(deep)),
+    mix(
+      mix(lawn.occlusion, second.occlusion.mul(mix(1, rock.shade, rough)), groundMix),
+      1,
+      sandy.max(deep),
+    ),
     road.occlusion,
     hard,
   );

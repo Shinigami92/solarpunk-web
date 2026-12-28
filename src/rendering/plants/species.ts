@@ -272,7 +272,7 @@ const LOOKS: Record<PlantKind, Look> = {
     shadow: 0,
   },
   daisy: {
-    leaf: [0x3a5820, 0x84a044],
+    leaf: [0x50702a, 0x8fab4a],
     dry: 0xa08a55,
     flower: [0xf7efe0, 0xffffff],
     mixed: 0.45,
@@ -284,7 +284,7 @@ const LOOKS: Record<PlantKind, Look> = {
     shadow: 0,
   },
   poppy: {
-    leaf: [0x3a5820, 0x84a044],
+    leaf: [0x50702a, 0x8fab4a],
     dry: 0xa08a55,
     flower: [0xc81e0c, 0xf4512e],
     mixed: 0.4,
@@ -295,6 +295,29 @@ const LOOKS: Record<PlantKind, Look> = {
     wind: 0.16,
     reach: [16, 75],
     shadow: 0,
+  },
+  plume: {
+    leaf: [0x51652a, 0xb0b866],
+    dry: 0xb09c60,
+    flower: [0xb98f66, 0xf0e0bc],
+    bark: [0x7c7a42, 0xb3a566],
+    through: 1.05,
+    roughness: 0.62,
+    wind: 0.36,
+    reach: [18, 120],
+    shadow: 0,
+  },
+  boulder: {
+    leaf: [0x3c5a24, 0x84a044],
+    dry: 0x8a7f5c,
+    flower: [0xffffff, 0xffffff],
+    bark: [0x6b6355, 0xc4b9a2],
+    through: 0,
+    roughness: 0.9,
+    // Never 0, because the shader divides by it.
+    wind: 0.001,
+    reach: [22, 140],
+    shadow: 70,
   },
 };
 

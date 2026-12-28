@@ -12,10 +12,12 @@ import { SpatialHash } from '../plan/raster.ts';
 import { CLEARINGS, districtAt } from '../plan/streets.ts';
 import { clamp, fbm2, hash, lerp, noise2, Random, smoothstep } from '../random.ts';
 import { footprint } from '../street/kinds.ts';
+import { PORT } from '../life/skyport.ts';
 import { isStation, nearPlatform, type Station } from '../life/stations.ts';
 import { buildTracks } from '../life/tram.ts';
 import type { Furniture } from '../street/furniture.ts';
-import { PLANT_SIZE, TREE_KINDS, type PlantKind, type PlantPlacement } from './kinds.ts';
+import { MOST_LEAN, PLANT_SIZE, TREE_KINDS, type PlantKind, type PlantPlacement } from './kinds.ts';
+import { bedAt, BED_HEIGHT, LEDGE_SHARE } from './ledges.ts';
 
 const SEED = 52711;
 const ON_WALLS: ReadonlySet<PlantKind> = new Set(['ivy', 'bougainvillea', 'trailing']);
@@ -671,7 +673,12 @@ function reedBed(s: Scatter, samples: Quay['samples'], river: boolean, seed: num
       if ((beforeQuay(s.site.plan.quays, x, z) ?? 1) < 0.4) continue;
       const ground = s.site.plan.height.sample(x, z);
       if (ground > WATER_LEVEL - 0.15) continue;
-      s.add('reed', x, z, rng, { scale, y: Math.max(ground, WATER_LEVEL - 0.45) - 0.12 });
+      // The bed lies deep right in front of a wall. The blades run down to it, or a diver would see
+      // them hang in the water. They still reach as high above the water as in a shallow place.
+      const y = ground - 0.12;
+      const high = PLANT_SIZE.reed.height * scale;
+      const extra = Math.max(0, WATER_LEVEL - 0.57 - y);
+      s.add('reed', x, z, rng, { scale, y, stretch: Math.min(2.5, 1 + extra / high) });
     }
   }
 }
@@ -1134,6 +1141,271 @@ function dunes(s: Scatter): void {
   });
 }
 
+/** Way up the slope at a place, as a direction and the rise per metre. */
+function uphill(plan: CityPlan, x: number, z: number): [dx: number, dz: number, slope: number] {
+  const { height } = plan;
+  const gx = (height.sample(x + 1, z) - height.sample(x - 1, z)) / 2;
+  const gz = (height.sample(x, z + 1) - height.sample(x, z - 1)) / 2;
+  const slope = Math.hypot(gx, gz) || 1e-6;
+  return [gx / slope, gz / slope, slope];
+}
+
+/** Lays a vine on a slope. `length` is how far it climbs, or hangs down if it is negative. */
+function drape(
+  plan: CityPlan,
+  x: number,
+  z: number,
+  length: number,
+): Pick<PlantPlacement, 'x' | 'y' | 'z' | 'yaw' | 'lean'> | undefined {
+  const { height } = plan;
+  const [ux, uz, slope] = uphill(plan, x, z);
+  const way = Math.sign(length);
+  const y = height.sample(x, z);
+  // The ground is bent, so the vine follows the straight line to its end and stays above it.
+  let flat = Math.abs(length) / Math.hypot(1, slope);
+  for (let i = 0; i < 3; i++) {
+    const rise = Math.abs(height.sample(x + ux * way * flat, z + uz * way * flat) - y);
+    flat *= Math.abs(length) / Math.max(0.1, Math.hypot(rise, flat));
+  }
+  const end = height.sample(x + ux * way * flat, z + uz * way * flat);
+  const lean = Math.atan2(flat, Math.abs(end - y));
+  if (lean > MOST_LEAN * 0.8) return undefined;
+  let buried = 0;
+  for (const t of [0.25, 0.5, 0.75]) {
+    const ground = height.sample(x + ux * way * flat * t, z + uz * way * flat * t);
+    buried = Math.max(buried, (ground - lerp(y, end, t)) * Math.sin(lean));
+  }
+  if (buried > 0.45) return undefined;
+  const out = buried + 0.04;
+  return {
+    x: x - ux * out * Math.cos(lean),
+    y: y + out * Math.sin(lean),
+    z: z - uz * out * Math.cos(lean),
+    yaw: Math.atan2(-uz, -ux),
+    lean,
+  };
+}
+
+/** Banks steeper than this show rock, see `createTerrainMaterial`. */
+const ROCKY = 0.95;
+
+/**
+ * Plants on the rock of the steep banks: ferns, flowers and small shrubs on its ledges, ivy that
+ * climbs from its foot and vines that hang from its upper edge. Long stretches stay bare.
+ */
+function banks(s: Scatter): void {
+  const { plan } = s.site;
+  const { height, water, streetEdge, quays } = plan;
+  const BLOCK = 8;
+  const CELL = 1;
+  const free = (x: number, z: number): boolean =>
+    streetEdge.sample(x, z) > 0.8 &&
+    distanceToQuay(quays, x, z) > 0.2 &&
+    s.site.lotDistance(x, z, 1.5) > 1.2;
+  for (let bz = 0; bz < CHUNK_SIZE; bz += BLOCK) {
+    for (let bx = 0; bx < CHUNK_SIZE; bx += BLOCK) {
+      const middle = water.edge.sample(s.x0 + bx + BLOCK / 2, s.z0 + bz + BLOCK / 2);
+      if (middle < -14 || middle > 14) continue;
+      for (let i = 0; i < (BLOCK / CELL) ** 2; i++) {
+        const cx = s.x0 + bx + (i % (BLOCK / CELL)) * CELL;
+        const cz = s.z0 + bz + Math.floor(i / (BLOCK / CELL)) * CELL;
+        if (height.sample(cx, cz) < WATER_LEVEL + 1) continue;
+        const [ux, uz, slope] = uphill(plan, cx, cz);
+        if (slope < ROCKY) continue;
+        const rng = new Random(hash(SEED + 100, Math.round(cx * 4), Math.round(cz * 4)));
+        const x = cx + rng.next() * CELL;
+        const z = cz + rng.next() * CELL;
+        const y = height.sample(x, z);
+        if (!free(x, z) || y < WATER_LEVEL + 1.6) continue;
+        const lush = noise2(x / 15, z / 15, SEED + 101);
+        const above = height.sample(x + ux * 2.6, z + uz * 2.6);
+        if (above - y < 1.5) {
+          // The upper edge, with curtains of different length and gaps between them.
+          if (lush < -0.26 || !rng.chance(0.8)) continue;
+          const scale = rng.range(0.85, 1.3);
+          const drop = rng.range(1.1, 1.7 + (lush + 0.26) * 3.2);
+          const place = drape(plan, x, z, -drop);
+          if (place) {
+            const stretch = clamp(drop / (PLANT_SIZE.trailing.height * scale), 0.42, 1.6);
+            s.add('trailing', place.x, place.z, rng, { ...place, scale, stretch });
+          }
+          continue;
+        }
+        const foot = y < WATER_LEVEL + 4;
+        if (foot && lush > -0.06 && rng.chance(0.17)) {
+          const scale = rng.range(0.62, 0.95);
+          const length = rng.range(2.6, 5.2);
+          const place = drape(plan, x, z, length);
+          if (!place || !free(place.x, place.z)) continue;
+          const kind: PlantKind = rng.chance(0.16) ? 'bougainvillea' : 'ivy';
+          const stretch = clamp(length / (PLANT_SIZE[kind].height * scale), 0.5, 1.5);
+          s.add(kind, place.x, place.z, rng, { ...place, scale, stretch });
+          continue;
+        }
+        if (!rng.chance(0.46 + lush * 0.75)) continue;
+        // Up or down to the next ledge.
+        const bed = bedAt(x, y, z);
+        const shift = (1 - LEDGE_SHARE * 0.6 - (bed - Math.floor(bed))) * BED_HEIGHT;
+        const px = x + (ux * shift) / slope;
+        const pz = z + (uz * shift) / slope;
+        if (Math.abs(shift) > 1 || !free(px, pz)) continue;
+        const tone = noise2(x / 7, z / 7, SEED + 102) + rng.range(-0.25, 0.25);
+        const kind: PlantKind =
+          tone > 0.3
+            ? 'lavender'
+            : tone > 0.12
+              ? 'plume'
+              : tone > -0.14
+                ? 'fern'
+                : tone > -0.3
+                  ? rng.pick(['daisy', 'poppy'])
+                  : rng.pick(['broom', 'laurel', 'fern']);
+        const ground = height.sample(px, pz);
+        if (ground < WATER_LEVEL + 1.6) continue;
+        s.add(kind, px - ux * 0.12, pz - uz * 0.12, rng, {
+          y: ground - 0.08,
+          scale:
+            kind === 'laurel' || kind === 'broom' ? rng.range(0.42, 0.7) : rng.range(0.5, 0.95),
+        });
+      }
+    }
+  }
+}
+
+/** Distance between the groups on open lawns. */
+const GLADE = 23;
+const GLADE_SHRUBS: readonly (readonly [tall: PlantKind, low: PlantKind])[] = [
+  ['laurel', 'fern'],
+  ['hydrangea', 'fern'],
+  ['oleander', 'plume'],
+  ['broom', 'lavender'],
+  ['laurel', 'daisy'],
+];
+
+/**
+ * Something to walk to on large lawns: high grass with flowers, groups of shrubs, young trees and
+ * stones. Between them the lawn stays open.
+ */
+function glades(s: Scatter): void {
+  const { plan } = s.site;
+  const { height, streetEdge } = plan;
+  const first = (origin: number): number => Math.floor((origin - 14) / GLADE);
+  const last = (origin: number): number => Math.floor((origin + CHUNK_SIZE + 14) / GLADE);
+  for (let iz = first(s.z0); iz <= last(s.z0); iz++) {
+    for (let ix = first(s.x0); ix <= last(s.x0); ix++) {
+      const cell = hash(SEED + 110, ix, iz);
+      const dice = new Random(cell);
+      const x = (ix + dice.range(0.2, 0.8)) * GLADE;
+      const z = (iz + dice.range(0.2, 0.8)) * GLADE;
+      const type = dice.next();
+      const size = dice.range(0.7, 1.15);
+      const turn = dice.range(0, Math.PI);
+      const pair = dice.pick(GLADE_SHRUBS);
+      const flower: PlantKind = dice.chance(0.5) ? 'poppy' : 'daisy';
+      if (Math.max(Math.abs(x), Math.abs(z)) > HALF - 30 || z > 880) continue;
+      const biome = biomeAt(x, z, districtAt(x, z).id);
+      if (biome === 'farm' || biome === 'forest' || biome === 'wood') continue;
+      if (streetEdge.sample(x, z) < 5.5 || height.sample(x, z) < 1) continue;
+      if (Math.hypot(x - START.x, z - START.z) < 34 || s.site.slope(x, z) > 0.45) continue;
+      // The sky port stands on open lawn. Its place was chosen because nothing grew there.
+      if (Math.hypot(x - PORT.x, z - PORT.z) < 34) continue;
+      if (type > (biome === 'park' ? 0.86 : 0.94)) continue;
+      /** Every plant has its own dice, so that all chunks agree on a group at their border. */
+      const put = (
+        index: number,
+        kind: PlantKind,
+        px: number,
+        pz: number,
+        scale: number,
+        changes: Partial<PlantPlacement> = {},
+      ): void => {
+        if (!s.owns(px, pz)) return;
+        const rng = new Random(hash(cell, index));
+        const tall = PLANT_SIZE[kind].height > 1;
+        const space = { street: tall ? 2.2 : 1.2, building: 1.4, water: 1.2 };
+        if (!s.site.free(px, pz, space, true)) return;
+        if (PLANT_SIZE[kind].height > 3) {
+          s.tree(kind, px, pz, scale, rng, 0.1);
+          return;
+        }
+        // Not into the trunks of trees.
+        if (s.trees.some(px, pz, 2, (t) => Math.hypot(t.x - px, t.z - pz) < 1)) return;
+        s.add(kind, px, pz, rng, { scale, ...changes });
+      };
+      const around = (rng: Random, reach: number): [number, number] => {
+        const angle = rng.range(0, Math.PI * 2);
+        const r = reach * Math.sqrt(rng.next());
+        return [x + Math.cos(angle) * r, z + Math.sin(angle) * r];
+      };
+      if (type < 0.34) {
+        // High grass, dense in the middle and loose at its ragged rim, with flowers of one kind.
+        const a = 9.5 * size;
+        const b = a * dice.range(0.45, 0.75);
+        const count = Math.round(a * b * 0.95);
+        for (let i = 0; i < count; i++) {
+          const r = Math.sqrt((i + 0.5) / count);
+          const angle = i * 2.39996 + dice.range(-0.4, 0.4);
+          const u = Math.cos(angle) * r * a;
+          const v = Math.sin(angle) * r * b;
+          const px = x + u * Math.cos(turn) - v * Math.sin(turn);
+          const pz = z + u * Math.sin(turn) + v * Math.cos(turn);
+          const patch = noise2(px / 3.4, pz / 3.4, SEED + 111);
+          const keep = dice.next();
+          const scale = dice.range(0.85, 1.45) * (1.08 - r * 0.42);
+          if (patch < r * r * 0.75 - 0.42 || keep < 0.08) continue;
+          const kind = patch > 0.2 - r * 0.25 ? flower : 'plume';
+          put(i, kind, px, pz, kind === 'plume' ? scale : clamp(scale * 1.1, 0.8, 1.3));
+        }
+      } else if (type < 0.57) {
+        const count = dice.int(3, 7);
+        for (let i = 0; i < count; i++) {
+          const angle = turn + i * 2.39996;
+          const r = 1.15 * Math.sqrt(i) * PLANT_SIZE[pair[0]].radius * size;
+          const grown = dice.range(0.72, 1.15) * (1.1 - i * 0.05);
+          put(i, pair[0], x + Math.cos(angle) * r, z + Math.sin(angle) * r, grown);
+        }
+        for (let i = 0; i < count + 4; i++) {
+          const angle = dice.range(0, Math.PI * 2);
+          const r = 1.2 * Math.sqrt(count) * PLANT_SIZE[pair[0]].radius * size + dice.range(0, 0.8);
+          const px = x + Math.cos(angle) * r;
+          const pz = z + Math.sin(angle) * r;
+          put(20 + i, pair[1], px, pz, dice.range(0.55, 0.95));
+        }
+      } else if (type < 0.74) {
+        // Young trees, planted by the neighbours, with flowers below.
+        const kind = dice.pick(['cherry', 'olive', 'citrus', 'jacaranda'] as const);
+        const count = dice.int(2, 4);
+        for (let i = 0; i < count; i++) {
+          const angle = turn + (i / count) * Math.PI * 2 + dice.range(-0.4, 0.4);
+          const r = dice.range(3, 5.5);
+          const px = x + Math.cos(angle) * r;
+          const pz = z + Math.sin(angle) * r;
+          put(i, kind, px, pz, dice.range(0.46, 0.72) * (kind === 'citrus' ? 1.3 : 1));
+          for (let k = 0; k < 3; k++) {
+            const [fx, fz] = [dice.range(-1.1, 1.1), dice.range(-1.1, 1.1)];
+            put(10 + i * 3 + k, k ? flower : 'plume', px + fx, pz + fz, dice.range(0.6, 0.9));
+          }
+        }
+      } else {
+        const count = dice.int(2, 4);
+        for (let i = 0; i < count; i++) {
+          const r = i === 0 ? 0 : dice.range(1.5, 2.6);
+          const angle = turn + i * 2.2 + dice.range(-0.3, 0.3);
+          const scale = i === 0 ? dice.range(1.1, 1.55) : dice.range(0.45, 0.95);
+          const px = x + Math.cos(angle) * r;
+          const pz = z + Math.sin(angle) * r;
+          put(i, 'boulder', px, pz, scale, { y: height.sample(px, pz) - 0.12 * scale });
+        }
+        for (let i = 0; i < 9; i++) {
+          const [px, pz] = around(dice, 3.4);
+          const kind = dice.pick(['plume', 'fern', 'plume', flower, 'lavender'] as const);
+          put(20 + i, kind, px, pz, dice.range(0.55, 0.95));
+        }
+      }
+    }
+  }
+}
+
 /** How high grass grows at a place: 0 is bare soil between crops, 1 is a wild meadow. */
 export function grassGrowth(x: number, z: number): number {
   if (z > 900 && sandAt(x, z) > 0.5) return 0;
@@ -1171,6 +1443,9 @@ export function scatterChunk(
   terraces(s);
   undergrowth(s);
   dunes(s);
+  // After everything else, so that nothing that players know has moved.
+  banks(s);
+  glades(s);
   const plants = s.plants.filter(({ kind, x, z }) => ON_WALLS.has(kind) || !site.taken(x, z, kind));
   return far ? plants.filter(({ kind }) => PLANT_SIZE[kind].height > 3) : plants;
 }

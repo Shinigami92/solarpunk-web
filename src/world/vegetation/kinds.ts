@@ -30,6 +30,9 @@ export const PLANT_KINDS = [
   // Meadow
   'daisy',
   'poppy',
+  'plume',
+  // Not a plant, but it lies between them, has moss and is drawn in the same way.
+  'boulder',
 ] as const;
 
 export type PlantKind = (typeof PLANT_KINDS)[number];
@@ -52,7 +55,14 @@ export interface PlantPlacement {
   stretch: number;
   /** Random value from 0 to 1 for colour, age and timing. */
   seed: number;
+  /**
+   * For vines on a slope instead of a wall: how far their wall leans back, in radians. Up to
+   * `MOST_LEAN`.
+   */
+  lean?: number;
 }
+
+export const MOST_LEAN = 1.4;
 
 /** Size at scale 1 in metres. The radius of trees is that of the crown. */
 export const PLANT_SIZE: Record<PlantKind, { radius: number; height: number; trunk: number }> = {
@@ -80,6 +90,8 @@ export const PLANT_SIZE: Record<PlantKind, { radius: number; height: number; tru
   wheat: { radius: 1.4, height: 1.05, trunk: 1.4 },
   daisy: { radius: 0.95, height: 0.6, trunk: 0.5 },
   poppy: { radius: 0.95, height: 0.7, trunk: 0.5 },
+  plume: { radius: 0.75, height: 1.25, trunk: 0.35 },
+  boulder: { radius: 0.95, height: 0.9, trunk: 0.8 },
 };
 
 const TREES: ReadonlySet<PlantKind> = new Set(TREE_KINDS);
@@ -96,17 +108,20 @@ export const crownsOf = (
       return { x, y: y + high * 0.68, z, radius: Math.min(radius * scale * 0.8, high * 0.32) };
     });
 
-/** The trunks among these plants. Crowns and shrubs stay soft. */
+/** The trunks and stones among these plants. Crowns and shrubs stay soft. */
 export const trunksOf = (
   plants: readonly PlantPlacement[],
 ): { x: number; y: number; z: number; radius: number; height: number }[] =>
   plants
-    .filter(({ kind }) => TREES.has(kind))
-    .map(({ kind, x, y, z, scale, stretch }) => ({
-      x,
-      y,
-      z,
-      radius: PLANT_SIZE[kind].trunk * scale * 0.7,
-      // Too high to climb on, but low enough to glide through the crown.
-      height: Math.min(4.5, Math.max(2.8, PLANT_SIZE[kind].height * scale * stretch * 0.5)),
-    }));
+    .filter(({ kind }) => TREES.has(kind) || kind === 'boulder')
+    .map(({ kind, x, y, z, scale, stretch }) => {
+      const height = PLANT_SIZE[kind].height * scale * stretch;
+      return {
+        x,
+        y,
+        z,
+        radius: PLANT_SIZE[kind].trunk * scale * (kind === 'boulder' ? 0.95 : 0.7),
+        // Trunks are too high to climb on, but low enough to glide through the crown.
+        height: kind === 'boulder' ? height * 0.92 : Math.min(4.5, Math.max(2.8, height * 0.5)),
+      };
+    });

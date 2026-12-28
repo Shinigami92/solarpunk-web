@@ -57,6 +57,8 @@ export const LAYERS = [
   'barkMottled',
   'barkFibre',
   'barkBanded',
+  'plume',
+  'stone',
 ] as const;
 export type LayerName = (typeof LAYERS)[number];
 export const layerId = (name: LayerName): number => LAYERS.indexOf(name);
@@ -961,6 +963,37 @@ const PAINT: Partial<Record<LayerName, (p: Painter) => void>> = {
       }
     }
   },
+  plume(p) {
+    const { rng } = p;
+    for (let i = 0; i < 40; i++) {
+      const x = rng.range(0.3, 0.7);
+      p.leaf(x, 1, UP + (x - 0.5) * 1.7 + rng.range(-0.22, 0.22), {
+        length: rng.range(0.42, 0.8),
+        width: 0.035,
+        shape: 'lance',
+        shade: rng.range(0.34, 0.82),
+        veins: 0,
+      });
+    }
+    // Loose seed heads that all bow a little to the same side.
+    for (let i = 0; i < 11; i++) {
+      const x = 0.32 + i * 0.036;
+      const line = stem(rng, x, 1, UP + (x - 0.5) * 1.3 + 0.05, rng.range(0.72, 0.95), 0.34);
+      p.twig(line, 0.006, 0.45);
+      for (let k = 0; k < 26; k++) {
+        const [px, py, angle] = along(line, 0.68 + k * 0.0125);
+        p.leaf(px, py, angle + (k % 2 ? 1 : -1) * rng.range(0.15, 0.5), {
+          length: 0.062 * (1.15 - k / 40),
+          width: 0.2,
+          shape: 'lance',
+          shade: rng.range(0.45, 0.95),
+          petal: true,
+          veins: 0,
+        });
+      }
+    }
+    p.shadeBase(0.4);
+  },
   daisy: (p) => herbs(p, 0.05),
   poppy: (p) => herbs(p, 0.085),
   daisyHead(p) {
@@ -1124,7 +1157,8 @@ function herbs(p: Painter, width: number): void {
       veins: broad ? 2 : 0,
     });
   }
-  p.shadeBase(0.4);
+  // Darker than the blades of the lawn, they would look like holes in it.
+  p.shadeBase(0.15);
 }
 
 /** Noise on a torus: it repeats after 1 in both directions. `across` and `up` count its waves. */
@@ -1179,6 +1213,18 @@ function barkPattern(name: LayerName, seed: number): (u: number, v: number) => [
       const line = Math.max(0, marks(u + warp(u, v) * 0.03, v) - 0.42) * 1.9;
       const band = Math.min(0, bands(u, v) + 0.2) * 0.5;
       return [0.74 + band - line * 0.55 + fine(u, v) * 0.07, 0.42 + wide(u, v) * 0.3 + line * 0.8];
+    };
+  }
+  if (name === 'stone') {
+    const pits = tileNoise(seed + 4, 34, 34);
+    const beds = tileNoise(seed + 5, 3, 13);
+    const crack = tileNoise(seed + 6, 6, 5);
+    const lichen = tileNoise(seed + 7, 13, 13);
+    return (u, v) => {
+      const line = Math.max(0, 1 - Math.abs(crack(u + warp(u, v) * 0.08, v)) * 15) ** 1.5;
+      const height = 0.8 + beds(u, v) * 0.22 + pits(u, v) * 0.16 + fine(u, v) * 0.14 - line * 0.6;
+      const pale = smooth(0.18, 0.3, lichen(u, v)) * 0.3;
+      return [height, 0.5 + wide(u, v) * 0.4 + grain(u, v) * 0.22 + pale - line * 0.3];
     };
   }
   // Long plates between deep furrows that part and meet again.

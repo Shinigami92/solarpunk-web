@@ -620,6 +620,8 @@ function limb(
   tip: number,
   steps: number,
   wiggle: number,
+  /** How much wider a limb is where it leaves the wood that carries it. */
+  swell = 0.42,
 ): LimbPoint[] {
   const length = Math.hypot(...sub(to, from.p));
   const straight = unit(sub(to, from.p));
@@ -640,7 +642,7 @@ function limb(
   };
   return Array.from({ length: steps + 1 }, (_, i): LimbPoint => {
     const t = (i / steps) ** 1.25;
-    const collar = 1 + 0.42 * Math.max(0, 1 - (t * length) / (radius * 4.5 + 0.01));
+    const collar = 1 + swell * Math.max(0, 1 - (t * length) / (radius * 4.5 + 0.01));
     return {
       p: at(t),
       r: lerp(radius, tip, t ** 0.72) * collar,
@@ -676,12 +678,20 @@ function tree(spec: TreeSpec): PlantShape {
   const grow = (
     from: LimbPoint,
     index: number,
-    options: { radius: number; steps: number; sides: number; first: number; bark?: Bark },
+    options: {
+      radius: number;
+      steps: number;
+      sides: number;
+      first: number;
+      swell?: number;
+      bark?: Bark;
+    },
   ): void => {
     const lobe = lobes[index]!;
     taken.add(index);
     const to = add(lobe.c, [0, -lobe.r[1] * 0.2, 0]);
-    const path = limb(rng, from, to, options.radius, radius * 0.045, options.steps, wiggle);
+    const { steps, swell } = options;
+    const path = limb(rng, from, to, options.radius, radius * 0.045, steps, wiggle, swell);
     forks.push(...path.slice(options.first, -1));
     emitTube(target.near, path, options.sides, layer, bend, {
       occlusion: [0.9, 0.58],
@@ -780,6 +790,8 @@ function tree(spec: TreeSpec): PlantShape {
       steps: 7,
       sides: 8,
       first: 2,
+      // It is the trunk itself. With a collar, it would stick out of it like a sleeve.
+      swell: 0,
       bark: { around, start: along[trunk.length - 2]! },
     });
     const others = mine.filter((i) => i !== leader);
@@ -1840,6 +1852,79 @@ function bean(): PlantShape {
   return target;
 }
 
+/** A stone with flat sides and worn edges, half sunk into the ground. */
+function boulder(seed: number): PlantShape {
+  const rng = new Random(seed);
+  const target = shape();
+  const cuts = Array.from({ length: 11 }, (_, i) => {
+    const n = i === 0 ? unit([rng.range(-0.2, 0.2), 1, rng.range(-0.2, 0.2)]) : randomUnit(rng);
+    return { n, d: i === 0 ? rng.range(0.6, 0.74) : rng.range(0.66, 0.92) };
+  });
+  // The planes that cut a stone out of a ball meet in edges, which this rounds off.
+  const surface = (dir: Vec3): { p: Vec3; n: Vec3 } => {
+    let sum = 0.9 ** -14;
+    let n: Vec3 = [dir[0] * sum, dir[1] * sum, dir[2] * sum];
+    for (const cut of cuts) {
+      const facing = dot(dir, cut.n);
+      if (facing < 0.05) continue;
+      const weight = (cut.d / facing) ** -14;
+      sum += weight;
+      n = add(n, cut.n, weight);
+    }
+    const r = sum ** (-1 / 14);
+    return { p: [dir[0] * r * 1.12, dir[1] * r * 1.05 + 0.16, dir[2] * r * 0.92], n: unit(n) };
+  };
+  const build = (list: QuadList, sides: number, rows: number): void => {
+    const vertex = (s: number, row: number) => {
+      const angle = ((s % sides) / sides) * Math.PI * 2;
+      const pitch = lerp(-0.75, Math.PI / 2, row / rows);
+      const { p, n } = surface([
+        Math.cos(angle) * Math.cos(pitch),
+        Math.sin(pitch),
+        Math.sin(angle) * Math.cos(pitch),
+      ]);
+      return {
+        p,
+        n,
+        uv: [(s / sides) * 3, row * 0.21] as const,
+        light: clamp(0.45 + p[1] * 0.9, 0.35, 1),
+        moss: clamp((n[1] - 0.62) * 0.9 + (0.16 - p[1]) * 0.35 + n[2] * 0.08, 0, 0.42),
+      };
+    };
+    for (let row = 0; row < rows; row++) {
+      for (let s = 0; s < sides; s++) {
+        const four = [
+          vertex(s + 1, row),
+          vertex(s, row),
+          vertex(s, row + 1),
+          vertex(s + 1, row + 1),
+        ];
+        list.quad(
+          four.map(({ p }) => p),
+          four.map(({ n }) => n),
+          four.map(({ uv }) => uv),
+          four.map(({ light }) => light),
+          [0, 0, 0, 0],
+          {
+            pivot: [0, 0, 0],
+            layer: layerId('stone'),
+            kind: WOOD,
+            threshold: -1,
+            flutter: 0,
+            random: 0.5,
+          },
+          0,
+          four.map(({ moss }) => moss),
+        );
+      }
+    }
+  };
+  build(target.near, 10, 6);
+  build(target.middle, 8, 4);
+  build(target.shadow, 6, 3);
+  return target;
+}
+
 export function buildShapes(): Record<PlantKind, PlantShape> {
   const leaf = (layer: LayerName) => [{ layer, share: 1, kind: LEAF }];
   return {
@@ -2144,5 +2229,17 @@ export function buildShapes(): Record<PlantKind, PlantShape> {
       size: [0.058, 0.082],
       head: 'cup',
     }),
+    plume: tuft({
+      seed: 1212,
+      layer: 'plume',
+      cards: 24,
+      radius: 0.42,
+      size: [0.85, 1.35],
+      aspect: 0.86,
+      lean: 0.5,
+      middle: 9,
+      flutter: 1,
+    }),
+    boulder: assortment([1313, 1314, 1315].map(boulder)),
   };
 }

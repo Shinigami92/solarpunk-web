@@ -1,4 +1,5 @@
 import {
+  abs,
   atan,
   atomicAdd,
   atomicLoad,
@@ -22,6 +23,7 @@ import {
   length,
   Loop,
   max,
+  min,
   mix,
   normalize,
   positionPrevious,
@@ -71,7 +73,9 @@ import {
 import { DISTRICTS, TERRAIN_HALF } from '../../world/plan/layout.ts';
 import type { CityPlan } from '../../world/plan/plan.ts';
 import { CELL, SIDE, stampSegment } from '../../world/plan/raster.ts';
+import { PORT } from '../../world/life/skyport.ts';
 import { buildTracks, GAUGE, TRACK } from '../../world/life/tram.ts';
+import { CLEARINGS } from '../../world/plan/streets.ts';
 import { floorRadius } from '../../world/street/place.ts';
 import { offShore } from '../surf.ts';
 import { fieldsAt, HEX_SIZE, hexagons, PLANTED_HEX } from '../paving.ts';
@@ -101,6 +105,41 @@ const patch = Fn(([place]: [V2]) => {
   return a.mul(b).mul(0.36).add(c.mul(0.14)).add(0.5);
 });
 
+/**
+ * Squares, sites and the terrace of the sky port are floors on top of the lawn. The grass below them
+ * must stay so short that it is hidden.
+ */
+const FLOORS = [...CLEARINGS, { x: PORT.x, z: PORT.z, radius: 12 }];
+
+/** 0 on and close to a floor, 1 on open ground. */
+const besideFloors = (place: V2): F =>
+  smoothstep(
+    1,
+    7,
+    FLOORS.reduce<F>(
+      (nearest, { x, z, radius }) =>
+        min(nearest, length(place.sub(vec2(x, z))).sub(radius)) as unknown as F,
+      float(99) as unknown as F,
+    ),
+  ) as unknown as F;
+
+/**
+ * Islands of high grass on large lawns, with mown paths that wind through them. 1 is high grass,
+ * -1 is a path, and 0 is the usual lawn.
+ */
+const highGrass = Fn(([place]: [V2]) => {
+  const { x, y } = place;
+  const island = sin(x.mul(0.043).add(sin(y.mul(0.029)).mul(1.9))).mul(
+    sin(y.mul(0.039).add(sin(x.mul(0.033).add(2)).mul(1.7))),
+  );
+  const line = x.mul(0.05).add(sin(y.mul(0.047)).mul(1.5));
+  const beside = abs(fract(line).sub(0.5)).mul(20);
+  const ragged = sin(x.mul(1.7).add(sin(y.mul(2.1)))).mul(0.02);
+  return smoothstep(0.08, 0.15, island.add(ragged)).mul(
+    smoothstep(0.75, 1.05, beside).mul(2).sub(1),
+  );
+});
+
 /** Average colour of grass at a place, without the shade between the blades. */
 const grassTone = Fn(([place, awake]: [V2, F]) => {
   const tone = patch(place);
@@ -114,6 +153,13 @@ const grassTone = Fn(([place, awake]: [V2, F]) => {
     .toVar();
   green.mulAssign(mix(vec3(1), vec3(0.62, 0.8, 0.78), smoothstep(0.12, 0.62, field)));
   green.mulAssign(mix(vec3(1), vec3(1.3, 1.12, 0.74), smoothstep(-0.1, -0.7, field)));
+  // High grass has seeds and is drier than the mown lawn around it.
+  const high = highGrass(place);
+  green.mulAssign(
+    mix(vec3(1), vec3(1.24, 1.07, 0.8), max(high, 0)).mul(
+      mix(vec3(1), vec3(0.94, 1.04, 0.92), max(high.negate(), 0)),
+    ),
+  );
   const straw = linear(GRASS_DORMANT).mul(mix(vec3(0.84, 0.86, 0.9), vec3(1.12, 1.08, 1), tone));
   return mix(straw, green, smoothstep(0.03, 0.42, awake));
 });
@@ -507,18 +553,20 @@ export class GrassField {
             .greaterThan(field.x.sub(0.3))
             .and(edge.y.greaterThan(0.06).or(crossing))
             .toVar();
+          // It must not cover the rails.
+          const beside = edge.x.abs().sub(TRACK).abs().sub(GAUGE).abs().toVar();
           const hex = hexagons(place, HEX_SIZE);
           const open = hex.random
             .greaterThan(PLANTED_HEX)
             .and(hex.joint.greaterThan(0.085))
             .and(field.w.lessThan(0.5))
+            .and(beside.greaterThan(BED * 1.4))
             .and(paved);
           If(open, () => {
             clear.assign(0.75);
           });
           // It is mown, so that the rails stay visible.
           const lawn = fieldsAt(greens, place).xy.toVar();
-          const beside = edge.x.abs().sub(TRACK).abs().sub(GAUGE).abs();
           const grows = lawn.x.lessThan(ragged.mul(-0.08)).and(beside.greaterThan(BED));
           If(grows.and(paved), () => {
             clear.assign(0.31);
@@ -584,6 +632,19 @@ export class GrassField {
         .mul(mix(1.12, 0.78, fromHeart))
         .mul(mix(0.88, 1.12, hash(tuftId.add(uint(5)))))
         .toVar();
+      const island = highGrass(place)
+        .mul(smoothstep(4, 8, clear))
+        .mul(besideFloors(place))
+        .toVar();
+      high.mulAssign(
+        island.greaterThan(0).select(
+          island
+            .mul(0.8)
+            .mul(smoothstep(0.15, 0.28, wild))
+            .add(1),
+          island.mul(0.42).add(1),
+        ),
+      );
       if (index === FLOWER_LAYER) {
         // Flowers grow in drifts of one colour.
         const drift = sin(place.x.mul(0.19).add(tone.mul(5))).mul(
