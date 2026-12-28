@@ -13,12 +13,17 @@ The two top priorities of this project are stunning visuals and a loop that is f
 
 ## Moving
 
-| Way     | Feel                                                                                                  | Available                                    |
-| ------- | ----------------------------------------------------------------------------------------------------- | -------------------------------------------- |
-| On foot | quick, forgiving: coyote time, jump buffer, climbing over low edges                                   | from the start                               |
-| Bicycle | momentum, leaning, fast downhill, can be called at any time                                           | from the start                               |
-| Glider  | dive for speed, pull up for height, a gust lifts it from awake ground, warm air above blooming blocks | from the start, updrafts after the wind site |
-| Tram    | rest, look, travel between districts                                                                  | after the tram site                          |
+| Way      | Feel                                                                                                  | Available                                             |
+| -------- | ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| On foot  | quick, forgiving: coyote time, jump buffer, climbing over low edges                                   | from the start                                        |
+| Bicycle  | momentum, leaning, fast downhill, can be called at any time                                           | after the first stone flower                          |
+| Glider   | dive for speed, pull up for height, a gust lifts it from awake ground, warm air above blooming blocks | in the first sky garden, updrafts after the wind site |
+| Swimming | slow and calm, with a way out at every bank                                                           | from the start                                        |
+| Tram     | walk in at a stop, stand or sit, look out, get off anywhere on the line                               | after the tram site                                   |
+
+## Lessons
+
+A new player gets one small task after the other, thirteen in all: look, walk, run, first seed, first stone flower, bicycle, map, second seed, wake a skyscraper, ride its lift, open the glider, dive, climb, fly through a ring. A soft column of light marks the place. Each task ends as soon as the player has done it, and most of them give something: a bicycle, a glider, a bloom. The pause menu can skip and repeat them.
 
 ## Seeds and blooming
 
@@ -40,6 +45,19 @@ Any order works. Abilities create shortcuts and joy, they never lock the way, so
 | Tram stop      | connect the overhead line by switching the points    | the tram runs, squares fill with people     | **Tram** travel                           |
 
 **Finale:** when all five sites run, dusk falls and the whole city lights up in a wave that starts at the central tower. Afterwards the player can keep exploring and finish the bloom.
+
+## Gardens of light
+
+Three gardens hold the riddles that need thinking. A beam has to reach all blossoms: with **mirrors** that are linked to each other, with **colours** that mix, and with **gates** that open only while a bud is lit. The player sees the whole garden as a plan and can take all the time they want.
+
+- Twelve riddles in each garden. The first four give a crystal. The other eight are harder and give a seed each.
+- After 75 seconds or 10 turns without success, the sense (Q) shows which piece is wrong. Nobody has to use it.
+
+Crystals buy **skills** in three rows of three: Wind (long wings, tight turns, strong gust), Ways (light wheels, strong strokes, spring step) and Garden (far sense, quick seeds, wide bloom). Skills make things more fun. Nothing in the city needs one of them.
+
+## Story
+
+Twelve letters from Juna, the last gardener, turn up after the big steps. They tell why the city fell asleep and end with hope. The pause menu keeps them.
 
 ## Checks
 
