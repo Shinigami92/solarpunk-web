@@ -1,15 +1,21 @@
 import { Group, type Node, type PerspectiveCamera, type WebGPURenderer } from 'three/webgpu';
 import type { CityPlan } from '../../world/plan/plan.ts';
 import { Actors } from '../../world/life/actors.ts';
+import { Birds } from '../../world/life/birds.ts';
 import { Crowd } from '../../world/life/crowd.ts';
 import { FreeSpace } from '../../world/life/places.ts';
 import { RoutePlanner } from '../../world/life/routes.ts';
 import { Bikes, Boats } from '../../world/life/traffic.ts';
+import { Passengers, Waiting } from '../../world/life/passengers.ts';
+import { planStations } from '../../world/life/stations.ts';
 import { Trams } from '../../world/life/tram.ts';
 import { BikeView } from './bikes.ts';
+import { BirdView } from './birds.ts';
+import { lookFrom } from './moving.ts';
 import { BoatView } from './boats.ts';
 import { PeopleView } from './people.ts';
 import { SkyView } from './sky.ts';
+import { createStationArt } from './stations.ts';
 import { TramView } from './tram.ts';
 
 export interface CityLifeOptions {
@@ -29,6 +35,8 @@ export interface Vehicle {
   z: number;
   /** Direction of travel, 0 is +z and grows towards +x. */
   angle: number;
+  /** Where the front of the body is, if it may differ from the direction of travel. */
+  body?: number;
   length: number;
   width: number;
   speed: number;
@@ -42,12 +50,19 @@ export class CityLife {
   private readonly people: PeopleView;
   /** Trams come first, one entry for each of their sections. */
   readonly vehicles: readonly Vehicle[];
-  private readonly trams: TramView;
+  /** The trams themselves, for whoever wants to ride in one. */
+  readonly trams: Trams;
+  private readonly tramView: TramView;
+  private readonly passengers: Passengers;
+  private readonly waiting: Waiting;
   private readonly sky: SkyView;
   private readonly bikes: Bikes;
   private readonly bikeView: BikeView;
   private readonly boats: Boats;
   private readonly boatView: BoatView;
+  /** Small birds near the player. */
+  readonly birds: Birds;
+  private readonly birdView: BirdView;
   private readonly eye = { x: 0, y: 0, z: 0 };
 
   constructor(renderer: WebGPURenderer, plan: CityPlan, options: CityLifeOptions) {
@@ -58,7 +73,16 @@ export class CityLife {
     for (const { x, z } of trams.tracks) {
       for (let i = 0; i < x.length; i++) free.take(x[i]!, z[i]!, 3.9);
     }
-    this.trams = new TramView(trams, dusk);
+    for (const station of planStations(plan)) {
+      const c = Math.cos(station.angle);
+      const s = Math.sin(station.angle);
+      // Groups and gardeners don't settle on platforms.
+      for (let b = -15; b <= 15; b += 3) free.take(station.x - b * s, station.z + b * c, 2.4);
+    }
+    this.trams = trams;
+    this.tramView = new TramView(trams, dusk);
+    this.passengers = new Passengers(trams, this.actors);
+    this.waiting = new Waiting(planStations(plan), this.actors);
     this.sky = new SkyView(plan, dusk, amount);
     // Riders and boats come first, so that they always find a place among the people.
     this.bikes = new Bikes(plan, this.actors, Math.round(38 * amount), planner);
@@ -66,21 +90,25 @@ export class CityLife {
     this.boats = new Boats(plan, this.actors, amount);
     this.boatView = new BoatView(this.boats, dusk);
     this.vehicles = [
-      ...this.trams.vehicles,
+      ...this.tramView.vehicles,
       ...this.sky.vehicles,
       ...this.boatView.vehicles,
       ...this.bikeView.vehicles,
     ];
     this.crowd = new Crowd(plan, this.actors, amount, free, planner);
-    this.crowd.hazards = this.trams.vehicles;
-    this.bikes.hazards = this.trams.vehicles;
+    this.crowd.hazards = this.tramView.vehicles;
+    this.bikes.hazards = this.tramView.vehicles;
     this.people = new PeopleView(renderer, this.actors, dusk);
+    this.birds = new Birds(plan, free, amount);
+    this.birdView = new BirdView(this.birds);
     this.group.add(
       this.people.group,
-      this.trams.group,
+      this.tramView.group,
+      createStationArt(planStations(plan), dusk),
       this.sky.group,
       this.bikeView.mesh,
       this.boatView.group,
+      this.birdView.mesh,
     );
   }
 
@@ -100,7 +128,10 @@ export class CityLife {
     this.eye.x = elements[12]!;
     this.eye.y = elements[13]!;
     this.eye.z = elements[14]!;
-    this.trams.update(delta * power, player);
+    lookFrom(elements);
+    this.tramView.update(delta * power, player);
+    this.passengers.update(delta, player);
+    this.waiting.update(delta, player);
     this.sky.update(delta);
     this.bikes.update(this.eye, player, delta, this.crowd.near);
     this.bikeView.update();
@@ -108,14 +139,17 @@ export class CityLife {
     this.boatView.update(delta);
     this.crowd.update(this.eye, player, delta, bloomAt);
     this.people.update(camera, delta);
+    this.birds.update(player, delta, this.crowd.near);
+    this.birdView.update();
   }
 
   dispose(): void {
     this.people.dispose();
-    this.trams.dispose();
+    this.tramView.dispose();
     this.sky.dispose();
     this.bikeView.dispose();
     this.boatView.dispose();
+    this.birdView.dispose();
     this.group.clear();
   }
 }

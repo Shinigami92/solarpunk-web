@@ -27,6 +27,33 @@ type V4 = Node<'vec4'>;
 
 /** Matrix of this frame, matrix of the last frame and four free numbers. */
 const FLOATS = 28;
+/** Closer copies are always drawn, because their shadows can reach into the picture. */
+const ALWAYS = 140;
+/** Cosine of the angle to the direction of view up to which far copies are drawn. */
+const WIDE = 0.34;
+
+/** From where and where to the player looks in this frame. */
+const view = { x: 0, y: 0, z: 0, dx: 0, dy: 0, dz: 0 };
+
+/** Has to be called before the copies of a frame are placed. Takes the world matrix of the camera. */
+export function lookFrom(matrix: ArrayLike<number>): void {
+  view.x = matrix[12]!;
+  view.y = matrix[13]!;
+  view.z = matrix[14]!;
+  view.dx = -matrix[8]!;
+  view.dy = -matrix[9]!;
+  view.dz = -matrix[10]!;
+}
+
+/** True for places that are far away and behind the player or far to the side. */
+export function isBehind(x: number, y: number, z: number): boolean {
+  const ax = x - view.x;
+  const ay = y - view.y;
+  const az = z - view.z;
+  const distance = Math.hypot(ax, ay, az);
+  if (distance < ALWAYS) return false;
+  return ax * view.dx + ay * view.dy + az * view.dz < distance * WIDE;
+}
 
 /**
  * Many copies of one rigid mesh that move every frame. The matrices of this and the last frame are
@@ -135,6 +162,7 @@ export class Moving {
       const at = i * FLOATS;
       // A scale of 0 hides a copy.
       if (data[at + 5] === 0 && data[at + 10] === 0) continue;
+      if (isBehind(data[at + 3]!, data[at + 7]!, data[at + 11]!)) continue;
       packed.set(this.rows[i]!, shown * FLOATS);
       shown++;
     }
