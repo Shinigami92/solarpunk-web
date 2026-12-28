@@ -3,6 +3,8 @@ import { Vector2, type Node } from 'three/webgpu';
 
 /** The one wind of the city. Plants, cloth, particles, water and sound all follow it. */
 export const windTime = uniform(0);
+/** Time of the last frame, for things that report their motion. */
+export const windBefore = uniform(0);
 export const windDirection = uniform(new Vector2(0.86, 0.51));
 /** 0 is still air, 1 a fresh breeze. */
 export const windStrength = uniform(0.55);
@@ -43,5 +45,6 @@ export const sway = Fn(([bend, flutter, phase]: [Node<'float'>, Node<'float'>, N
 
 /** Call once per frame. */
 export function updateWind(delta: number): void {
+  windBefore.value = windTime.value;
   windTime.value += delta;
 }

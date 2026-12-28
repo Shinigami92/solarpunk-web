@@ -8,6 +8,7 @@ import {
   normalGeometry,
   normalize,
   positionGeometry,
+  positionPrevious,
   sin,
   smoothstep,
   step,
@@ -28,7 +29,7 @@ import {
 } from 'three/webgpu';
 import { NearPlaces } from './near-instances.ts';
 import { LeafMaterial, setLeafLight } from './plants/shading.ts';
-import { windTime } from './wind.ts';
+import { windBefore, windTime } from './wind.ts';
 
 const RINGS = [
   { petals: 9, length: 1.5, width: 0.86, lean: 1.0, radius: 0.2, cup: 0.42 },
@@ -45,8 +46,9 @@ const POD = 3;
 const POD_SIDES = 8;
 /** Radius and height of the seed pod, from its foot over the edge to the middle of its lid. */
 const POD_SHAPE = [
-  [0.05, 0],
-  [0.075, 0.1],
+  [0.27, 0.02],
+  [0.2, 0.09],
+  [0.09, 0.14],
   [0.125, 0.2],
   [0.15, 0.25],
   [0.145, 0.272],
@@ -56,7 +58,7 @@ const POD_SHAPE = [
 
 /** Width of a petal, for a share of its length: a slim foot, a full belly and a small point. */
 const profile = (t: number): number =>
-  (0.2 * (1 - t) + 0.93 * Math.sin(Math.PI * t ** 1.18) ** 0.72 + 0.1 * t) *
+  (0.62 * (1 - t) ** 3 + 0.93 * Math.sin(Math.PI * t ** 1.18) ** 0.72 + 0.1 * t) *
   Math.sqrt(Math.max(0, 1 - t ** 7));
 
 /** One flower. Points are given beside, along and in front of the petal that they belong to. */
@@ -103,7 +105,7 @@ function flower(): InstancedBufferGeometry {
           const u = (i / ACROSS) * 2 - 1;
           position.push(...surface(u, t));
           const e = 0.02;
-          const at = Math.min(t, 0.95);
+          const at = Math.max(0.03, Math.min(t, 0.95));
           const [x0, , z0] = surface(u - e, at);
           const [x1, , z1] = surface(u + e, at);
           const slopeX = (z1 - z0) / Math.max(x1 - x0, 1e-4);
@@ -130,7 +132,8 @@ function flower(): InstancedBufferGeometry {
       [0.97, 0.022],
       [1, 0.002],
     ] as const) {
-      for (const u of [-1, 0, 1]) {
+      // Mirrored, because these look away from the middle and petals towards it.
+      for (const u of [1, 0, -1]) {
         position.push(u * half, t * length, (1 - u * u) * -half);
         normal.push(u * 0.7, 0, -0.7);
         coordinates.push(u * 0.5 + 0.5, t);
@@ -142,9 +145,9 @@ function flower(): InstancedBufferGeometry {
   for (let n = 0; n < POD_SIDES; n++) {
     grid(1, POD_SHAPE.length - 1);
     POD_SHAPE.forEach(([radius, height], j) => {
-      for (const u of [-1, 1]) {
+      for (const u of [1, -1]) {
         position.push(u * Math.tan(Math.PI / POD_SIDES) * radius, height, -radius);
-        const lid = j > 3 ? 1 : 0.15;
+        const lid = j === 1 || j > 4 ? 1 : 0.15;
         const size = Math.hypot(0.38 * u, lid, 1 - lid * 0.9);
         normal.push((0.38 * u) / size, lid / size, -(1 - lid * 0.9) / size);
         coordinates.push(u * 0.5 + 0.5, j / (POD_SHAPE.length - 1));
@@ -170,7 +173,7 @@ export class Blossoms {
   private readonly geometry: InstancedBufferGeometry;
   private readonly spots: Float32Array;
   private readonly tints: Float32Array;
-  /** How far each flower is open now, and where it is heading. */
+  /** How far each flower is open now and was in the last frame, and where it is heading. */
   private readonly values: Float32Array;
   private readonly goal: Float32Array;
   private readonly near: NearPlaces;
@@ -188,49 +191,57 @@ export class Blossoms {
     this.geometry = geometry;
     this.spots = spots;
     this.tints = tints;
-    this.values = new Float32Array(places.length);
+    this.values = new Float32Array(places.length * 2);
     this.goal = new Float32Array(places.length);
     geometry.setAttribute('spot', new InstancedBufferAttribute(spots.slice(), 4));
     geometry.setAttribute('tint', new InstancedBufferAttribute(tints.slice(), 3));
-    geometry.setAttribute('open', new InstancedBufferAttribute(new Float32Array(places.length), 1));
+    geometry.setAttribute(
+      'open',
+      new InstancedBufferAttribute(new Float32Array(places.length * 2), 2),
+    );
     geometry.instanceCount = 0;
 
     const spot = attribute<'vec4'>('spot', 'vec4');
     const leaf = attribute<'vec4'>('petal', 'vec4');
-    const open = attribute<'float'>('open', 'float');
+    /** How far the flower is open in this frame and in the last one. */
+    const states = attribute<'vec2'>('open', 'vec2');
+    const open = states.x;
     const along = positionGeometry.y;
-    const breath = sin(windTime.mul(0.9).add(spot.x).add(leaf.x)).mul(0.03);
+    const z = positionGeometry.z;
+    const pod = step(2.5, leaf.w);
+    // The threads hide inside a bud.
+    const core = step(1.5, leaf.w);
     // Outer petals unfold first, the threads last.
     const turn = leaf.w.min(1).mul(0.35);
-    const unfold = smoothstep(turn, turn.add(0.65), open);
-    // Open petals bend back towards the tip.
-    const pod = step(2.5, leaf.w);
-    const tilt = leaf.y.add(breath).add(along.mul(0.27)).mul(unfold).mul(pod.oneMinus());
-    const width = mix(float(0.62), 1, unfold);
-    const z = positionGeometry.z;
-    const out = leaf.z.add(sin(tilt).mul(along)).sub(cos(tilt).mul(z));
-    const up = cos(tilt).mul(along).add(sin(tilt).mul(z));
-    // Closed petals lie around each other and form a bud with a tip.
-    const share = uv().y;
-    const belly = sin(share.mul(0.93).add(0.04).mul(Math.PI)).mul(
-      leaf.w.min(1).mul(-0.09).add(0.33),
-    );
-    const closed = vec2(
-      belly.sub(z.mul(0.75)).max(0),
-      share.mul(leaf.w.min(1).mul(-0.12).add(1.12)),
-    );
-    // The threads hide inside.
-    const core = step(1.5, leaf.w);
-    const place = mix(mix(closed, vec2(0.02, along), core), vec2(out, up), unfold);
     const c = cos(leaf.x);
     const s = sin(leaf.x);
-    const side = positionGeometry.x.mul(width);
-    const grow = mix(float(0.8), 1, open).mul(spot.w);
-    const local = vec3(
-      place.x.mul(c).sub(side.mul(s)),
-      place.y,
-      place.x.mul(s).add(side.mul(c)),
-    ).mul(grow);
+    const pose = (time: Node<'float'>, value: Node<'float'>) => {
+      const breath = sin(time.mul(0.9).add(spot.x).add(leaf.x)).mul(0.03);
+      const unfold = smoothstep(turn, turn.add(0.65), value);
+      // Open petals bend back towards the tip.
+      const tilt = leaf.y.add(breath).add(along.mul(0.27)).mul(unfold).mul(pod.oneMinus());
+      const out = leaf.z.add(sin(tilt).mul(along)).sub(cos(tilt).mul(z));
+      const up = cos(tilt).mul(along).add(sin(tilt).mul(z));
+      // Closed petals lie around each other and form a bud with a tip.
+      const share = uv().y;
+      const belly = sin(share.mul(0.93).add(0.04).mul(Math.PI)).mul(
+        leaf.w.min(1).mul(-0.09).add(0.33),
+      );
+      const closed = vec2(
+        belly.sub(z.mul(0.75)).max(0),
+        share.mul(leaf.w.min(1).mul(-0.12).add(1.12)),
+      );
+      const place = mix(mix(closed, vec2(0.02, along), core), vec2(out, up), unfold);
+      const side = positionGeometry.x.mul(mix(float(0.62), 1, unfold));
+      const grow = mix(float(0.8), 1, value).mul(spot.w);
+      const local = vec3(
+        place.x.mul(c).sub(side.mul(s)),
+        place.y,
+        place.x.mul(s).add(side.mul(c)),
+      ).mul(grow);
+      return { unfold, tilt, position: local.add(spot.xyz) };
+    };
+    const { unfold, tilt, position } = pose(windTime, open);
     const face = vec3(cos(tilt).negate().mul(c), sin(tilt), cos(tilt).negate().mul(s));
     const length = vec3(sin(tilt).mul(c), cos(tilt), sin(tilt).mul(s));
     const across = vec3(s.negate(), 0, c);
@@ -238,7 +249,17 @@ export class Blossoms {
     const normal = normalize(across.mul(nx).add(length.mul(ny)).add(face.mul(nz)));
 
     const material = new LeafMaterial({ side: DoubleSide });
-    material.positionNode = local.add(spot.xyz);
+    // The antialiasing needs to know how petals move, or they turn grainy.
+    material.positionNode = (
+      Fn as unknown as (
+        f: (builder: { needsPreviousData(): boolean }) => Node,
+      ) => () => Node<'vec3'>
+    )((builder) => {
+      if (builder.needsPreviousData()) {
+        positionPrevious.assign(pose(windBefore, states.y).position);
+      }
+      return position;
+    })();
     material.normalNode = transformNormalToView(varying(normal) as unknown as Node<'vec3'>).mul(
       faceDirection,
     ) as unknown as Node<'vec3'>;
@@ -311,7 +332,7 @@ export class Blossoms {
   set(index: number, open: boolean, now = false): void {
     this.goal[index] = open ? 1 : 0;
     if (!now) return;
-    this.values[index] = this.goal[index]!;
+    this.values.fill(this.goal[index]!, index * 2, index * 2 + 2);
     this.pack(['open']);
   }
 
@@ -334,10 +355,12 @@ export class Blossoms {
     const { values, goal, near } = this;
     let changed = false;
     for (let i = 0; i < goal.length; i++) {
-      const value = values[i]!;
-      if (value === goal[i]) continue;
+      const value = values[i * 2]!;
+      const before = values[i * 2 + 1]!;
+      if (value === goal[i] && before === value) continue;
       const most = delta / 2.8;
-      values[i] = value + Math.max(-most, Math.min(most, goal[i]! - value));
+      values[i * 2 + 1] = value;
+      values[i * 2] = value + Math.max(-most, Math.min(most, goal[i]! - value));
       changed = true;
     }
     if (near.update(x, z)) {

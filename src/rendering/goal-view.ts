@@ -83,7 +83,7 @@ export class GoalView {
     );
     this.hearts = this.many(buildBowl(), bowlMaterial(), goals.hearts.length);
     this.rims = this.many(
-      new TorusGeometry(1.17, 0.022, 6, 40).rotateX(Math.PI / 2),
+      new TorusGeometry(1.088, 0.012, 6, 72).rotateX(Math.PI / 2),
       new MeshStandardNodeMaterial({ color: 0x8fe0b4, emissive: 0x49d08a, emissiveIntensity: 1.6 }),
       goals.hearts.length,
     );
@@ -93,7 +93,7 @@ export class GoalView {
         // Coral, violet, white-pink and gold, no green or blue petals.
         return {
           x,
-          y: y + 0.66,
+          y: y + 0.715,
           z,
           size: 0.95,
           hue: hue < 0.6 ? 0.92 + hue * 0.28 : 0.74 + hue * 0.1,
@@ -291,7 +291,7 @@ export class GoalView {
       const blooms = progress.hearts.has(id);
       this.put(hearts, i, x, y, z);
       hearts.setColorAt(i, this.color.set(blooms ? 0xffffff : 0x9a8d78));
-      if (blooms) this.put(rims, awake++, x, y + 0.79, z);
+      if (blooms) this.put(rims, awake++, x, y + 0.762, z);
     });
     hearts.count = nearHearts.shown.length;
     rims.count = awake;
