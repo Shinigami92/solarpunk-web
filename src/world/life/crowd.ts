@@ -1,5 +1,7 @@
 import type { CityPlan, PlannedStreet } from '../plan/plan.ts';
 import { DISTRICTS, SITES, START } from '../plan/layout.ts';
+import { footprint } from '../street/kinds.ts';
+import { shoreAt } from '../plan/beach.ts';
 import { districtAt } from '../plan/streets.ts';
 import { clamp, hash, Random, smoothstep } from '../random.ts';
 import type { Actors, Look } from './actors.ts';
@@ -14,6 +16,8 @@ const ACTIVE = 188;
 const KEEP = 200;
 /** Share of the people who are out before their block blooms. */
 const DORMANT = 0.27;
+/** No flower wakes the beach, so most of its people are always there. */
+const AT_SEA = 0.34;
 
 export interface Resident {
   role: Role;
@@ -135,6 +139,7 @@ export class Crowd {
     this.addGardeners(rng, streets, free, Math.round(150 * amount));
     // Last and with numbers of their own, so that nobody else moves because of them.
     this.addSellers(new Random(5151), amount);
+    this.addBeach(new Random(6262), amount);
   }
 
   private add(rng: Random, role: Role, place: Partial<Resident>): Resident {
@@ -371,6 +376,97 @@ export class Crowd {
       });
       customer.look.wears &= ~wearing('chair');
     }
+  }
+
+  /** Children at the city of sand, friends at the fire, and strollers along the surf. */
+  private addBeach(rng: Random, amount: number): void {
+    const { furniture, height } = this.plan;
+    const child = (): Look => {
+      for (;;) {
+        const look = createLook(rng, 'walk');
+        if (look.scale < 0.8) return look;
+      }
+    };
+    const around = (kind: string, count: number, reach: number, young: number): void => {
+      const middle = furniture.find((item) => item.kind === kind);
+      if (!middle) return;
+      const seed = rng.next();
+      for (let i = 0; i < count; i++) {
+        const a = ((i + rng.range(-0.2, 0.2)) / count) * Math.PI * 2 + 0.6;
+        const x = middle.x + Math.cos(a) * reach;
+        const z = middle.z + Math.sin(a) * reach;
+        const look = i < young ? child() : createLook(rng, 'talk');
+        look.wears &= ~wearing('chair', 'cane');
+        this.add(rng, 'talk', {
+          x,
+          z,
+          y: height.sample(x, z),
+          yaw: Math.atan2(middle.x - x, middle.z - z),
+          look,
+          rank: rng.next() * AT_SEA,
+          step: i / count,
+          seed,
+        });
+      }
+    };
+    around('sandcity', 4, 2.7, 3);
+    around('beachfire', 5, 2.5, 1);
+    for (const [from, to, count] of [
+      [236, 424, 13],
+      [452, 610, 6],
+      [150, 226, 4],
+    ] as const) {
+      const route = this.strand(from, to);
+      for (let i = 0; i < count; i++) {
+        if (!rng.chance(amount)) continue;
+        const walker = this.add(rng, 'walk', {
+          route,
+          reverse: rng.chance(0.5),
+          lane: rng.range(-0.5, 0.5),
+          at: ((i + rng.range(0, 0.7)) / count) * route.length,
+          rank: rng.next() * AT_SEA,
+        });
+        walker.look.wears &= ~wearing('chair', 'cane');
+        walker.speed = rng.range(0.8, 1.15) * pace(walker.look);
+        this.locate(walker);
+      }
+    }
+  }
+
+  /** A long loop over the sand: there close to the surf, and back a few steps higher. */
+  private strand(from: number, to: number): Route {
+    const turn = 1.6;
+    const way = to - from;
+    const arc = Math.PI * turn;
+    const length = 2 * (way + arc);
+    const count = Math.round(length);
+    const x = new Float32Array(count);
+    const y = new Float32Array(count);
+    const z = new Float32Array(count);
+    const things = this.plan.furniture.filter((item) => item.z > 900);
+    for (let i = 0; i < count; i++) {
+      const at = (i / count) * length;
+      // Two straight ways and two half circles, `up` counts from the middle towards the land.
+      const back = at >= way + arc;
+      const along = back ? at - way - arc : at;
+      const a = Math.max(0, along - way) / turn;
+      const ahead = Math.min(along, way) + Math.sin(a) * turn;
+      const px = back ? to - ahead : from + ahead;
+      const up = Math.cos(a) * turn * (back ? 1 : -1);
+      let pz = shoreAt(px) - 4.7 - up;
+      // Around driftwood and boats on the side of the sea
+      for (const thing of things) {
+        const { hx, hz } = footprint(thing.kind, thing.size);
+        const reach = Math.hypot(hx, hz) + 0.7;
+        const dx = Math.abs(px - thing.x);
+        if (dx < reach && Math.abs(pz - thing.z) < reach)
+          pz = Math.max(pz, thing.z + Math.sqrt(reach ** 2 - dx ** 2));
+      }
+      x[i] = px;
+      z[i] = pz;
+      y[i] = this.plan.height.sample(px, pz);
+    }
+    return { x, y, z, step: length / count, length };
   }
 
   /** Moves a person along the route to where they are now. */

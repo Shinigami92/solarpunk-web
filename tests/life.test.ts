@@ -73,12 +73,39 @@ describe('crowd', () => {
 
   it('walks on streets and never in the water', () => {
     const { residents } = new Crowd(plan, new Actors(), 1);
-    const routes = new Set(residents.flatMap(({ route }) => route ?? []));
-    expect(routes.size).toBeGreaterThan(100);
+    const all = [...new Set(residents.flatMap(({ route }) => route ?? []))];
+    const routes = all.filter(({ z }) => z[0]! < 950);
+    expect(routes.length).toBeGreaterThan(100);
     expect(share(routes, (x, _, z) => plan.streetEdge.sample(x, z) > 0.3)).toBeLessThan(0.005);
     expect(share(routes, (x, y, z) => plan.water.edge.sample(x, z) < 0 && y < 1)).toBeLessThan(
       0.0005,
     );
+  });
+
+  it('strolls along the surf and around everything that lies on the beach', () => {
+    const { residents } = new Crowd(plan, new Actors(), 1);
+    const strolls = [...new Set(residents.flatMap(({ route }) => route ?? []))].filter(
+      ({ z }) => z[0]! >= 950,
+    );
+    expect(strolls).toHaveLength(3);
+    // Wet feet are fine, swimming is not.
+    expect(share(strolls, (_x, y) => y < -0.15 || y > 1.2)).toBe(0);
+    const things = plan.furniture.filter(({ z }) => z > 950);
+    expect(
+      share(strolls, (x, _, z) =>
+        things.some((thing) => Math.hypot(thing.x - x, thing.z - z) < 0.8),
+      ),
+    ).toBe(0);
+    // Nobody jumps from one point to the next.
+    for (const { x, z, step: gap } of strolls) {
+      const far = Array.from(x, (at, i) => {
+        const j = (i + 1) % x.length;
+        return Math.hypot(x[j]! - at, z[j]! - z[i]!);
+      });
+      expect(Math.max(...far)).toBeLessThan(gap * 2.6);
+    }
+    const children = residents.filter(({ z, look }) => z > 950 && look.scale < 0.8);
+    expect(children.length).toBeGreaterThanOrEqual(4);
   });
 
   it('is at least three times as large where the city blooms', () => {
