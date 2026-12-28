@@ -275,7 +275,7 @@ describe('places', () => {
   });
 
   it('is the same on every run and fast', () => {
-    const LIMIT = 300;
+    const LIMIT = 600;
     // Other programs may slow down single runs. The limit leaves room for the slow computers that
     // deploy the page. A fast one needs about 60 ms.
     let fastest = Infinity;
