@@ -35,6 +35,7 @@ import { LiftHead } from '../rendering/cistern/head.ts';
 import { HallView, loadHall } from '../rendering/cistern/view.ts';
 import { Atmosphere } from '../rendering/atmosphere.ts';
 import { districtAt } from '../world/plan/streets.ts';
+import { DESKS } from '../world/sites/routes.ts';
 import { BloomTexture } from '../rendering/bloom-texture.ts';
 import { Gear } from '../rendering/gear.ts';
 import { GoalView } from '../rendering/goal-view.ts';
@@ -502,6 +503,14 @@ export async function createGame(
   // The sky port is no part of a chunk, so its plants get a key that no chunk has.
   plants.setChunk(-1, life.port.plants);
   life.birds.onScare = (place, count) => sound.audio.flutter(place, count);
+  // Nobody walks through the small desks at the levers of the tram stop.
+  const yard = SITES.find(({ id }) => id === 'tram')!;
+  const paving = city.plan.height.sample(yard.x, yard.z);
+  physics.setPosts(
+    'desks',
+    DESKS.map(({ x, z }) => ({ x: yard.x + x, y: paving, z: yard.z + z })),
+    0.2,
+  );
   view.shunting.onRoll = (place, seconds) => sound.audio.wagonRolls(place, seconds);
   view.shunting.onStop = (place, touches) => sound.audio.wagonStops(place, touches ? 0.5 : 0.22);
   const movers = new Movers(physics, [...life.vehicles, ...view.shunting.bodies]);
