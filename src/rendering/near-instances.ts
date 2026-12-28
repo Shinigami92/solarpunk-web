@@ -1,4 +1,4 @@
-import type { InstancedMesh } from 'three/webgpu';
+import type { InstancedBufferAttribute, InstancedMesh } from 'three/webgpu';
 
 /** The picture changes only after the player has moved this far. */
 const STEP = 8;
@@ -30,31 +30,57 @@ export class NearPlaces {
   }
 }
 
-/** Draws only the close copies of a mesh whose copies never move. */
+/** Values of all copies for one attribute, of which only the close ones reach the GPU. */
+interface Values {
+  target: InstancedBufferAttribute;
+  all: Float32Array;
+}
+
+/** Draws only the close copies of a mesh. */
 export class NearInstances {
   private readonly mesh: InstancedMesh;
-  private readonly all: Float32Array;
+  private readonly values: Values[];
   private readonly near: NearPlaces;
+  private stale = true;
 
-  /** All copies have to be placed already. */
-  constructor(mesh: InstancedMesh, reach: number) {
+  /**
+   * All copies have to be placed already. `extra` are attributes that differ between the copies. Who
+   * changes a matrix or one of these numbers later calls `touch`.
+   */
+  constructor(mesh: InstancedMesh, reach: number, extra: readonly InstancedBufferAttribute[] = []) {
     this.mesh = mesh;
-    this.all = mesh.instanceMatrix.array.slice() as Float32Array;
+    this.values = [mesh.instanceMatrix, ...extra].map((target) => ({
+      target,
+      all: target.array.slice() as Float32Array,
+    }));
+    const { all } = this.values[0]!;
     const places = Array.from({ length: mesh.count }, (_, i) => ({
-      x: this.all[i * 16 + 12]!,
-      z: this.all[i * 16 + 14]!,
+      x: all[i * 16 + 12]!,
+      z: all[i * 16 + 14]!,
     }));
     this.near = new NearPlaces(places, reach);
   }
 
+  /** Numbers of one attribute for all copies: 0 is the matrix, the others follow in their order. */
+  source(index: number): Float32Array {
+    return this.values[index]!.all;
+  }
+
+  touch(): void {
+    this.stale = true;
+  }
+
   update(x: number, z: number): void {
-    if (!this.near.update(x, z)) return;
+    if (!this.near.update(x, z) && !this.stale) return;
+    this.stale = false;
     const { shown } = this.near;
-    const target = this.mesh.instanceMatrix;
-    shown.forEach((from, to) => {
-      target.array.set(this.all.subarray(from * 16, from * 16 + 16), to * 16);
-    });
-    target.needsUpdate = true;
+    for (const { target, all } of this.values) {
+      const size = target.itemSize;
+      shown.forEach((from, to) => {
+        target.array.set(all.subarray(from * size, (from + 1) * size), to * size);
+      });
+      target.needsUpdate = true;
+    }
     this.mesh.count = shown.length;
     this.mesh.visible = shown.length > 0;
   }

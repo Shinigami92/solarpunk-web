@@ -52,6 +52,28 @@ export function smoothstep(min: number, max: number, value: number): number {
   return t * t * (3 - 2 * t);
 }
 
+/** Directions at the corners of the noise that were used last. Neighbours share most of them. */
+const SLOTS = 1 << 13;
+const slotX = new Int32Array(SLOTS);
+const slotY = new Int32Array(SLOTS);
+const slotSeed = new Int32Array(SLOTS).fill(-0x80000000);
+const slotCos = new Float64Array(SLOTS);
+const slotSin = new Float64Array(SLOTS);
+
+function corner(xi: number, yi: number, seed: number, dx: number, dy: number): number {
+  const slot =
+    (Math.imul(xi, 73856093) ^ Math.imul(yi, 19349663) ^ Math.imul(seed, 83492791)) & (SLOTS - 1);
+  if (slotX[slot] !== xi || slotY[slot] !== yi || slotSeed[slot] !== seed) {
+    const angle = hash(xi, yi, seed) * ((Math.PI * 2) / 4294967296);
+    slotX[slot] = xi;
+    slotY[slot] = yi;
+    slotSeed[slot] = seed;
+    slotCos[slot] = Math.cos(angle);
+    slotSin[slot] = Math.sin(angle);
+  }
+  return slotCos[slot]! * dx + slotSin[slot]! * dy;
+}
+
 /** Smooth gradient noise, roughly from -1 to 1. */
 export function noise2(x: number, y: number, seed: number): number {
   const xi = Math.floor(x);
@@ -60,11 +82,14 @@ export function noise2(x: number, y: number, seed: number): number {
   const yf = y - yi;
   const u = xf * xf * xf * (xf * (xf * 6 - 15) + 10);
   const v = yf * yf * yf * (yf * (yf * 6 - 15) + 10);
-  const corner = (cx: number, cy: number): number => {
-    const angle = hash(xi + cx, yi + cy, seed) * ((Math.PI * 2) / 4294967296);
-    return Math.cos(angle) * (xf - cx) + Math.sin(angle) * (yf - cy);
-  };
-  return 1.5 * lerp(lerp(corner(0, 0), corner(1, 0), u), lerp(corner(0, 1), corner(1, 1), u), v);
+  return (
+    1.5 *
+    lerp(
+      lerp(corner(xi, yi, seed, xf, yf), corner(xi + 1, yi, seed, xf - 1, yf), u),
+      lerp(corner(xi, yi + 1, seed, xf, yf - 1), corner(xi + 1, yi + 1, seed, xf - 1, yf - 1), u),
+      v,
+    )
+  );
 }
 
 export function fbm2(x: number, y: number, seed: number, octaves: number): number {

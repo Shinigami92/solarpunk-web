@@ -17,15 +17,18 @@ import {
 } from 'three/webgpu';
 import { attribute } from 'three/tsl';
 import type { Director } from '../gameplay/director.ts';
+import { bowlMaterial, buildBowl } from './bowl.ts';
 import { Beacons } from './beacons.ts';
 import { Blossoms } from './blossoms.ts';
 import { ceramic, glowing, merged, PALETTE, turned } from './kit.ts';
 import { NEAR_LAYER } from './layers.ts';
-import { NearInstances } from './near-instances.ts';
+import { NearInstances, NearPlaces } from './near-instances.ts';
 import { SiteView } from './site-view.ts';
 
 const UP = new Vector3(0, 1, 0);
-const HIDDEN = new Matrix4().makeScale(0, 0, 0);
+/** Metres up to which seeds and the stone bowls are drawn. */
+const SEED_REACH = 260;
+const HEART_REACH = 320;
 const GOLDEN = 0.618034;
 
 /** Everything the player can collect, plant or use. */
@@ -40,7 +43,7 @@ export class GoalView {
   private readonly beacons: Beacons;
   private readonly vines: Blossoms;
   private readonly sites: SiteView;
-  private readonly shafts: { pads: InstancedMesh; lines: InstancedMesh; power: Float32Array };
+  private readonly shafts: { pads: NearInstances; lines: InstancedMesh; power: Float32Array };
   private readonly rungs: NearInstances;
   private readonly cabin: Group;
   private readonly matrix = new Matrix4();
@@ -48,6 +51,10 @@ export class GoalView {
   private readonly turn = new Quaternion();
   private readonly size = new Vector3();
   private readonly tumble = new Euler();
+  private readonly color = new Color();
+  private readonly nearHearts: NearPlaces;
+  /** True when a stone flower has changed. */
+  private stale = true;
   private time = 0;
 
   constructor(director: Director) {
@@ -74,26 +81,7 @@ export class GoalView {
       glowing(0xffe0a0, 3),
       goals.seeds.length,
     );
-    this.hearts = this.many(
-      turned(
-        [
-          [0, 0],
-          [0.72, 0],
-          [0.66, 0.06],
-          [0.42, 0.2],
-          [0.5, 0.4],
-          [0.92, 0.6],
-          [1.16, 0.74],
-          [1.2, 0.78],
-          [1.1, 0.79],
-          [0.95, 0.68],
-          [0, 0.66],
-        ],
-        32,
-      ),
-      ceramic(),
-      goals.hearts.length,
-    );
+    this.hearts = this.many(buildBowl(), bowlMaterial(), goals.hearts.length);
     this.rims = this.many(
       new TorusGeometry(1.17, 0.022, 6, 40).rotateX(Math.PI / 2),
       new MeshStandardNodeMaterial({ color: 0x8fe0b4, emissive: 0x49d08a, emissiveIntensity: 1.6 }),
@@ -120,6 +108,9 @@ export class GoalView {
     this.group.add(this.flowers.mesh, this.vines.mesh, this.beacons.mesh);
     for (const { mesh } of [this.flowers, this.vines]) mesh.layers.set(NEAR_LAYER);
 
+    // Light doesn't cast shadows.
+    this.rings.castShadow = this.rims.castShadow = false;
+    this.nearHearts = new NearPlaces(goals.hearts, HEART_REACH);
     this.shafts = this.addTowerLifts();
     this.cabin = this.createCabin();
     this.sites = new SiteView(director, this.group);
@@ -191,7 +182,7 @@ export class GoalView {
   }
 
   /** Light pads in front of the towers and the line of light that their lifts follow. */
-  private addTowerLifts(): { pads: InstancedMesh; lines: InstancedMesh; power: Float32Array } {
+  private addTowerLifts(): { pads: NearInstances; lines: InstancedMesh; power: Float32Array } {
     const { towers } = this.director;
     const light = (strength: number): MeshStandardNodeMaterial => {
       const material = new MeshStandardNodeMaterial({ color: 0x20302e, roughness: 0.4 });
@@ -200,8 +191,8 @@ export class GoalView {
     };
     const pads = this.many(
       merged(
-        new TorusGeometry(1.12, 0.035, 8, 64).rotateX(Math.PI / 2).translate(0, 0.05, 0),
-        new TorusGeometry(0.82, 0.018, 8, 56).rotateX(Math.PI / 2).translate(0, 0.045, 0),
+        new TorusGeometry(1.12, 0.035, 6, 48).rotateX(Math.PI / 2).translate(0, 0.05, 0),
+        new TorusGeometry(0.82, 0.018, 5, 40).rotateX(Math.PI / 2).translate(0, 0.045, 0),
       ),
       light(3.4),
       towers.length,
@@ -211,17 +202,19 @@ export class GoalView {
       light(4.5),
       towers.length,
     );
-    lines.castShadow = false;
+    pads.castShadow = lines.castShadow = false;
     const power = new Float32Array(towers.length * 3);
-    for (const mesh of [pads, lines]) {
-      mesh.geometry.setAttribute('power', new InstancedBufferAttribute(power, 3));
-    }
+    const attributes = [pads, lines].map((mesh) => {
+      const values = new InstancedBufferAttribute(power.slice(), 3);
+      mesh.geometry.setAttribute('power', values);
+      return values;
+    });
     towers.forEach(({ foot, path }, i) => {
       const [, low, high] = path;
       this.put(pads, i, foot.x, foot.y + 0.03, foot.z);
       this.put(lines, i, low!.x, foot.y + 5, low!.z, 0, 1, high!.y - foot.y - 6, 1);
     });
-    return { pads, lines, power };
+    return { pads: new NearInstances(pads, 170, [attributes[0]!]), lines, power };
   }
 
   /** Round glass cabin around the player during the ride. */
@@ -258,7 +251,11 @@ export class GoalView {
       changed = true;
     });
     if (changed) {
-      for (const mesh of [pads, lines]) mesh.geometry.getAttribute('power').needsUpdate = true;
+      pads.source(1).set(power);
+      pads.touch();
+      const values = lines.geometry.getAttribute('power') as InstancedBufferAttribute;
+      values.array.set(power);
+      values.needsUpdate = true;
     }
   }
 
@@ -272,21 +269,35 @@ export class GoalView {
   refresh(now = false): void {
     const { director } = this;
     const { goals, progress } = director;
-    const color = new Color();
-    goals.hearts.forEach(({ id, x, y, z }) => {
+    for (const { id } of goals.hearts) {
       const awake = progress.hearts.has(id);
-      this.put(this.hearts, id, x, y, z);
-      this.hearts.setColorAt(id, color.set(awake ? 0xffffff : 0x9a8d78));
-      if (awake) this.put(this.rims, id, x, y + 0.79, z);
-      else this.rims.setMatrixAt(id, HIDDEN);
       this.flowers.set(id, awake, now);
       this.beacons.set(id, !awake);
-    });
-    this.rims.instanceMatrix.needsUpdate = true;
-    if (this.hearts.instanceColor) this.hearts.instanceColor.needsUpdate = true;
+    }
+    this.stale = true;
     goals.vine.forEach((_, i) => this.vines.set(i, i < director.vine.reached, now));
 
     this.sites.refresh(now);
+  }
+
+  /** Bowls and golden rims of the stone flowers in reach. */
+  private drawHearts(): void {
+    this.stale = false;
+    const { goals, progress } = this.director;
+    const { hearts, rims, nearHearts } = this;
+    let awake = 0;
+    nearHearts.shown.forEach((id, i) => {
+      const { x, y, z } = goals.hearts[id]!;
+      const blooms = progress.hearts.has(id);
+      this.put(hearts, i, x, y, z);
+      hearts.setColorAt(i, this.color.set(blooms ? 0xffffff : 0x9a8d78));
+      if (blooms) this.put(rims, awake++, x, y + 0.79, z);
+    });
+    hearts.count = nearHearts.shown.length;
+    rims.count = awake;
+    hearts.visible = hearts.count > 0;
+    rims.visible = awake > 0;
+    if (hearts.instanceColor) hearts.instanceColor.needsUpdate = true;
   }
 
   /** `x` and `z` tell from where the player looks. */
@@ -299,23 +310,23 @@ export class GoalView {
     this.flowers.update(delta, x, z);
     this.vines.update(delta, x, z);
     this.rungs.update(x, z);
+    this.shafts.pads.update(x, z);
+    if (this.nearHearts.update(x, z) || this.stale) this.drawHearts();
+    let count = 0;
     for (const seed of goals.seeds) {
       const { id } = seed;
-      if (progress.seeds.has(id)) {
-        this.seeds.setMatrixAt(id, HIDDEN);
-        this.rings.setMatrixAt(id, HIDDEN);
-        continue;
-      }
+      if (progress.seeds.has(id) || Math.hypot(seed.x - x, seed.z - z) > SEED_REACH) continue;
       const lift = seed.y + 1.1 + Math.sin(time * 1.8 + id) * 0.14;
-      this.put(this.seeds, id, seed.x, lift, seed.z, time + id);
+      this.put(this.seeds, count, seed.x, lift, seed.z, time + id);
       this.matrix.compose(
         this.spot.set(seed.x, lift, seed.z),
         this.turn.setFromEuler(this.tumble.set(time * 0.9 + id, time * 0.6, id)),
         this.size.setScalar(1 + Math.sin(time * 2.4 + id) * 0.06),
       );
-      this.rings.setMatrixAt(id, this.matrix);
+      this.rings.setMatrixAt(count++, this.matrix);
     }
-    this.seeds.instanceMatrix.needsUpdate = true;
+    this.seeds.count = this.rings.count = count;
+    this.seeds.visible = this.rings.visible = count > 0;
     this.rings.instanceMatrix.needsUpdate = true;
     this.sites.update(delta);
   }

@@ -31,19 +31,33 @@ import { LeafMaterial, setLeafLight } from './plants/shading.ts';
 import { windTime } from './wind.ts';
 
 const RINGS = [
-  { petals: 8, length: 1.5, width: 1.02, lean: 1.02, radius: 0.17, cup: 0.34 },
-  { petals: 7, length: 1.24, width: 0.88, lean: 0.8, radius: 0.14, cup: 0.42 },
-  { petals: 6, length: 0.95, width: 0.7, lean: 0.56, radius: 0.11, cup: 0.5 },
-  { petals: 5, length: 0.66, width: 0.5, lean: 0.32, radius: 0.08, cup: 0.6 },
+  { petals: 9, length: 1.5, width: 0.86, lean: 1.0, radius: 0.2, cup: 0.42 },
+  { petals: 8, length: 1.3, width: 0.78, lean: 0.78, radius: 0.18, cup: 0.5 },
+  { petals: 7, length: 1.06, width: 0.68, lean: 0.53, radius: 0.16, cup: 0.58 },
+  { petals: 6, length: 0.8, width: 0.54, lean: 0.3, radius: 0.14, cup: 0.66 },
 ] as const;
 const ACROSS = 6;
-const ALONG = 11;
-const STAMENS = 22;
-/** Marks the parts of a flower that are no petals. */
+const ALONG = 13;
+const STAMENS = 42;
+/** Marks the parts of a flower that are no petals: threads, and the seed pod in the middle. */
 const CORE = 2;
+const POD = 3;
+const POD_SIDES = 8;
+/** Radius and height of the seed pod, from its foot over the edge to the middle of its lid. */
+const POD_SHAPE = [
+  [0.05, 0],
+  [0.075, 0.1],
+  [0.125, 0.2],
+  [0.15, 0.25],
+  [0.145, 0.272],
+  [0.09, 0.28],
+  [0, 0.284],
+] as const;
 
-/** Width of a petal, for a share of its length: a slim foot, a full belly and a round tip. */
-const profile = (t: number): number => 1.22 * Math.sqrt(0.02 + t * 0.98) * Math.sqrt(1 - t ** 3.4);
+/** Width of a petal, for a share of its length: a slim foot, a full belly and a small point. */
+const profile = (t: number): number =>
+  (0.2 * (1 - t) + 0.93 * Math.sin(Math.PI * t ** 1.18) ** 0.72 + 0.1 * t) *
+  Math.sqrt(Math.max(0, 1 - t ** 7));
 
 /** One flower. Points are given beside, along and in front of the petal that they belong to. */
 function flower(): InstancedBufferGeometry {
@@ -68,10 +82,18 @@ function flower(): InstancedBufferGeometry {
       const angle = ((p + r * 0.5) / ring.petals) * Math.PI * 2 + wobble * 0.05;
       const length = ring.length * (1 + wobble * 0.05);
       const surface = (u: number, t: number): [number, number, number] => {
-        const x = u * profile(t) * ring.width * 0.5;
+        const wide = profile(t);
+        const x = u * wide * ring.width * 0.5;
         // The rim rolls inwards and has soft waves near the tip.
-        const wave = Math.sin(t * 9 + p * 1.9 + u * 2.2) * 0.035 * Math.abs(u) ** 2 * t;
-        return [x, t * length, u * u * ring.cup * ring.width * 0.5 * (0.35 + 0.65 * t) + wave];
+        const wave = Math.sin(t * 9 + p * 1.9 + u * 2.2) * 0.03 * u * u * t * wide;
+        // A fold along the middle and a tip that looks up again.
+        const fold = -0.02 * Math.exp(-((u / 0.16) ** 2)) * wide;
+        const tip = 0.13 * length * t ** 5;
+        return [
+          x,
+          t * length,
+          (u * wide) ** 2 * ring.cup * ring.width * 0.5 * (0.35 + 0.65 * t) + wave + fold + tip,
+        ];
       };
       grid(ACROSS, ALONG);
       for (let j = 0; j <= ALONG; j++) {
@@ -81,7 +103,7 @@ function flower(): InstancedBufferGeometry {
           const u = (i / ACROSS) * 2 - 1;
           position.push(...surface(u, t));
           const e = 0.02;
-          const at = Math.min(t, 0.96);
+          const at = Math.min(t, 0.95);
           const [x0, , z0] = surface(u - e, at);
           const [x1, , z1] = surface(u + e, at);
           const slopeX = (z1 - z0) / Math.max(x1 - x0, 1e-4);
@@ -98,7 +120,7 @@ function flower(): InstancedBufferGeometry {
   for (let n = 0; n < STAMENS; n++) {
     const angle = n * 2.399963;
     const far = Math.sqrt((n + 0.5) / STAMENS);
-    const length = 0.34 + 0.12 * far;
+    const length = 0.27 + 0.1 * far + 0.04 * Math.sin(n * 5.1);
     grid(2, 5);
     for (const [t, half] of [
       [0, 0.007],
@@ -112,9 +134,23 @@ function flower(): InstancedBufferGeometry {
         position.push(u * half, t * length, (1 - u * u) * -half);
         normal.push(u * 0.7, 0, -0.7);
         coordinates.push(u * 0.5 + 0.5, t);
-        petal.push(angle, 0.12 + far * 0.5, 0.03 + far * 0.06, CORE);
+        petal.push(angle, 0.16 + far * 0.62, 0.13 + far * 0.05, CORE);
       }
     }
+  }
+  // The pod is made of slices that stand upright around the middle.
+  for (let n = 0; n < POD_SIDES; n++) {
+    grid(1, POD_SHAPE.length - 1);
+    POD_SHAPE.forEach(([radius, height], j) => {
+      for (const u of [-1, 1]) {
+        position.push(u * Math.tan(Math.PI / POD_SIDES) * radius, height, -radius);
+        const lid = j > 3 ? 1 : 0.15;
+        const size = Math.hypot(0.38 * u, lid, 1 - lid * 0.9);
+        normal.push((0.38 * u) / size, lid / size, -(1 - lid * 0.9) / size);
+        coordinates.push(u * 0.5 + 0.5, j / (POD_SHAPE.length - 1));
+        petal.push((n / POD_SIDES) * Math.PI * 2, 0, 0, POD);
+      }
+    });
   }
   const geometry = new InstancedBufferGeometry();
   geometry.setAttribute('position', new BufferAttribute(new Float32Array(position), 3));
@@ -168,7 +204,8 @@ export class Blossoms {
     const turn = leaf.w.min(1).mul(0.35);
     const unfold = smoothstep(turn, turn.add(0.65), open);
     // Open petals bend back towards the tip.
-    const tilt = leaf.y.add(breath).add(along.mul(0.27)).mul(unfold);
+    const pod = step(2.5, leaf.w);
+    const tilt = leaf.y.add(breath).add(along.mul(0.27)).mul(unfold).mul(pod.oneMinus());
     const width = mix(float(0.62), 1, unfold);
     const z = positionGeometry.z;
     const out = leaf.z.add(sin(tilt).mul(along)).sub(cos(tilt).mul(z));
@@ -208,6 +245,7 @@ export class Blossoms {
     const tint = varying(attribute<'vec3'>('tint', 'vec3'));
     const alive = varying(unfold);
     const heart = varying(core);
+    const seeds = varying(pod);
     const colorAt = Fn(() => {
       const u = uv().x.sub(0.5).mul(2).toVar();
       const t = uv().y.toVar();
@@ -222,10 +260,12 @@ export class Blossoms {
       const body = mix(tint.mul(tint).mul(1.05), tint, smoothstep(0.25, 0.85, t));
       const petals = mix(
         body.mul(vein.oneMinus()),
-        mix(tint, vec3(1, 0.96, 0.9), 0.62),
-        rim.mul(0.75),
+        mix(tint, vec3(1, 0.96, 0.9), 0.5),
+        rim.mul(0.5),
       );
-      const warm = mix(petals, vec3(1, 0.8, 0.42), smoothstep(0.36, 0.04, t));
+      // The colour gathers at the tip.
+      const tipped = mix(petals, tint.mul(tint).mul(1.1), smoothstep(0.84, 1, t).mul(0.75));
+      const warm = mix(tipped, vec3(1, 0.86, 0.6), smoothstep(0.42, 0.04, t));
       // Small dots lead insects to the middle.
       const cell = vec2(u.mul(7), t.mul(22));
       const dot = smoothstep(0.34, 0.2, cell.fract().sub(0.5).length())
@@ -240,7 +280,10 @@ export class Blossoms {
           ),
         );
       const spotted = mix(warm, tint.mul(tint).mul(0.42), dot.mul(0.75));
-      const thread = mix(vec3(0.95, 0.9, 0.7), vec3(1, 0.62, 0.12), smoothstep(0.78, 0.84, t));
+      const threads = mix(vec3(0.95, 0.9, 0.7), vec3(1, 0.62, 0.12), smoothstep(0.78, 0.84, t));
+      const lid = mix(vec3(0.42, 0.5, 0.12), vec3(0.86, 0.78, 0.26), smoothstep(0.3, 0.62, t));
+      const hole = smoothstep(0.3, 0.16, vec2(u.mul(0.5), t.sub(0.83).mul(5)).length());
+      const thread = mix(threads, lid.mul(hole.mul(0.6).oneMinus()), seeds);
       // A bud is green and shows a little of its colour at the tip.
       const bud = mix(vec3(0.13, 0.2, 0.07), tint.mul(0.62), smoothstep(0.42, 1, t))
         .mul(vein.mul(1.4).oneMinus())
@@ -256,7 +299,7 @@ export class Blossoms {
         smoothstep(0.6, 0.02, uv().y)
           .mul(0.5)
           .add(0.05)
-          .add(heart.mul(uv().y.mul(0.9))),
+          .add(heart.mul(seeds.mul(0.75).oneMinus()).mul(uv().y.mul(0.9))),
       )
       .mul(varying(open.mul(open)));
     this.mesh = new Mesh(geometry, material);
