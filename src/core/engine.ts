@@ -19,6 +19,7 @@ import { LESSONS } from '../gameplay/lessons.ts';
 import { Ride } from '../gameplay/ride.ts';
 import { Voyage } from '../gameplay/voyage.ts';
 import { Cistern } from '../gameplay/cistern.ts';
+import { Gaze } from '../player/gaze.ts';
 import { POST } from '../gameplay/riddles.ts';
 import { arrivalAt } from '../gameplay/travel.ts';
 import { motifIn, MOTIFS, type Motif, type Place, type Subjects } from '../gameplay/postcards.ts';
@@ -179,6 +180,7 @@ export async function createGame(
 
   const input = new Input(canvas);
   const rig = new CameraRig(camera);
+  const gaze = new Gaze();
   let swims = 0;
   /** Gates of the wind turbine that stood in the wind after the last pull. */
   let gates = 0;
@@ -1165,6 +1167,15 @@ export async function createGame(
     if (running) input.yaw += movers.update(player);
     if (running) input.yaw += ride.update(step, director.progress.sites.has('tram'));
     if (running) input.yaw += voyage.update(step);
+    if (running && !rig.reducedMotion && !cistern.inside) {
+      const { x, y, z } = player.position;
+      input.yaw += gaze.update(
+        player.mode,
+        input.yaw,
+        step,
+        (yaw) => physics.ray(x, y + 1.6, z, -Math.sin(yaw), 0, -Math.cos(yaw), 200) ?? 200,
+      );
+    }
     if (movers.riding === 'airship' && !passenger) {
       passenger = true;
       toast('Passenger of a sky whale', 'It circles above the city. Enjoy the view.', true);

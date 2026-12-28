@@ -24,6 +24,7 @@ import type { Quay } from '../world/architecture/quay.ts';
 import { forEachDeck, lotHeight } from '../world/greybox.ts';
 import { isStation, platformSlabs } from '../world/life/stations.ts';
 import { landmarkVolumes } from '../world/towers/landmark.ts';
+import { sailVolumes } from '../world/towers/sails.ts';
 import { skybridgeVolumes } from '../world/towers/skybridge.ts';
 import { towerVolumes, type Volume } from '../world/towers/volumes.ts';
 import type { CityPlan } from '../world/plan/plan.ts';
@@ -219,7 +220,7 @@ export class Physics {
     for (const lot of plan.lots) {
       if (lot.floors === 0 || chunkIndex(lot.x) !== cx || chunkIndex(lot.z) !== cz) continue;
       if (lot.roof === 'tower') {
-        result.push(...towerVolumes(lot).map(cuboid));
+        result.push(...towerVolumes(lot).map(cuboid), ...sailVolumes(lot).map(cuboid));
         continue;
       }
       const half = (lotHeight(lot.floors) + 6) / 2;

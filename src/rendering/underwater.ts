@@ -251,14 +251,19 @@ function weedGeometry(): BufferGeometry {
     for (let row = 0; row <= ROWS; row++) {
       const t = row / ROWS;
       const r = foot + out * t * t;
-      const half = wide * Math.sin(Math.PI * (0.18 + 0.8 * t)) ** 0.7;
+      const half = wide * Math.sin(Math.PI * (0.03 + 0.95 * t)) ** 0.7;
       for (const side of [-1, 1]) {
         position.push(
           c * r + Math.cos(turn) * half * side,
           high * t,
           s * r + Math.sin(turn) * half * side,
         );
-        normal.push(-Math.sin(turn) * 0.6, 0.8, Math.cos(turn) * 0.6);
+        // Bent to both sides, so that the light makes each leaf look round.
+        normal.push(
+          -Math.sin(turn) * 0.6 + Math.cos(turn) * side * 0.55,
+          0.8,
+          Math.cos(turn) * 0.6 + Math.sin(turn) * side * 0.55,
+        );
       }
       if (row === ROWS) continue;
       const i = start + row * 2;
@@ -337,7 +342,7 @@ class Weeds {
         const high = Math.min(random.range(0.5, 1.9), -bed - 0.25);
         const wide = random.range(0.8, 1.5);
         turn.setFromAxisAngle(UP, random.range(0, Math.PI * 2));
-        matrix.compose(spot.set(px, bed - 0.03, pz), turn, size.set(wide, high, wide));
+        matrix.compose(spot.set(px, bed - 0.1, pz), turn, size.set(wide, high, wide));
         mesh.setMatrixAt(count, matrix);
         color.setHSL(random.range(0.2, 0.36), random.range(0.5, 0.75), random.range(0.13, 0.24));
         color.toArray(this.tints.array, count * 3);

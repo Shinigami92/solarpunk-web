@@ -3,10 +3,10 @@ import type { Vec3 } from '../surface.ts';
 import { BASE, domeOf, LILY_GATE, lilyReach, petalRadius, type Design } from './design.ts';
 import type { Draft, Tint } from './draft.ts';
 import { tree } from './foliage.ts';
-import { locate, spot, type Plan } from './shape.ts';
+import { finOf, onFin, onWave, wavesOf, type Fin, type Wave } from './sails.ts';
+import type { Plan } from './shape.ts';
 import { frame } from './skins.ts';
 
-const s = spot();
 const TAU = Math.PI * 2;
 
 /** The top of a tower. Each family has its own silhouette. */
@@ -20,9 +20,7 @@ export function crown(d: Draft, design: Design, rng: Random): void {
     for (const side of [-1, 1])
       turbine(d, design, x, height, roof.z + side * (roof.hz - 2), clamp(lift * 0.09, 8, 13), rng);
   } else if (family === 'blades') {
-    const low = terraces[1]!.outline;
-    sailRoof(d, design, roof, height, clamp(lift * 0.17, 8, 30), -1);
-    sailRoof(d, design, low, terraces[1]!.y, clamp(lift * 0.1, 7, 16), 1);
+    for (const wave of wavesOf(design)) sailRoof(d, design, wave);
   } else if (family === 'pods') {
     const { x, z, r } = domeOf(design);
     dome(d, design, x, height, z, r, rng);
@@ -56,7 +54,7 @@ export function crown(d: Draft, design: Design, rng: Random): void {
       LILY_GATE,
     );
   } else if (family === 'sail') {
-    fin(d, design, clamp(lift * 0.21, 10, 42));
+    drawFin(d, design, finOf(design)!);
   }
 }
 
@@ -250,36 +248,18 @@ export function turbine(
 }
 
 /** A solar wave that rises from the back of the facade and rolls over the roof. */
-function sailRoof(
-  d: Draft,
-  design: Design,
-  roof: Plan,
-  y: number,
-  rise: number,
-  way: number,
-): void {
+function sailRoof(d: Draft, design: Design, wave: Wave): void {
   const { palette } = design;
+  const { roof, rise, way } = wave;
   const rows = d.by(12, 7, 4, 3);
   const across = d.by(3, 2, 1, 1);
-  const edge = roof.x + way * (roof.hx + 0.85);
-  const line = (t: number): [number, number] => {
-    const a = (1 - t) * (1 - t);
-    const b = 2 * t * (1 - t);
-    const c = t * t;
-    return [
-      a * edge + b * (edge + way * 1.3) + c * (roof.x + way * roof.hx * -0.35),
-      a * (y - rise * 0.9) + b * (y + rise * 0.85) + c * (y + rise),
-    ];
-  };
   const sheet = (i: number, j: number, p: Float64Array): void => {
     const t = j / rows;
-    const [x, h] = line(t);
-    const w = (i / across) * 2 - 1;
-    const half = (roof.hz - 0.2) * (1 - 0.72 * t ** 2.4) * (0.6 + 0.4 * Math.min(1, t * 3));
-    p[0] = x - way * (1 - w * w) * -0.35;
-    p[1] = h;
-    p[2] = roof.z - way * w * half;
-    p[3] = w * half;
+    const [x, y, z] = onWave(wave, (i / across) * 2 - 1, t);
+    p[0] = x;
+    p[1] = y;
+    p[2] = z;
+    p[3] = (roof.z - z) * way;
     p[4] = t * rise * 2;
   };
   d.sheet(
@@ -381,31 +361,19 @@ export function petals(
 }
 
 /** A tall solar sail that grows out of one edge and passes the roof. */
-function fin(d: Draft, design: Design, rise: number): void {
-  const { palette, height, bodies } = design;
-  const first = bodies[0]!.at(BASE);
-  const sharp = first.other < first.corner ? 5.5 : 3.5;
-  const base = BASE + (height - BASE) * 0.16;
-  const end = height + rise;
+function drawFin(d: Draft, design: Design, fin: Fin): void {
+  const { palette } = design;
   const rows = d.by(18, 10, 6, 4);
   const across = d.by(3, 2, 1, 1);
-  const root = locate(first, sharp, 0, s);
-  const { x, z, nx, nz } = root;
-  const roof = (height - base) / (end - base);
+  const { x, z, nx, nz, base, end } = fin;
   const sheet = (i: number, j: number, p: Float64Array): void => {
     const t = j / rows;
-    const u = i / across;
-    const y = base + (end - base) * t;
-    const above = Math.max(0, (t - roof) / (1 - roof));
-    const outer = 0.2 + 2.3 * Math.sin(Math.min(1, t / roof) * 1.5708) - above * above * 5.6;
-    const inner = -0.6 - 7.4 * Math.min(1, above * 3) ** 0.6 * (1 - 0.15 * above);
-    const o = inner + (outer - inner) * u;
-    const curl = Math.sin(u * Math.PI) * 0.5 + above * above * 2.4;
-    p[0] = x + nx * o + nz * curl;
-    p[1] = y - (1 - u) * above * rise * 0.42;
-    p[2] = z + nz * o - nx * curl;
-    p[3] = o;
-    p[4] = y;
+    const [px, py, pz] = onFin(fin, i / across, t);
+    p[0] = px;
+    p[1] = py;
+    p[2] = pz;
+    p[3] = (px - x) * nx + (pz - z) * nz;
+    p[4] = base + (end - base) * t;
   };
   d.sheet(
     across,
