@@ -5,10 +5,14 @@ import { offShore, sandColor, surfOnSand } from './surf.ts';
 import { grassGroundColor } from './plants/grass.ts';
 import { planGreenTracks } from '../world/life/greens.ts';
 import {
+  Fn,
+  If,
   cameraPosition,
   abs,
   clamp,
   float,
+  int,
+  mat4,
   mix,
   normalWorldGeometry,
   normalize,
@@ -22,6 +26,7 @@ import {
   transformNormalToView,
   vec2,
   vec3,
+  vec4,
   max,
 } from 'three/tsl';
 import {
@@ -98,6 +103,108 @@ export interface TerrainOptions {
   dusk: Node<'float'>;
 }
 
+/** From here on to the south there may be sand. */
+const SOUTH = 860;
+
+/**
+ * The beach in the south and the beds of all waters. Most of the ground is neither, so nothing is
+ * computed there and all values are 0.
+ */
+function sandyGround(noise: {
+  place: Node<'vec2'>;
+  fine: Node<'vec4'>;
+  grain: Node<'vec4'>;
+  medium: Node<'vec4'>;
+  wide: Node<'vec4'>;
+}) {
+  const { place, fine, grain, medium, wide } = noise;
+  // A function can only return one value, so all results travel in the columns of a matrix.
+  const all = Fn(() => {
+    const result = mat4(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0).toVar();
+    If(place.y.greaterThan(SOUTH).or(positionWorld.y.lessThan(0)), () => {
+      const out = offShore(place).toVar();
+      const sandy = smoothstep(-58, -48, out.add(medium.x.mul(9)).add(fine.x.mul(3))).toVar();
+      const surf = surfOnSand(out, place, noise4(place.mul(vec2(0.55, 0.8))));
+      const soaked = surf.wet.max(surf.film).mul(sandy).toVar();
+      const film = surf.film.mul(sandy).toVar();
+      const foam = surf.foam.mul(sandy).toVar();
+      const ripples = sin(
+        place.y.mul(9).add(place.x.mul(2.4)).add(medium.y.mul(9)).add(fine.y.mul(2.2)),
+      )
+        .mul(sandy)
+        .mul(soaked.oneMinus())
+        .mul(smoothstep(30, 6, positionWorld.sub(cameraPosition).length()));
+      const beachColor = mix(
+        sandColor(grain, medium, wide)
+          .mul(ripples.mul(0.05).add(1))
+          .mul(mix(1, 0.46, soaked)),
+        vec3(0.86, 0.9, 0.9),
+        foam,
+      );
+      // Pale sand with ripples and patches of algae, or a diver would see nothing but mud.
+      const deep = smoothstep(-0.35, -1.1, positionWorld.y.add(medium.x.mul(0.3)))
+        .mul(sandy.oneMinus())
+        .toVar();
+      const furrows = sin(
+        place.x.mul(8).add(place.y.mul(5)).add(medium.y.mul(8)).add(fine.y.mul(2)),
+      );
+      // Seen flat, single grains would turn into long streaks.
+      const close = smoothstep(5, 1.2, positionWorld.sub(cameraPosition).length());
+      const bedColor = mix(
+        vec3(0.6, 0.48, 0.31),
+        sandColor(grain, medium, wide),
+        close.mul(0.85).add(0.15),
+      )
+        .mul(furrows.mul(0.09).add(1.05))
+        .mul(
+          mix(
+            vec3(1),
+            vec3(0.42, 0.56, 0.34),
+            smoothstep(0.05, 0.5, medium.z.add(fine.x.mul(0.4))),
+          ),
+        );
+      // The hollows of the beach are shallow. Their steep sides would turn away from the sun and show
+      // nothing but the blue of the sky, like stains on the pale sand.
+      const pitted = noise4(place.mul(1.7))
+        .yz.mul(mix(0.5, 0.07, sandy))
+        .add(noise4(place.mul(43)).yz.mul(mix(0.35, 0.2, sandy)));
+      const uneven = mix(0.17, 0.06, sandy);
+      // Many small feet have left their hollows in dry sand.
+      const relief = vec3(
+        grain.y.mul(uneven).add(pitted.x),
+        0,
+        grain.z.mul(uneven).add(ripples.mul(0.24)).add(pitted.y),
+      ).mul(mix(1, 0.25, soaked).sub(film.mul(0.25)));
+      result.assign(
+        mat4(
+          vec4(beachColor, sandy),
+          vec4(bedColor, deep),
+          vec4(relief, soaked),
+          vec4(film, foam, 0, 0),
+        ),
+      );
+    });
+    return result;
+  })().toVar() as unknown as { element(index: Node<'int'>): Node<'vec4'> };
+  const [beach, bed, relief, wet] = [0, 1, 2, 3].map((i) => all.element(int(i))) as [
+    Node<'vec4'>,
+    Node<'vec4'>,
+    Node<'vec4'>,
+    Node<'vec4'>,
+  ];
+  return {
+    beach: beach.xyz,
+    sandy: beach.w,
+    bed: bed.xyz,
+    deep: bed.w,
+    /** Offset for the normal. */
+    relief: relief.xyz,
+    soaked: relief.w,
+    film: wet.x,
+    foam: wet.y,
+  };
+}
+
 export function createTerrainMaterial(options: TerrainOptions): MeshStandardNodeMaterial {
   const { surfaces, fields, greens, awake, dusk } = options;
   const place = positionWorld.xz;
@@ -118,7 +225,7 @@ export function createTerrainMaterial(options: TerrainOptions): MeshStandardNode
   const rough = smoothstep(0.27, 0.4, steep.add(wobble.mul(0.11)));
   const bank = smoothstep(1.6, -0.6, shore.add(wobble));
   const isRock = rough.greaterThan(0.3);
-  const rock = rockBeds(medium);
+  const rock = rockBeds(medium, rough);
   const second = surfaces.sample(
     select(isRock, float(surfaceId('rock')), float(surfaceId('earth'))),
     select(isRock, rock.uv, mix(place.mul(0.8), rock.flat, step(0.12, steep))),
@@ -278,26 +385,8 @@ export function createTerrainMaterial(options: TerrainOptions): MeshStandardNode
   ).mul(smoothstep(0.2, 0.1, steep));
   const wet = smoothstep(0.75, 0.05, positionWorld.y).mul(smoothstep(6, 1, shore));
   const dusty = mix(vec3(1.06, 0.98, 0.86), vec3(1), awake);
-  // The beach in the south
-  const out = offShore(place).toVar();
-  const sandy = smoothstep(-58, -48, out.add(medium.x.mul(9)).add(fine.x.mul(3))).toVar();
-  const surf = surfOnSand(out, place, noise4(place.mul(vec2(0.55, 0.8))));
-  const soaked = surf.wet.max(surf.film).mul(sandy).toVar();
-  const film = surf.film.mul(sandy).toVar();
-  const foam = surf.foam.mul(sandy).toVar();
-  const ripples = sin(
-    place.y.mul(9).add(place.x.mul(2.4)).add(medium.y.mul(9)).add(fine.y.mul(2.2)),
-  )
-    .mul(sandy)
-    .mul(soaked.oneMinus())
-    .mul(smoothstep(30, 6, positionWorld.sub(cameraPosition).length()));
-  const beach = mix(
-    sandColor(grain, medium, wide)
-      .mul(ripples.mul(0.05).add(1))
-      .mul(mix(1, 0.46, soaked)),
-    vec3(0.86, 0.9, 0.9),
-    foam,
-  );
+  const sand = sandyGround({ place, fine, grain, medium, wide });
+  const { beach, sandy, bed, deep, soaked, film, foam } = sand;
   const inlandGround = mix(
     turf,
     mix(
@@ -307,18 +396,6 @@ export function createTerrainMaterial(options: TerrainOptions): MeshStandardNode
     ),
     groundMix,
   );
-  // Pale sand with ripples and patches of algae, or a diver would see nothing but mud.
-  const deep = smoothstep(-0.35, -1.1, positionWorld.y.add(medium.x.mul(0.3)))
-    .mul(sandy.oneMinus())
-    .toVar();
-  const furrows = sin(place.x.mul(8).add(place.y.mul(5)).add(medium.y.mul(8)).add(fine.y.mul(2)));
-  // Seen flat, single grains would turn into long streaks.
-  const close = smoothstep(5, 1.2, positionWorld.sub(cameraPosition).length());
-  const bed = mix(vec3(0.6, 0.48, 0.31), sandColor(grain, medium, wide), close.mul(0.85).add(0.15))
-    .mul(furrows.mul(0.09).add(1.05))
-    .mul(
-      mix(vec3(1), vec3(0.42, 0.56, 0.34), smoothstep(0.05, 0.5, medium.z.add(fine.x.mul(0.4)))),
-    );
   const ground = mix(mix(inlandGround, beach, sandy), bed, deep);
   const color = mix(ground, roadColor, onStreet)
     .mul(dusty)
@@ -326,24 +403,13 @@ export function createTerrainMaterial(options: TerrainOptions): MeshStandardNode
 
   const hard = onStreet.mul(open.oneMinus()).toVar();
   const flatNormal = mix(mix(lawn.normal, second.normal, groundMix), road.normal, hard);
-  // The hollows of the beach are shallow. Their steep sides would turn away from the sun and show
-  // nothing but the blue of the sky, like stains on the pale sand.
-  const pitted = noise4(place.mul(1.7))
-    .yz.mul(mix(0.5, 0.07, sandy))
-    .add(noise4(place.mul(43)).yz.mul(mix(0.35, 0.2, sandy)));
-  const uneven = mix(0.17, 0.06, sandy);
   const relief = mix(
     mix(
       vec3(flatNormal.x, 0, flatNormal.y.negate()),
       rock.relief(mix(second.normal, lawn.normal, mossy)),
       rough.mul(groundMix).mul(hard.oneMinus()),
     ),
-    // Many small feet have left their hollows in dry sand.
-    vec3(
-      grain.y.mul(uneven).add(pitted.x),
-      0,
-      grain.z.mul(uneven).add(ripples.mul(0.24)).add(pitted.y),
-    ).mul(mix(1, 0.25, soaked).sub(film.mul(0.25))),
+    sand.relief,
     sandy.max(deep).mul(hard.oneMinus()),
   );
   const material = new MeshStandardNodeMaterial();

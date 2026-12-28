@@ -1,4 +1,6 @@
 import {
+  Fn,
+  If,
   acos,
   asin,
   atan,
@@ -273,8 +275,15 @@ export class Atmosphere {
     // Haze never gets as bright as the sky around the sun, or it would swallow the skyline.
     // By day the air between the towers is blue. At dusk it takes the colours of the sky.
     const most = mix(vec3(0.56, 0.7, 0.88), vec3(1.05, 1.08, 1.1), this.dusk);
-    const sky = this.radiance(flat, mix(float(4), float(1), last));
-    const air = min(mix(sky, this.grade(sky, flat), last), most).add(
+    const sky = Fn(() => {
+      const plain = this.radiance(flat, mix(float(4), float(1), last)).toVar();
+      // Most of the picture is close, where this makes no difference.
+      If(last.greaterThan(0), () => {
+        plain.assign(mix(plain, this.grade(plain, flat), last));
+      });
+      return plain;
+    })();
+    const air = min(sky, most).add(
       this.sunColor.mul(this.sunGlow(direction)).mul(last.oneMinus().mul(0.03)),
     );
     return this.pulse.over(fog(air, amount) as unknown as Node<'vec4'>);
