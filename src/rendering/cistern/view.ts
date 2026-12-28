@@ -48,6 +48,7 @@ import {
   crystalMaterial,
   fernMaterial,
   glassMaterial,
+  goldMaterial,
   mosaicMaterial,
   mushroomMaterial,
   orbMaterial,
@@ -268,7 +269,7 @@ export class HallView {
     );
 
     add('stones', crystalMaterial(light, state));
-    add('collars', stone);
+    add('collars', goldMaterial(light));
     add('channels', channelMaterial(light, state));
     PETALS.forEach((row, k) => {
       const mesh = new Mesh(

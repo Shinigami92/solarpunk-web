@@ -27,9 +27,15 @@ function facet(d: Draft, points: readonly Vec3[]): void {
   for (let i = 2; i < points.length; i++) d.out.triangle(first, first + i - 1, first + i);
 }
 
+/** Radius of a stone, and the heights of its gold rings: one at the top of every part of light. */
+export const stoneRadius = (rings: number): number => 0.27 + rings * 0.006;
+export const ringHeights = (rings: number): number[] =>
+  Array.from({ length: rings }, (_, j) => STONE_BASE + (j + 1) * RING);
+
 /**
- * All six stones. Occlusion holds the height in rings of light, wear is 0 for the main crystal and
- * 1 for the small ones at its foot, and the seed is the number of the stone.
+ * All six stones. Occlusion holds the height in parts of light, wear is 0 for the main crystal and
+ * 1 for the small ones at its foot, and the seed is the number of the stone. The main crystal has
+ * no tip of glass, because it would be counted as one more part.
  */
 export const buildStones = (): SurfaceMesh =>
   drawing((d) => {
@@ -54,7 +60,8 @@ export const buildStones = (): SurfaceMesh =>
           const { a, r } = corners[i % 6]!;
           return [
             cx + Math.cos(a) * r * wide + lean[0] * y,
-            STONE_BASE - 0.02 + y,
+            // The lowest edge hides in the foot.
+            STONE_BASE + (y || -0.02),
             cz + Math.sin(a) * r * wide + lean[2] * y,
           ];
         };
@@ -63,7 +70,7 @@ export const buildStones = (): SurfaceMesh =>
           0.86 + 0.2 * Math.sin(Math.PI * (0.12 + (y / total) * 0.7));
         const tip: Vec3 = [
           cx + rng.range(-0.3, 0.3) * radius + lean[0] * total,
-          STONE_BASE + total + radius * (small ? 0.9 : 0.95),
+          STONE_BASE + total + radius * 0.9,
           cz + rng.range(-0.3, 0.3) * radius + lean[2] * total,
         ];
         for (let j = 0; j < rows; j++)
@@ -72,7 +79,7 @@ export const buildStones = (): SurfaceMesh =>
             const y1 = (j + 1) * row;
             const { brush } = d.out;
             brush.occlusion = small ? 0 : j + 0.5;
-            const grooves = small ? 0 : 0.028;
+            const grooves = small ? 0 : 0.034;
             const steps: readonly (readonly [number, number])[] = [
               [y0, width(y0) - grooves * 2.4],
               [y0 + grooves, width(y0)],
@@ -90,24 +97,26 @@ export const buildStones = (): SurfaceMesh =>
                 at(i, high[0], high[1]),
               ]);
           }
-        d.out.brush.occlusion = small ? 0 : rows - 0.1;
+        if (!small) return;
+        d.out.brush.occlusion = 0;
         for (let i = 0; i < 6; i++)
           facet(d, [at(i, total, width(total)), at(i + 1, total, width(total)), tip]);
       };
       d.use('glass', [1, 1, 1], 0, k, 0);
-      crystal(x, z, 0.27 + rings * 0.006, rings, RING, 0, [0, 0, 0]);
+      crystal(x, z, stoneRadius(rings), rings, RING, 0, [0, 0, 0]);
       d.use('glass', [1, 1, 1], 1, k, 0);
       const count = 7;
       for (let i = 0; i < count; i++) {
         const a = (i / count) * TAU + rng.range(-0.25, 0.25);
-        const far = rng.range(0.38, 0.5);
-        const lean = rng.range(0.3, 0.65);
+        const far = rng.range(0.4, 0.5);
+        const lean = rng.range(0.5, 0.95);
         crystal(
           x + Math.cos(a) * far,
           z + Math.sin(a) * far,
           rng.range(0.06, 0.12),
           1,
-          rng.range(0.14, 0.42),
+          // Low enough to leave the first ring free
+          rng.range(0.07, 0.15),
           1,
           [Math.cos(a) * lean, 0, Math.sin(a) * lean],
         );
@@ -115,14 +124,30 @@ export const buildStones = (): SurfaceMesh =>
     });
   });
 
-/** Brass bands between the rings of the stones, so that they can be counted. */
+/** The gold rings of the stones, as many as the touches that a stone rings for, and gold points. */
 export const buildCollars = (): SurfaceMesh =>
   drawing((d) => {
     STONES.forEach(({ rings }, k) => {
       const { x, z } = STONE_SPOTS[k]!;
       d.use('brass', [1, 0.82, 0.5], 0.1);
-      for (let j = 1; j < rings; j++)
-        d.tube(hoop(x, STONE_BASE + j * RING, z, 0.292 + rings * 0.006, 24), 0.014, 4);
+      const r = stoneRadius(rings);
+      const heights = ringHeights(rings);
+      for (const y of heights) d.tube(hoop(x, y, z, r + 0.022, 28), 0.027, 6);
+      // Slimmer than the rings, so that nobody takes it for one of them
+      const top = heights.at(-1)!;
+      lathe(
+        d,
+        x,
+        z,
+        [
+          [r * 0.94, top - 0.01],
+          [r * 0.7, top + 0.05],
+          [r * 0.3, top + 0.11],
+          [r * 0.16, top + 0.2],
+          [0.002, top + 0.34],
+        ],
+        24,
+      );
     });
   });
 

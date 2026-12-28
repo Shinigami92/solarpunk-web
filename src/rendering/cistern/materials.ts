@@ -38,6 +38,7 @@ import {
   type Node,
 } from 'three/webgpu';
 import { WATER } from '../../world/cistern/layout.ts';
+import { RING, STONE_BASE } from '../../world/cistern/light.ts';
 import { CHANNELS, STONES } from '../../world/cistern/stones.ts';
 import { surfaceId } from '../../world/surface.ts';
 import type { MaterialLibrary } from '../materials/index.ts';
@@ -415,6 +416,16 @@ export function crystalMaterial(light: HallLight, state: StoneState): MeshBasicN
       smoothstep(0, 1, level),
       smoothstep(0, 0.9, level.sub(surface.y).add(0.5)),
     ).toVar();
+    // Every part is a lamp of its own with dark ends, so that one can count them from afar.
+    const part = fract(place.y.sub(STONE_BASE).div(RING)).toVar();
+    const bead = select(
+      small,
+      float(1),
+      smoothstep(0.04, 0.26, part)
+        .mul(smoothstep(0.96, 0.74, part))
+        .mul(0.94)
+        .add(0.06),
+    ).toVar();
     // Planes and clouds deep inside. They move less than the surface when the eye moves.
     const through = view.negate().refract(normal, 0.68).toVar();
     const inner = place.add(through.mul(0.2)).toVar();
@@ -442,11 +453,27 @@ export function crystalMaterial(light: HallLight, state: StoneState): MeshBasicN
       .add(tone.mul(crack).mul(0.16));
     const glass = light.shade({ albedo: tone.mul(0.05), normal, roughness: float(0.07) }, place);
     const lit = glass
-      .add(mix(dark, shine.add(tone.mul(rim).mul(0.9)), full))
-      .add(tone.mul(crack).mul(full).mul(1.6));
+      .add(mix(dark, shine.add(tone.mul(rim).mul(0.9)).mul(bead), full))
+      .add(tone.mul(crack).mul(full).mul(bead).mul(1.6));
     return vec4(light.haze(lit), 1);
   })();
   return plain(color, 'singing stones');
+}
+
+/** Rings of the stones. A little light of their own keeps them easy to count on dark stones too. */
+export function goldMaterial(light: HallLight): MeshBasicNodeMaterial {
+  const color = Fn(() => {
+    const place = light.place.toVar();
+    const normal = normalWorld.toVar();
+    const facing = normal.dot(cameraPosition.sub(positionWorld).normalize()).clamp(0, 1);
+    const gold = vec3(1, 0.6, 0.2);
+    const lit = light.shade(
+      { albedo: gold, normal, roughness: float(0.28), metalness: float(0.8) },
+      place,
+    );
+    return vec4(light.haze(lit.add(gold.mul(facing.mul(0.26).add(0.07)))), 1);
+  })();
+  return plain(color, 'rings of the stones');
 }
 
 /** Channels in the floor. Light flows along them to every stone that would answer. */

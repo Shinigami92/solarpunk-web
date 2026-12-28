@@ -9,6 +9,7 @@ import { Physics } from '../src/player/physics.ts';
 import { Player } from '../src/player/player.ts';
 import { createHallData } from '../src/world/cistern/data.ts';
 import { buildHead } from '../src/world/cistern/head.ts';
+import { buildCollars, buildStones, ringHeights } from '../src/world/cistern/heart.ts';
 import {
   BAY,
   COLUMNS,
@@ -165,6 +166,49 @@ describe('the singing stones', () => {
       expect(other.silent).toBe(true);
       expect(other.last).toBeUndefined();
     }
+  });
+});
+
+describe('the stones as one sees them', () => {
+  const stones = buildStones();
+  const collars = buildCollars();
+  /** Vertices that belong to a stone, as distance from its middle and height. */
+  const around = (mesh: typeof stones, k: number): { far: number; y: number; i: number }[] => {
+    const { x, z } = STONE_SPOTS[k]!;
+    return Array.from({ length: mesh.position.length / 3 }, (_, i) => ({
+      far: Math.hypot(mesh.position[i * 3]! - x, mesh.position[i * 3 + 2]! - z),
+      y: mesh.position[i * 3 + 1]!,
+      i,
+    })).filter(({ far }) => far < 1);
+  };
+
+  it('have as many gold rings and parts of light as touches that they ring for', () => {
+    STONES.forEach(({ rings }, k) => {
+      const heights = ringHeights(rings);
+      expect(heights).toHaveLength(rings);
+      const gold = around(collars, k);
+      const widest = Math.max(...gold.map(({ far }) => far));
+      const bands = new Set(
+        gold
+          .filter(({ far }) => far > widest - 0.005)
+          .map(({ y }) => heights.findIndex((height) => Math.abs(height - y) < 0.03)),
+      );
+      expect([...bands].toSorted((a, b) => a - b)).toEqual(heights.map((_, j) => j));
+
+      const glass = around(stones, k).filter(({ i }) => stones.surface[i * 4 + 2]! < 0.5);
+      const parts = new Set(glass.map(({ i }) => stones.surface[i * 4 + 1]!));
+      expect(parts.size).toBe(rings);
+      // Glass above the last ring would be counted as one more part.
+      expect(Math.max(...glass.map(({ y }) => y))).toBeLessThan(heights.at(-1)! + 0.03);
+    });
+  });
+
+  it('are not hidden by the small crystals at their feet', () => {
+    STONES.forEach(({ rings }, k) => {
+      const small = around(stones, k).filter(({ i }) => stones.surface[i * 4 + 2]! > 0.5);
+      expect(small.length).toBeGreaterThan(0);
+      expect(Math.max(...small.map(({ y }) => y))).toBeLessThan(ringHeights(rings)[0]!);
+    });
   });
 });
 
@@ -447,6 +491,71 @@ describe('a visit to the cistern', () => {
     expect(again.cistern.place).toBe('above');
     again.touch(5);
     expect(again.cistern.choir.solved).toBe(true);
+  });
+
+  it('reaches a stone from three metres, and takes the one in view', () => {
+    const world = new World();
+    const { cistern } = world;
+    STONE_SPOTS.forEach(({ x, z }, k) => {
+      const l = Math.hypot(x, z);
+      for (const far of [1.1, 2.1, 2.9]) {
+        cistern.visit(x * (1 + far / l), z * (1 + far / l));
+        world.yaw = Math.atan2(x, z);
+        world.run(0.05);
+        expect(cistern.prompt).toBe(`Touch the ${STONES[k]!.name} stone`);
+        world.yaw += Math.PI;
+        world.run(0.05);
+        expect(cistern.prompt).toBe('');
+      }
+      cistern.visit(x * (1 + 3.3 / l), z * (1 + 3.3 / l));
+      world.yaw = Math.atan2(x, z);
+      world.run(0.05);
+      expect(cistern.prompt).toBe('');
+    });
+    // Between two stones the view decides.
+    const [a, b] = [STONE_SPOTS[1]!, STONE_SPOTS[2]!];
+    const middle = { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 };
+    for (const [k, { x, z }] of [[1, a] as const, [2, b] as const]) {
+      cistern.visit(middle.x, middle.z);
+      world.yaw = Math.atan2(middle.x - x, middle.z - z);
+      world.run(0.05);
+      expect(cistern.prompt).toBe(`Touch the ${STONES[k]!.name} stone`);
+    }
+  });
+
+  it('tells the goal at once and the rules after the first touch', () => {
+    const world = new World();
+    const { cistern } = world;
+    cistern.visit(-12, 0);
+    const help = (): string => `${cistern.objective!.title}. ${cistern.objective!.text}`;
+    expect(help()).toMatch(/opens when all six ring at once/);
+    world.touch(1);
+    expect(cistern.prompt).toMatch(/can sing again/);
+    const seen: string[] = [];
+    for (let tries = 1; tries <= 120; tries++) {
+      cistern.choir.tries = tries;
+      // Goal and both rules never leave, and the screen cuts off what is longer.
+      expect(help()).toMatch(/All six must ring at once.*dims all others.*channel/);
+      expect(cistern.objective!.text.length).toBeLessThan(176);
+      const hint = cistern.objective!.text.split('answer next.')[1]!.trim();
+      if (hint !== (seen.at(-1)?.split(': ')[1] ?? '')) seen.push(`${tries}: ${hint}`);
+    }
+    expect(seen.map((line) => Number(line.split(':')[0]))).toEqual([15, 25, 40, 60, 90]);
+    expect(seen[0]).toMatch(/more than once/);
+  });
+
+  it('spells out a last hint that is right', () => {
+    const world = new World();
+    world.touch(1);
+    world.cistern.choir.tries = 90;
+    const order = world.cistern
+      .objective!.text.split('answer next. ')[1]!
+      .toLowerCase()
+      .match(/[a-z]+/g)!
+      .map((name) => STONES.findIndex((stone) => stone.name === name));
+    const choir = new Choir();
+    expect(order.map((i) => choir.touch(i)).every((result) => result === 'sings')).toBe(true);
+    expect(choir.solved).toBe(true);
   });
 
   it('jumps and wades without falling out of the world', () => {

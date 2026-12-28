@@ -7,7 +7,6 @@ import {
   hallOrigin,
   LIFT,
   LIFT_HEAD,
-  STONE_FOOT,
   STONE_SPOTS,
   WATER,
 } from '../world/cistern/layout.ts';
@@ -45,28 +44,30 @@ const SETTLE = 0.9;
 /** Distance from which the lift can be called, and the size of its cabin. */
 const CALL = 3;
 const CABIN = 0.86;
-const TOUCH = STONE_FOOT + 1.35;
+/** Distance to the middle of a stone. From further away than `NEAR` one has to look right at it. */
+const TOUCH = 3;
+const NEAR = 2;
 const { walk: pace } = CONFIG;
 
 type Place = 'above' | 'down' | 'below' | 'up';
 
-/** Lines of help. The first number is how many touches it takes until one appears. */
-const HELP: readonly (readonly [number, string])[] = [
-  [0, 'Six stones stand around a bud that never opened. Touch one of them.'],
-  [
-    1,
-    'Every touch takes one ring of light from all other stones. A stone only hears the last one through a channel in the floor.',
-  ],
-  [
-    12,
-    'All six have to ring at once. Tall stones ring long, so they can begin. Small ones must wait.',
-  ],
-  [
-    28,
-    'The white stone rings only for two touches, and it is the bridge. You will cross it twice.',
-  ],
-  [46, 'Begin with blue, green, white, rose. Then go back over white and green to violet.'],
-  [70, 'Blue, green, white, rose, white, green, violet, green, white, turquoise.'],
+/** The corner of the screen shows a heading and four lines of about 45 letters, and cuts the rest. */
+const GOAL = {
+  title: 'The singing stones',
+  text: 'Six stones, one closed bud. It opens when all six ring at once.',
+};
+/** Goal and rules stay in view from the first touch until the end. */
+const RULES = {
+  title: 'All six must ring at once',
+  text: 'Each touch dims all others by one ring. Only stones joined to it by a channel answer next.',
+};
+/** One more sentence of help. The first number is how many touches it takes until it appears. */
+const HINTS: readonly (readonly [number, string])[] = [
+  [15, 'A stone may sing more than once.'],
+  [25, 'Tall stones ring long, so they can begin. Small ones must wait.'],
+  [40, 'White rings for two touches only, but it is the bridge. You will cross it twice.'],
+  [60, 'Begin with blue, green, white, rose. Then go back over white and green to violet.'],
+  [90, 'Blue, green, white, rose, white, green, violet, green, white, turquoise.'],
 ];
 
 const ORDINARY = { x: 0, y: 0, z: 0 };
@@ -168,8 +169,11 @@ export class Cistern {
         text: 'The old lift takes you back up whenever you like.',
         stays: false,
       };
-    const text = HELP.findLast(([from]) => this.choir.tries >= from)![1];
-    return { title: 'The singing stones', text, stays: true };
+    const { tries, silent } = this.choir;
+    // Stones that still ring from an earlier visit need their rules too.
+    if (tries === 0 && silent) return { ...GOAL, stays: true };
+    const hint = HINTS.findLast(([from]) => tries >= from)?.[1];
+    return { ...RULES, text: hint ? `${RULES.text} ${hint}` : RULES.text, stays: true };
   }
 
   private say(prompt: string, usable = false): void {
@@ -376,8 +380,9 @@ export class Cistern {
       const dz = z - feet.z;
       const d = Math.hypot(dx, dz);
       if (d > reach) return;
-      const score = (dx * lookX + dz * lookZ) / (d || 1) - d * 0.05;
-      if (score < best) return;
+      const facing = (dx * lookX + dz * lookZ) / (d || 1);
+      const score = facing - d * 0.05;
+      if (score < best || (d > NEAR && facing < 0.8)) return;
       best = score;
       this.aim = aim;
     };
@@ -393,7 +398,8 @@ export class Cistern {
       const { name } = STONES[aim]!;
       const { last } = choir;
       if (choir.answers(aim)) this.say(`Touch the ${name} stone`, true);
-      else if (last === aim) this.say(`The ${name} stone has just sung`);
+      else if (last === aim)
+        this.say(`The ${name} stone can sing again after one of its neighbours`);
       else this.say(`The ${name} stone does not hear the ${STONES[last!]!.name} one`);
     } else this.say('');
   }
