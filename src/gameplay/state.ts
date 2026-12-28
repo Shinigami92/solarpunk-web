@@ -1,4 +1,4 @@
-import { Basins } from './puzzles.ts';
+import { Basins, WindRings } from './puzzles.ts';
 import {
   DISTRICTS,
   LIGHT_GARDENS,
@@ -75,16 +75,17 @@ const positions = (value: unknown, length: number, limit: number): number[] | un
 
 function puzzleState(value: Partial<PuzzleState> | undefined): PuzzleState | undefined {
   const solar = positions(value?.solar, 4, 8);
-  const clamps = positions(value?.clamps, 3, 2);
+  // Older saves hold three clamps and the turbine's head instead of the rings of sails.
+  const wind = positions(value?.wind, 3, WindRings.STEPS) ?? [...WindRings.START];
   // Older saves hold the four sluices that were here before the basins.
   const levels = positions(value?.water, 3, 9);
   const water = levels && Basins.valid(levels) ? levels : [Basins.SIZES[0], 0, 0];
   const tram = positions(value?.tram, 4, 2);
-  const [heading, vine] = positions([value?.heading, value?.vine], 2, 100) ?? [];
-  if (!solar || !clamps || !tram || heading === undefined || vine === undefined) {
+  const [vine] = positions([value?.vine], 1, 100) ?? [];
+  if (!solar || !tram || vine === undefined) {
     return undefined;
   }
-  return { solar, clamps, heading: heading % 8, water, tram, vine };
+  return { solar, wind, water, tram, vine };
 }
 
 const numbers = (value: unknown, limit: number): number[] =>
@@ -119,8 +120,7 @@ function gardenState(value: unknown): GardenSave | undefined {
 /** How far the puzzles are, as the positions of all their parts. */
 export interface PuzzleState {
   solar: number[];
-  clamps: number[];
-  heading: number;
+  wind: number[];
   water: number[];
   tram: number[];
   vine: number;

@@ -8,7 +8,7 @@ import {
   type Goals,
 } from '../src/gameplay/goals.ts';
 import { createTowerLifts } from '../src/gameplay/towers.ts';
-import { LightChain, Basins, Switches, VineTrail, WindHead } from '../src/gameplay/puzzles.ts';
+import { LightChain, Basins, Switches, VineTrail, WindRings } from '../src/gameplay/puzzles.ts';
 import { FIRST_CITY, follow, pointsOf } from '../src/gameplay/moved.ts';
 import { Progress, type Storage } from '../src/gameplay/state.ts';
 import { Physics } from '../src/player/physics.ts';
@@ -150,13 +150,37 @@ describe('puzzles', () => {
     expect(new Switches().route().solved).toBe(false);
   });
 
-  it('turns the wind head only after all clamps are open', () => {
-    const head = new WindHead();
-    head.turn();
-    expect(head.heading).toBe(1);
-    [0, 1, 2].forEach((clamp) => head.open(clamp));
-    for (let i = 0; i < WindHead.STEPS && !head.solved; i++) head.turn();
-    expect(head.solved).toBe(true);
+  it('needs a plan for the rings of the wind turbine, and nobody can get lost', () => {
+    const { STEPS, START, PAIRS } = WindRings;
+    const wind = new WindRings();
+    const code = (rings: readonly number[]): number =>
+      rings.reduce((sum, turn) => sum * STEPS + turn, 0);
+    const reach = (from: readonly number[]): Map<number, number> => {
+      const steps = new Map([[code(from), 0]]);
+      const queue = [[...from]];
+      for (const rings of queue) {
+        for (const pair of PAIRS) {
+          const next = rings.map((turn, i) =>
+            pair.some((r) => r === i) ? (turn + 1) % STEPS : turn,
+          );
+          if (steps.has(code(next))) continue;
+          steps.set(code(next), steps.get(code(rings))! + 1);
+          queue.push(next);
+        }
+      }
+      return steps;
+    };
+    const goal = [wind.wind, wind.wind, wind.wind];
+    const all = reach(START);
+    expect(all.get(code(goal))).toBe(6);
+    // The steps can be turned back, so everything that can be reached can also be solved.
+    expect(reach(goal).size).toBe(all.size);
+    expect(reach(goal).has(code(START))).toBe(true);
+    for (const winch of [0, 0, 1, 1, 1, 2]) {
+      expect(wind.solved).toBe(false);
+      wind.pull(winch);
+    }
+    expect(wind.solved).toBe(true);
   });
 
   it('grows the vine only in order', () => {

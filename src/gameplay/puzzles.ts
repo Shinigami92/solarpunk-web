@@ -68,32 +68,55 @@ export class LightChain {
   }
 }
 
-/** Wind turbine: open all clamps, then turn the head until it faces the wind. */
-export class WindHead {
+/**
+ * Wind turbine: three rings of sails around the mast keep the wind away. Each has one gate, and every
+ * winch turns two of them by one step. So nobody can set one ring after the other, but has to find
+ * out how often each winch must pull. Positions are directions like those of the mirrors.
+ */
+export class WindRings {
   static readonly STEPS = 8;
+  /** Rings that each winch turns. 0 is the outer one. */
+  static readonly PAIRS = [
+    [0, 1],
+    [1, 2],
+    [2, 0],
+  ] as const;
+  static readonly NAMES = ['outer', 'middle', 'inner'] as const;
+  static readonly START = [2, 0, 1] as const;
+  /** Direction that the wind comes from. */
   readonly wind = 5;
-  readonly clamps = [false, false, false];
-  heading = 1;
+  readonly rings: number[] = [...WindRings.START];
+  /** Pulls since the start or since the last time the player was successful. */
+  pulls = 0;
 
   reset(): void {
-    this.clamps.fill(false);
-    this.heading = 1;
+    this.set(WindRings.START);
+    this.pulls = 0;
   }
 
-  open(index: number): void {
-    if (index in this.clamps) this.clamps[index] = true;
+  set(rings: readonly number[]): void {
+    rings.forEach((turn, i) => (this.rings[i] = turn % WindRings.STEPS));
   }
 
-  get free(): boolean {
-    return this.clamps.every(Boolean);
+  pull(winch: number): void {
+    const pair = WindRings.PAIRS[winch];
+    if (!pair) return;
+    this.pulls++;
+    for (const ring of pair) this.rings[ring] = (this.rings[ring]! + 1) % WindRings.STEPS;
   }
 
-  turn(): void {
-    if (this.free) this.heading = (this.heading + 1) % WindHead.STEPS;
+  isOpen(ring: number): boolean {
+    return this.rings[ring] === this.wind;
+  }
+
+  /** How many rings the wind passes before it meets a closed one. */
+  get open(): number {
+    const closed = this.rings.findIndex((turn) => turn !== this.wind);
+    return closed < 0 ? this.rings.length : closed;
   }
 
   get solved(): boolean {
-    return this.free && this.heading === this.wind;
+    return this.open === this.rings.length;
   }
 }
 
@@ -157,6 +180,109 @@ export class Basins {
 
   get solved(): boolean {
     return this.levels.every((level, i) => level === Basins.GOAL[i]);
+  }
+}
+
+/**
+ * Tram stop: wagons around a turntable have to form one train. Only the wagon next to the turntable
+ * can leave a track, and the short sidings hardly have any room. So the exit track, where the train
+ * shall stand in the end, has to serve as a siding for a while. Every move can be taken back.
+ */
+export class Shunting {
+  /** Wagons that fit on each track. The last one is the exit track with the engine at its end. */
+  static readonly SIZES = [2, 1, 1, 4] as const;
+  static readonly EXIT = 3;
+  /** Signs of the wagons, in the order in which they follow the engine. */
+  static readonly NAMES = ['sun', 'wave', 'leaf', 'blossom'] as const;
+  private static readonly START = [[0, 3], [], [1], [2]] as const;
+  private static readonly GOAL = [[], [], [], [0, 1, 2, 3]] as const;
+  /** Stands for the turntable in a list of places. */
+  private static readonly TABLE = 16;
+  /** Wagons on each track, from its far end to the turntable. */
+  tracks: number[][] = Shunting.START.map((wagons) => [...wagons]);
+  /** The wagon on the turntable. */
+  table: number | undefined;
+  /** The track that the turntable looks to. */
+  facing: number = Shunting.EXIT;
+  /** How often the player has used a lever. */
+  pulls = 0;
+
+  reset(): void {
+    this.lay(Shunting.START);
+    this.facing = Shunting.EXIT;
+    this.pulls = 0;
+  }
+
+  finish(): void {
+    this.lay(Shunting.GOAL);
+  }
+
+  private lay(tracks: readonly (readonly number[])[]): void {
+    this.tracks = tracks.map((wagons) => [...wagons]);
+    this.table = undefined;
+  }
+
+  /** Place of each wagon as a number, for saving. */
+  get places(): number[] {
+    const places = Shunting.NAMES.map(() => Shunting.TABLE);
+    this.tracks.forEach((wagons, track) =>
+      wagons.forEach((wagon, i) => (places[wagon] = track * 4 + i)),
+    );
+    return places;
+  }
+
+  /** Puts all wagons to the given places. Returns false if they can't stand like that. */
+  place(places: readonly number[]): boolean {
+    const tracks: number[][] = Shunting.SIZES.map(() => []);
+    let table: number | undefined;
+    if (places.length !== Shunting.NAMES.length) return false;
+    // From the ends of the tracks to the turntable
+    for (const [wagon, place] of [...places.entries()].toSorted((a, b) => a[1] - b[1])) {
+      const track = Math.floor(place / 4);
+      if (place === Shunting.TABLE && table === undefined) table = wagon;
+      else if (tracks[track]?.length === place % 4 && place % 4 < Shunting.SIZES[track]!)
+        tracks[track]!.push(wagon);
+      else return false;
+    }
+    this.tracks = tracks;
+    this.table = table;
+    return true;
+  }
+
+  /** The wagon that the lever of a track would move now. */
+  next(track: number): number | undefined {
+    return this.table ?? this.tracks[track]?.at(-1);
+  }
+
+  /** Whether the lever of a track would do anything now. */
+  usable(track: number): boolean {
+    const wagons = this.tracks[track];
+    if (!wagons) return false;
+    return this.table === undefined ? wagons.length > 0 : wagons.length < Shunting.SIZES[track]!;
+  }
+
+  /** Pulls the next wagon onto the turntable, or pushes the one that stands there onto the track. */
+  use(track: number): boolean {
+    if (!this.usable(track)) return false;
+    const wagons = this.tracks[track]!;
+    if (this.table === undefined) this.table = wagons.pop();
+    else {
+      wagons.push(this.table);
+      this.table = undefined;
+    }
+    this.facing = track;
+    this.pulls++;
+    return true;
+  }
+
+  /** How many wagons behind the engine already stand where they belong. */
+  get coupled(): number {
+    const wrong = this.tracks[Shunting.EXIT]!.findIndex((wagon, i) => wagon !== i);
+    return wrong < 0 ? this.tracks[Shunting.EXIT]!.length : wrong;
+  }
+
+  get solved(): boolean {
+    return this.coupled === Shunting.NAMES.length;
   }
 }
 

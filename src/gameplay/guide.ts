@@ -14,7 +14,7 @@ export interface GuideState {
   /** Site whose place the player is on, if it still waits. */
   site: SiteId | undefined;
   /** How much help a riddle gives, after the player has tried it for a while without success. */
-  puzzled: { solar: number; water: number };
+  puzzled: { solar: number; wind: number; water: number };
   /** Light crystals that were earned, and those that can be spent. */
   riddles: number;
   crystals: number;
@@ -40,7 +40,7 @@ const PUZZLES: Record<SiteId, Objective> = {
   },
   wind: {
     title: 'Wind turbine',
-    text: 'Release the three clamps. Then turn the head until the red arrow on the ground points at the golden line, because the wind comes from there.',
+    text: 'Three rings of sails keep the wind away from the mast. Bring all three round gates into the golden wind. Every winch turns two rings, and its dial shows them from above.',
   },
   garden: {
     title: 'Rooftop garden',
@@ -66,6 +66,16 @@ const WATER_HELP: readonly Objective[] = [
     text: 'Great into middle, middle into small, small into great, middle into small. Then the small basin has room for just one more part.',
   },
 ];
+const WIND_HELP: readonly Objective[] = [
+  {
+    title: 'Count before you pull',
+    text: 'One ring after the other never works, because each winch moves a second one. Count the steps that each ring still needs, from gate to wind. How often do two rings need to move together?',
+  },
+  {
+    title: 'A little sum',
+    text: 'Take the steps of the two rings of a winch, subtract the steps of the third ring, and halve the rest. That is how often this winch has to pull. Add 8 if the result is negative.',
+  },
+];
 const MIRROR_HELP: Objective = {
   title: 'Think backwards',
   text: 'Whoever follows the light undoes their own work. Set the mirror next to the tower first, and go back from there.',
@@ -74,7 +84,10 @@ const MIRROR_HELP: Objective = {
 /** The next thing worth doing. It suggests and never forces. */
 export function objective(state: GuideState): Objective | undefined {
   if (state.site === 'solar' && state.puzzled.solar > 0) return { ...MIRROR_HELP, stays: true };
-  const thought = state.site === 'water' && WATER_HELP[state.puzzled.water - 1];
+  const { site, puzzled } = state;
+  const thought =
+    (site === 'water' && WATER_HELP[puzzled.water - 1]) ||
+    (site === 'wind' && WIND_HELP[puzzled.wind - 1]);
   if (thought) return { ...thought, stays: true };
   if (state.site) {
     return {

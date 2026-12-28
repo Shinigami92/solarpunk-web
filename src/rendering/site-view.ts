@@ -17,11 +17,8 @@ import {
   PlaneGeometry,
   Quaternion,
   RingGeometry,
-  Shape,
-  ShapeGeometry,
   SphereGeometry,
   TorusGeometry,
-  Vector2,
   Vector3,
   type Material,
   type Node,
@@ -43,6 +40,7 @@ import {
   vec3,
 } from 'three/tsl';
 import type { Control, Director } from '../gameplay/director.ts';
+import { WindRings } from '../gameplay/puzzles.ts';
 import { LIFT } from '../world/sites/common.ts';
 import { gardenRoutes } from '../world/sites/garden.ts';
 import { growthOf } from '../world/sites/index.ts';
@@ -71,6 +69,7 @@ import { ceramic, glowing, merged, metal, PALETTE, turned, wing } from './kit.ts
 import { NEAR_LAYER } from './layers.ts';
 import { hexagons } from './paving.ts';
 import { gust, windTime } from './wind.ts';
+import { WindRingsView } from './wind-rings.ts';
 
 const UP = new Vector3(0, 1, 0);
 const HIDDEN = new Matrix4().makeScale(0, 0, 0);
@@ -133,8 +132,7 @@ export class SiteView {
   private readonly wheels: InstancedMesh;
   private readonly rolls = [0, 0];
   private readonly head = new Object3D();
-  /** Shows on the ground where the head of the turbine looks to, because it is far above. */
-  private readonly compass = new Object3D();
+  private readonly windRings: WindRingsView;
   private readonly rotor = new Object3D();
   /** Great flower on the tower of the solar array. It opens when the light gets there. */
   private readonly lotus: Blossoms;
@@ -164,6 +162,10 @@ export class SiteView {
     this.createStands(others);
     this.basins = new BasinView(director.water, this.flows.water, this.waterPlace);
     this.group.add(this.basins.group);
+    this.windRings = new WindRingsView(director.wind);
+    this.windRings.group.position.copy(this.place('wind'));
+    this.windRings.group.position.y += LIFT;
+    this.group.add(this.windRings.group);
     this.valves = this.createValves(of('water'));
     this.levers = this.createLevers(of('wind', 'tram'));
     this.createSails(of('stop'));
@@ -771,29 +773,6 @@ export class SiteView {
       ),
     );
     this.group.add(this.head);
-
-    const { compass } = this;
-    compass.position.set(place.x, place.y + LIFT + 0.07, place.z);
-    const light = glowing(0xff7a2e, 1.3);
-    light.side = DoubleSide;
-    const flat = (geometry: BufferGeometry): Mesh => {
-      const mesh = new Mesh(geometry.rotateX(-Math.PI / 2), light);
-      mesh.renderOrder = 6;
-      return mesh;
-    };
-    // An arrow head, and an arc behind it that stays readable from the side.
-    const arrow = new Shape([
-      new Vector2(10.1, 0),
-      new Vector2(8.2, 1.3),
-      new Vector2(8.6, 0),
-      new Vector2(8.2, -1.3),
-    ]);
-    compass.add(
-      flat(new ShapeGeometry(arrow)),
-      flat(new RingGeometry(7.6, 7.95, 40, 1, -0.4, 0.8)),
-      flat(new RingGeometry(7.6, 7.68, 96)),
-    );
-    this.group.add(compass);
   }
 
   /** Long pennants on poles. All of them point with the wind. */
@@ -837,9 +816,15 @@ export class SiteView {
     this.refreshSolar(now);
 
     const { wind, water, tram, vine } = director;
-    wind.clamps.forEach((open, i) => flows.wind.set(`clamp-${i}`, open));
-    flows.wind.set('free', wind.free);
-    flows.wind.set('head', wind.free);
+    // A cable glows while both of its rings stand right.
+    WindRings.PAIRS.forEach((pair, i) =>
+      flows.wind.set(
+        `clamp-${i}`,
+        pair.every((ring) => wind.isOpen(ring)),
+      ),
+    );
+    flows.wind.set('free', wind.solved);
+    flows.wind.set('head', wind.solved);
     flows.wind.set('mast', progress.sites.has('wind'), 0.8);
     flows.wind.set('air', true, 0.3);
 
@@ -866,7 +851,8 @@ export class SiteView {
       if (site === 'tram') on = powered.includes(index);
       else if (site === 'water') on = water.open === index;
       else if (site === 'stop') on = progress.has('tram');
-      else if (site === 'wind') on = index < 3 ? wind.clamps[index]! : wind.free;
+      else if (site === 'wind')
+        on = index < 3 && WindRings.PAIRS[index]!.every((ring) => wind.isOpen(ring));
       this.light(this.rings, i, on ? AQUA : GOLD, on ? 1 : 0.45);
     });
     if (now) for (const flow of Object.values(flows)) flow.finish();
@@ -960,9 +946,13 @@ export class SiteView {
     valves.list.forEach((valve, i) => (valve.goal = water.open === i ? Math.PI / 2 : 0));
     this.basins.update(delta, progress.sites.has('water'));
     this.ease(valves.list, share, (item, i) => tilt(valves.mesh, item, i));
-    wind.clamps.forEach((open, i) => (levers.list[i]!.goal = open ? 0.8 : -0.8));
-    // The handle of the head swings with every turn.
-    levers.list[3]!.goal = wind.free ? (wind.heading % 2 === 0 ? 0.7 : -0.7) : 0;
+    const { position } = this.windRings.group;
+    this.windRings.update(delta, Math.hypot(player.x - position.x, player.z - position.z));
+    // The handles swing with every pull.
+    WindRings.PAIRS.forEach(
+      ([ring], i) => (levers.list[i]!.goal = wind.rings[ring]! % 2 === 0 ? 0.7 : -0.7),
+    );
+    levers.list[3]!.goal = wind.pulls > 0 ? 0.6 : 0;
     tram.points.forEach((point, i) => (levers.list[4 + i]!.goal = point === 1 ? 0.6 : -0.6));
     this.ease(levers.list, share, (item, i) => tilt(levers.mesh, item, i));
 
@@ -981,17 +971,15 @@ export class SiteView {
     });
     this.wheels.instanceMatrix.needsUpdate = true;
 
-    const goal = (-wind.heading / 8) * Math.PI * 2;
+    // The head sleeps with its back to the wind and turns around when the way is free.
+    const awake = progress.sites.has('wind');
+    const goal = (-(awake ? wind.wind : 1) / 8) * Math.PI * 2;
     const { rotation } = this.head;
     rotation.y +=
       Math.atan2(Math.sin(goal - rotation.y), Math.cos(goal - rotation.y)) *
-      (1 - Math.exp(-2 * delta));
-    this.compass.rotation.y = rotation.y;
-    this.compass.visible = wind.free && !progress.sites.has('wind');
-    // The blades catch a little wind as soon as the head looks roughly the right way.
-    const off = ((wind.heading - wind.wind) / 8) * Math.PI * 2;
-    const caught = wind.free ? 0.12 + 0.6 * Math.max(0, Math.cos(off)) : 0;
-    const speed = progress.sites.has('wind') ? 1.5 : caught;
+      (1 - Math.exp(-1.2 * delta));
+    // Every open gate lets a little more wind through.
+    const speed = awake ? 1.5 : wind.open * 0.12;
     this.spin += (speed - this.spin) * (1 - Math.exp(-0.9 * delta));
     this.rotor.rotation.x += this.spin * delta;
   }

@@ -134,8 +134,7 @@ for (const [mirror, turns] of [
   for (let i = 0; i < turns!; i++) await use(`solar-${mirror}`);
 await shot('4-solar');
 check('solar array', (await progress()).sites.includes('solar'));
-for (const id of ['wind-0', 'wind-1', 'wind-2', 'wind-3', 'wind-3', 'wind-3', 'wind-3'])
-  await use(id);
+for (const id of ['wind-0', 'wind-0', 'wind-1', 'wind-1', 'wind-1', 'wind-2']) await use(id);
 check('wind turbine', (await progress()).sites.includes('wind'));
 // Seven pours: open one basin, then choose where its water runs.
 for (const basin of '01122012011220'.split('')) await use(`water-${basin}`);

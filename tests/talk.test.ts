@@ -35,9 +35,9 @@ describe('talking to residents', () => {
     const lines = said(state);
     expect(lines.size).toBeGreaterThan(7);
     expect(lines).toContain('I saw a golden glow, about 90 m to the north-east.');
-    expect([...lines].some((line) => line.includes('clamps') && line.includes('south.'))).toBe(
-      true,
-    );
+    expect(
+      [...lines].some((line) => line.includes('rings of sails') && line.includes('south.')),
+    ).toBe(true);
     // Flowers matter only to those who carry a seed.
     expect([...lines].some((line) => line.includes('carry a seed'))).toBe(false);
     const carrying = said({ ...state, carried: 2 });

@@ -7,14 +7,13 @@ import { LETTERS, type Letter, type StoryState } from './story.ts';
 import { DOWNWIND } from '../world/sites/wind.ts';
 import { BloomField } from './bloom.ts';
 import { BLOOM_RADIUS, ladderTest, wallTest, type Goals, type Heart, type Seed } from './goals.ts';
-import { LightChain, Basins, Switches, VineTrail, WindHead } from './puzzles.ts';
+import { LightChain, Basins, Switches, VineTrail, WindRings } from './puzzles.ts';
 import { objective, type GoalKind, type Objective } from './guide.ts';
 import { createDrops, type Drop } from './drops.ts';
 import { createRings, RINGS_PER_TRAIL, passes, type Ring } from './rings.ts';
 import { GIFTS, Lessons, NOTHING, type Gear, type LessonId } from './lessons.ts';
 import { LightGardens, type Garden } from './riddles.ts';
 import { isSkill, type SkillId } from './skills.ts';
-import { directionName } from './talk.ts';
 import { createTowerLifts, type TowerLift } from './towers.ts';
 import { ABILITY_OF, Progress, type Ability, type Storage } from './state.ts';
 
@@ -115,6 +114,7 @@ function schoolOf(
 const MIRROR_PATIENCE = 22;
 /** Pours after which the guide gives a thought, and later the first half of the way. */
 const POUR_PATIENCE = [12, 26] as const;
+const PULL_PATIENCE = [14, 30] as const;
 
 /** Connects the player's actions with goals, puzzles, abilities and saving. */
 export class Director {
@@ -123,7 +123,7 @@ export class Director {
   readonly bloom = new BloomField();
   readonly controls: Control[] = [];
   readonly solar = new LightChain();
-  readonly wind = new WindHead();
+  readonly wind = new WindRings();
   readonly water = new Basins();
   readonly tram = new Switches();
   readonly vine: VineTrail;
@@ -298,8 +298,7 @@ export class Director {
     const { puzzles } = this.progress;
     if (!puzzles) return;
     puzzles.solar.forEach((turn, i) => (this.solar.mirrors[i]!.turn = turn));
-    puzzles.clamps.forEach((open, i) => open === 1 && this.wind.open(i));
-    this.wind.heading = puzzles.heading;
+    this.wind.set(puzzles.wind);
     this.water.set(puzzles.water);
     puzzles.tram.forEach((position, i) => (this.tram.points[i] = position));
     // The last blossom has to be touched again, because that is what solves the garden.
@@ -311,8 +310,7 @@ export class Director {
     if (site === 'solar') {
       [2, 0, 6, 7].forEach((turn, i) => (this.solar.mirrors[i]!.turn = turn));
     } else if (site === 'wind') {
-      [0, 1, 2].forEach((clamp) => this.wind.open(clamp));
-      this.wind.heading = this.wind.wind;
+      this.wind.set(this.wind.rings.map(() => this.wind.wind));
     } else if (site === 'garden') this.vine.reached = this.vine.count;
     else if (site === 'water') this.water.set(Basins.GOAL);
     else [1, 0, 0, 1].forEach((position, i) => (this.tram.points[i] = position));
@@ -458,8 +456,7 @@ export class Director {
     this.progress.position = [x, y, z, yaw];
     this.progress.puzzles = {
       solar: this.solar.mirrors.map(({ turn }) => turn),
-      clamps: this.wind.clamps.map(Number),
-      heading: this.wind.heading,
+      wind: [...this.wind.rings],
       water: [...this.water.levels],
       tram: [...this.tram.points],
       vine: this.vine.reached,
@@ -573,6 +570,7 @@ export class Director {
       puzzled: {
         solar: this.solar.turns > MIRROR_PATIENCE ? 1 : 0,
         water: POUR_PATIENCE.filter((pours) => this.water.pours > pours).length,
+        wind: PULL_PATIENCE.filter((pulls) => this.wind.pulls > pulls).length,
       },
       liftReady: this.awakeLifts().length > 0,
     });
@@ -650,10 +648,11 @@ export class Director {
     if (site === 'water') return this.describeBasin(index);
     if (site === 'tram') return 'Throw the switch';
     if (site !== 'wind') return '';
-    if (index < 3) return this.wind.clamps[index] ? '' : 'Release the clamp';
-    if (!this.wind.free) return 'Three clamps still hold the head';
-    const angle = (this.wind.heading / WindHead.STEPS) * Math.PI * 2;
-    return `Turn the head. It faces ${directionName(Math.cos(angle), Math.sin(angle))}`;
+    const pair = WindRings.PAIRS[index];
+    // The lever at the mast is for everybody who has lost count.
+    if (!pair) return this.wind.pulls > 0 ? 'Turn all rings back to the beginning' : '';
+    const [a, b] = pair.toSorted();
+    return `Turn the ${WindRings.NAMES[a!]} and the ${WindRings.NAMES[b!]} ring`;
   }
 
   private describeBasin(index: number): string {
@@ -675,7 +674,6 @@ export class Director {
     const { target } = this;
     if (!target) return true;
     if (!('site' in target)) return this.progress.carried > 0;
-    if (target.id === 'wind-3') return this.wind.free;
     if (target.site === 'water') return this.water.usable(target.index);
     return target.site !== 'tower' || this.liftRuns(target.index);
   }
@@ -709,8 +707,8 @@ export class Director {
       if (!this.water.use(index)) return;
     } else if (site === 'tram') this.tram.turn(index);
     else if (site === 'wind') {
-      if (index < 3) this.wind.open(index);
-      else this.wind.turn();
+      if (index < 3) this.wind.pull(index);
+      else this.wind.reset();
     }
     this.events.control?.(target);
     if (this.isSolved(site)) this.finish(site);

@@ -68,8 +68,7 @@ function solveSites({ director, at }: ReturnType<typeof setup>): void {
     }
     break;
   }
-  [0, 1, 2].forEach((i) => press(`wind-${i}`));
-  for (let i = 0; i < 8 && !director.wind.solved; i++) press('wind-3');
+  for (const winch of [0, 0, 1, 1, 1, 2]) press(`wind-${winch}`);
   for (const pour of POURS) for (const basin of pour) press(`water-${basin}`);
   for (const point of [0, 3]) press(`tram-${point}`);
   for (const blossom of goals.vine) at(blossom);
@@ -170,7 +169,7 @@ describe('director', () => {
     for (const blossom of goals.vine.slice(0, 4)) at(blossom);
     const next = setup(storage);
     next.director.restore();
-    expect(next.director.wind.clamps).toEqual([true, false, true]);
+    expect(next.director.wind.rings).toEqual([4, 1, 2]);
     expect(next.director.solar.mirrors[1]!.turn).toBe(director.solar.mirrors[1]!.turn);
     expect(next.director.water.levels).toEqual([3, 5, 0]);
     expect(next.director.tram.points).toEqual([1, 0, 0, 0]);

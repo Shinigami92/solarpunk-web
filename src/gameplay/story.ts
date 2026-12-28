@@ -57,9 +57,9 @@ export const LETTERS: readonly Letter[] = [
   },
   {
     id: 'wind',
-    title: 'On the third clamp',
+    title: 'On the third winch',
     where: 'At the wind turbine',
-    text: 'When the turbine stopped, we heard the silence for the first time. Some said: at last. Some packed their things. I put three clamps on it, so that no storm would take it before you came.',
+    text: 'When the turbine stopped, we heard the silence for the first time. Some said: at last. Some packed their things. I closed three rings of sails around it, so that no storm would take it before you came.',
     found: site('wind'),
   },
   {

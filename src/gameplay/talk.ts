@@ -57,7 +57,7 @@ const TIPS = [
 const PLACES: Partial<Record<Hint['kind'], string>> = {
   lift: 'The glass lift of a skyscraper runs again. Have you seen the city from up there?',
   solar: 'Somebody should look after the mirrors of the solar array.',
-  wind: 'The old wind turbine is still held by its clamps.',
+  wind: 'Three rings of sails keep the wind away from the old turbine. My grandmother knew how to turn them.',
   garden: 'The great vine on the roofs waits for somebody to lead it.',
   water: 'All the water of the channel stands in one basin. Nobody remembers how to share it.',
   riddle:
