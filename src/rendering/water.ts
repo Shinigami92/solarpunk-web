@@ -184,7 +184,7 @@ export function createWater(atmosphere: Atmosphere, { steps, depth, awake }: Wat
     const mirror = reflect(look, normal).toVar();
     mirror.y.assign(abs(mirror.y).add(0.002));
     mirror.assign(normalize(mirror));
-    const reflection = atmosphere.grade(atmosphere.radiance(mirror, float(1)), mirror).toVar();
+    const reflection = atmosphere.mirrored(mirror).toVar();
     if (steps > 0) {
       const heading = cameraViewMatrix.transformDirection(mirror) as unknown as Node<'vec3'>;
       const jitter = fract(interleavedGradientNoise(screenCoordinate.xy).add(windTime.mul(7.7)));

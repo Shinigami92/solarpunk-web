@@ -52,6 +52,7 @@ import { clamp as clampNumber, lerp } from '../world/random.ts';
 
 import { CloudShade } from './cloud-shade.ts';
 import { FarShadow } from './far-shadow.ts';
+import { HeapClouds } from './heap-clouds.ts';
 import { CityPulse } from './pulse.ts';
 import { windDirection, windTime } from './wind.ts';
 import { COARSE_SHADOW_LAYER, NEAR_LAYER } from './layers.ts';
@@ -101,6 +102,11 @@ export class Atmosphere {
   private environment: RenderTarget | undefined;
   private readonly farShadow: FarShadow;
   private readonly clouds = new CloudShade();
+  private readonly heaps = new HeapClouds(this.dusk, this.sunDirection, [
+    SUN_AZIMUTH,
+    DAY_ELEVATION,
+    DUSK_ELEVATION,
+  ]);
   /** Waves of light that run through the whole city. */
   readonly pulse = new CityPulse();
   private readonly shadowDirection = new Vector3();
@@ -134,7 +140,7 @@ export class Atmosphere {
     this.sun.shadow.radius = 1.6;
     const view = normalize(positionWorld.sub(cameraPosition)).toVar();
     const sky = (this.sky.skyNode as unknown as Node<'vec4'>).rgb;
-    this.sky.material.colorNode = vec4(this.grade(sky, view), 1);
+    this.sky.material.colorNode = vec4(this.heaps.over(this.grade(sky, view), view), 1);
     scene.add(this.sky, this.sun);
     this.farShadow = new FarShadow(renderer, scene);
     (this.sun as unknown as { colorNode: Node }).colorNode = this.directSun.mul(
@@ -214,6 +220,12 @@ export class Atmosphere {
     return mix(rich.mul(bent.div(light)), gold.mul(bent), clamp(halo, 0, 1)).add(
       vec3(1, 0.8, 0.5).mul(core),
     );
+  }
+
+  /** The sky as a mirror shows it, with its clouds. */
+  mirrored(direction: Node<'vec3'>): Node<'vec3'> {
+    const sky = this.grade(this.radiance(direction, float(1)), direction);
+    return this.heaps.over(sky, direction, 2);
   }
 
   /** Colour of the sky in a direction. Higher levels are blurrier. */
@@ -299,7 +311,7 @@ export class Atmosphere {
       sky.rayleigh.value = lerp(1.35, 2.1, dusk);
       sky.mieCoefficient.value = lerp(0.0009, 0.006, dusk);
       sky.mieDirectionalG.value = lerp(0.87, 0.8, dusk);
-      sky.cloudCoverage.value = lerp(0.34, 0.42, dusk);
+      sky.cloudCoverage.value = lerp(0.27, 0.36, dusk);
       sky.cloudDensity.value = 0.42;
       sky.cloudElevation.value = 0.5;
       sky.cloudScale.value = 0.00018;
@@ -345,6 +357,7 @@ export class Atmosphere {
   dispose(): void {
     this.farShadow.dispose();
     this.clouds.dispose();
+    this.heaps.dispose();
     this.map.dispose();
     this.environment?.dispose();
     this.pmrem.dispose();
