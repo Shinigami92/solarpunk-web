@@ -1,7 +1,9 @@
 import type { MapPainter, MapView } from './bridge.ts';
 import type { Director } from '../gameplay/director.ts';
 import { DISTRICTS, HALF, SITES } from '../world/plan/layout.ts';
+import { toCity } from '../world/plan/crossings.ts';
 import type { CityPlan } from '../world/plan/plan.ts';
+import { PORT } from '../world/life/skyport.ts';
 
 const VIEW = HALF + 30;
 
@@ -92,6 +94,27 @@ function drawCity(
   const atZ = (z: number): number => (z - view.z) * scale + size / 2;
   // Symbols grow much less than the city, so that they spread out.
   const unit = (size / 900) * view.zoom ** 0.35;
+  context.lineCap = 'butt';
+  for (const crossing of plan.crossings) {
+    const awake = director.bloom.at(crossing.x, crossing.z) > 0.4;
+    context.fillStyle = context.strokeStyle = awake ? '#d8f0dc' : '#9fbab4';
+    // Never thinner than what can be seen on the map of the whole city.
+    context.lineWidth = Math.max(crossing.width * scale, 1.6 * unit);
+    if (crossing.pads.length === 0) {
+      const [ax, az] = toCity(crossing, crossing.start, 0);
+      const [bx, bz] = toCity(crossing, crossing.end, 0);
+      context.beginPath();
+      context.moveTo(atX(ax), atZ(az));
+      context.lineTo(atX(bx), atZ(bz));
+      context.stroke();
+    }
+    for (const { x, z, r } of crossing.pads) {
+      const [px, pz] = toCity(crossing, x, z);
+      context.beginPath();
+      context.arc(atX(px), atZ(pz), Math.max(r * scale, 0.8 * unit), 0, Math.PI * 2);
+      context.fill();
+    }
+  }
   for (const lot of plan.lots) {
     if (lot.floors === 0) continue;
     context.save();
@@ -161,6 +184,29 @@ function drawCity(
     context.fill();
     context.stroke();
   }
+
+  // A small whale at the port of the airships
+  context.save();
+  context.translate(atX(PORT.x), atZ(PORT.z));
+  context.scale(unit * 1.25, unit * 1.25);
+  context.beginPath();
+  context.arc(0, 0, 11, 0, Math.PI * 2);
+  context.fillStyle = '#15383b';
+  context.strokeStyle = '#fffdf6';
+  context.lineWidth = 1.4;
+  context.fill();
+  context.stroke();
+  context.fillStyle = '#fffdf6';
+  context.beginPath();
+  context.ellipse(-1.2, -0.6, 6, 3.3, 0, 0, Math.PI * 2);
+  context.moveTo(3, -0.6);
+  context.lineTo(8, -4.4);
+  context.lineTo(7, -0.4);
+  context.lineTo(8, 3.2);
+  context.closePath();
+  context.rect(-3.6, 3.6, 4.6, 1.5);
+  context.fill();
+  context.restore();
 
   context.textAlign = 'center';
   context.lineWidth = 4 * unit;

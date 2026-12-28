@@ -17,6 +17,8 @@ import {
   chunkKey,
   chunkOrigin,
 } from '../world/chunks.ts';
+import { crossingStrips, crossingVolumes } from '../world/crossings/shape.ts';
+import { toCity } from '../world/plan/crossings.ts';
 import { furnitureVolumes } from '../world/street/furniture.ts';
 import type { Quay } from '../world/architecture/quay.ts';
 import { forEachDeck, lotHeight } from '../world/greybox.ts';
@@ -228,6 +230,15 @@ export class Physics {
       );
     }
     forEachDeck(plan, cx, cz, (deck) => result.push(slab(deck)));
+    for (const crossing of plan.crossings) {
+      if (chunkIndex(crossing.x) !== cx || chunkIndex(crossing.z) !== cz) continue;
+      result.push(...crossingStrips(crossing).map((strip) => slab(strip, strip.deep / 2)));
+      result.push(...crossingVolumes(crossing).map(cuboid));
+      for (const { x, y, z, r } of crossing.pads) {
+        const [px, pz] = toCity(crossing, x, z);
+        result.push(ColliderDesc.cylinder(0.08, r).setTranslation(px, y - 0.08, pz));
+      }
+    }
     for (const quay of plan.quays) {
       if (chunkIndex(quay.x) !== cx || chunkIndex(quay.z) !== cz) continue;
       // Down to the bed, so that nobody swims into the wall.

@@ -2,6 +2,7 @@ import { CHUNK_CELLS, CHUNK_COUNT, CHUNK_SIZE, chunkIndex, chunkOrigin } from '.
 import { buildBridge } from './architecture/bridge.ts';
 import { buildBuilding, type PlantAnchor } from './architecture/building.ts';
 import { buildQuay } from './architecture/quay.ts';
+import { buildCrossing, givesWay } from './crossings/index.ts';
 import type { CityPlan } from './plan/plan.ts';
 import { CELL } from './plan/raster.ts';
 import { SPLIT, splitMesh } from './split.ts';
@@ -74,6 +75,7 @@ function buildStructures(plan: CityPlan, cx: number, cz: number, level: Level): 
   if (here({ x: 0, z: 0 })) buildLandmark(out, level, ground(0, 0));
   for (const bridge of plan.bridges) if (here(bridge)) buildBridge(out, bridge, level);
   for (const quay of plan.quays) if (here(quay)) buildQuay(out, quay, level);
+  for (const crossing of plan.crossings) if (here(crossing)) buildCrossing(out, crossing, level);
   return { mesh: out.build(), anchors, gardens };
 }
 
@@ -99,7 +101,7 @@ export function buildChunk(plan: CityPlan, key: number, lod: number): ChunkData 
     ),
     shade: coarse && { position: coarse.position, index: coarse.index },
     plants: packPlants([
-      ...scatterChunk(plan, cx, cz, lod > 1),
+      ...scatterChunk(plan, cx, cz, lod > 1).filter((plant) => !givesWay(plan.crossings, plant)),
       ...growOnHouses(anchors, key),
       ...gardens,
     ]),
