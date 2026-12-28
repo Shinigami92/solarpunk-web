@@ -155,7 +155,8 @@ export function createWater(
       surf.assign(breakers(positionWorld.xz));
     });
     const slope = waves().toVar();
-    slope.y.addAssign(surf.x);
+    // In the evening a steep wave would mirror the dark sky above and look like ink.
+    slope.y.addAssign(surf.x.mul(mix(float(1), 0.2, atmosphere.dusk)));
     slope.addAssign(wake.slope(positionWorld.xz));
     const normal = normalize(vec3(slope.x.negate(), 1, slope.y.negate())).toVar();
     const look = normalize(positionWorld.sub(cameraPosition)).toVar();
