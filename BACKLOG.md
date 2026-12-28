@@ -17,6 +17,7 @@ Feedback from four players of the live game on 27 December 2026, sorted by prior
 - **Rest of the quick travel.** The map takes the player to every restored site and every stone flower that blooms. Squares, lifts and sky gardens can't be chosen yet. Think about what is left for the tram stops, which only offer the districts.
 - **Rest of the swimming.** Diving works, with fish, weeds and sun drops on the bed. Missing: something to discover below the sea in front of the beach.
 - **Rest of the graphics settings.** "Custom" offers resolution, shadows, textures, grass, plants, residents and light effects, and the frame rate can be shown. Missing: a limit for the frame rate, and shadows, textures, residents and effects that change without a reload.
+- **Small faults that are left.** A loose twig hangs beside the willow near (-180, 110). The paving ends in a pointed tip at (-216, 66). The furniture of the sky gardens has no collision. At the tram stop a wagon can hide the big board from the first lever. The first arrival in the cistern faces the back wall of the lift.
 - **Turbines with a task of their own.** The wind site wakes the turbines on the hills one after another now, and the message says why. Each of them could get its own short task instead, if all of them can be reached.
 
 ## Later: large items that need a plan
@@ -48,17 +49,22 @@ Places:
 - Nine more ways across river and canals: six footbridges, two rows of stepping pads and an island. Residents cross the bridges and stop at the railings.
 - A full market square with sellers and customers at stalls of five trades, shops with their own wares, and a clear fountain.
 - Garden site, light gardens, sky gardens and the turbines on the hills in more detail.
+- River banks of layered rock with moss and plants on their ledges, and lawns with high grass, mown paths, shrubs, young trees and stones.
 
 Look and sound:
 
 - Houses with doors, signs, shutters and roofs in detail nearby. Trees with roots and bark, real flower heads, and reeds at the quays.
 - Heaped clouds around the horizon, a golden sky around the sun, an earlier evening with strong light, sunbeams that start at the eye, and water that mirrors its banks.
 - Butterflies over awake flowers and ducks with their young on the water.
-- Steps on sand, rolling wagons, and a dull, bubbling sound below water.
+- Steps on sand, rolling wagons, gulls over the surf, and a dull, bubbling sound below water.
+- Warm pools of light below the lamps in the evening.
+- Rings around swimmers, and clearer water close by.
 - Larger text on large screens, and menus that fit small windows.
 
 Everything else:
 
+- Two testers played the lessons, the five sites and the riddles from the screen only, and their findings are fixed: wheels are chosen by the view, small gauges stand at the valves, gates light up on the dials, stones have as many rings as touches they last, and postcards need a free view of the motif.
+- The sails on the roofs of two kinds of skyscrapers are solid, and a lift that ends in front of a wall turns the view gently to the open side.
 - M and Escape close the map.
 - The wind turbine answers every turn with sound, light and a message that says how far it still has to go.
 - "Start over" resets the city within half a second, without loading the page again.

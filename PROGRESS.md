@@ -209,3 +209,17 @@ Until 08:00, free choice of what makes the game better. Same rules as in the fir
 Agents until about 04:00: residents (`life/figure`, `people`), houses (`world/architecture`), street furniture and site machines (`world/street`, `world/sites`), trams with stations and boarding (`life/tram`, `movers`). The brief for all of them is in the scratchpad (`night2/brief.md`).
 
 The lead, in this order: slopes of streets, M and Escape close the map, answers of the wind turbine, starting over without a reload, riddles that need thinking, tutorial with bicycle and glider as rewards, the own way on the map, slow first start, frame times. After that a review of the pictures by an independent agent, birds nearby, a light story.
+
+## 28 December, 02:00 to 06:30 What the second night built
+
+`BACKLOG.md` lists the result under "Done on 28 December 2026". Decisions and lessons that the code doesn't show:
+
+- **Riddles.** Each site has a mechanism of its own that needs a plan. Shortest solutions: wind 6 turns, water 7 pours, tram 16 pulls, cistern 10 touches. After many tries the objective gives hints that get clearer, up to the full order in the cistern.
+- **Riddles were tested by agents that saw only the screen.** The first one could solve all three it got, but found the cistern unfair: a stone had one more lit part than gold rings, so counted by the rings there was no solution. Unit tests had not found that, because the logic was right and only the picture was wrong.
+- **The cistern is a world of its own** (`src/rendering/cistern/`), 45 m below the city, built when the player comes within 60 m of the lift. The city is not drawn while the player is down there.
+- **Goals come from one sequence of random numbers.** Each change of streets, water or furniture can move all seeds and flowers. Saves keep places instead of numbers, and `src/gameplay/moved.ts` maps them to the nearest new place. New residents and drops are added last with their own random numbers.
+- **Volumes for planning and for collision differ on purpose.** `sailVolumes` are only for the player, because lifts, rings and drops are planned from `towerVolumes`.
+- **Black areas on the ground** came from `normalize()` of a zero vector on level ground: NaN spreads through a mix even with weight 0. They depended on the view, so they seemed to come and go.
+- **Clouds** are baked in a worker from thousands of balls into one strip of 4096 x 640, lit for the sun of the hour. Real volumes would have cost too much on High.
+- **Postcards** compare size in the picture, free view, time of day and height. The motif is judged again at the moment of the click.
+- `scripts/lessons.ts` plays the lessons like a new player, `scripts/ride.ts` rides trams and airships, `scripts/play.ts` has 18 checks now.

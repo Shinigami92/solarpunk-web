@@ -7,14 +7,21 @@ A first-person exploration game that runs in the browser on WebGPU. You wander t
 
 ![Flower meadow with the skyline of the centre](docs/start.jpg)
 
-| Afternoon                                                     | Blue hour                                            |
-| ------------------------------------------------------------- | ---------------------------------------------------- |
-| ![Avenue with trams that run through grass](docs/avenue.jpg)  | ![Skyscrapers with lit floors](docs/towers-dusk.jpg) |
-| ![The city from above in the last light](docs/above-dusk.jpg) | ![Canal with murals and a dome](docs/canal-dusk.jpg) |
+|                                                               |                                                                       |
+| ------------------------------------------------------------- | --------------------------------------------------------------------- |
+| ![Avenue with trams that run through grass](docs/avenue.jpg)  | ![The central tower above a courtyard in bloom](docs/towers-dusk.jpg) |
+| ![The city from above in the last light](docs/above-dusk.jpg) | ![A round stone bridge over a canal](docs/canal-dusk.jpg)             |
+| ![Stalls on the market square](docs/market.jpg)               | ![Children and a city of sand at the beach](docs/beach.jpg)           |
+
+![An old cistern below the city, with six singing stones](docs/cistern.jpg)
 
 ## How to play
 
-Collect glowing seeds and plant them in the sleeping stone flowers. Each one brings the block around it back to life. Fly through the rings, take the lifts to the sky gardens, and restore the five sites: solar array, wind turbine, garden, water gate and tram.
+Collect glowing seeds and plant them in the sleeping stone flowers. Each one brings the block around it back to life. A few lessons lead you through the first minutes and bring you a bicycle and a glider.
+
+Five sites wait for somebody who solves their riddles: solar array, wind turbine, rooftop garden, water channel and tram stop. Each one gives the city, and you, something new. Three gardens of light have 36 more riddles, and below the water channel sleeps something older than the city.
+
+In between you can fly through rings, take the lifts to the sky gardens, dive in the river, travel with trams and airships, follow messenger drones, talk to people, read the letters of the last gardener, and collect postcards in photo mode.
 
 | Key               | Action                                        |
 | ----------------- | --------------------------------------------- |
