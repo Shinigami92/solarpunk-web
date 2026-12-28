@@ -1,4 +1,6 @@
 import { clamp, Random } from '../random.ts';
+import { fine } from '../street/craft.ts';
+import { grow as plant } from '../street/green.ts';
 import {
   BASE,
   boneWave,
@@ -411,9 +413,9 @@ function core(d: Draft, design: Design, body: Body): void {
     const rng = seeded(design, body.y0);
     const base: Tint = [1, 1.16, 0.72];
     d.use('planter', base, 0.5, rng.next(), 0.75);
-    const around = columns(d.by(3, 2, 1, 1), d.by(3, 2, 1, 1));
+    const around = columns(d.by(4, 2, 1, 1), d.by(3, 2, 1, 1));
     const n = around.length;
-    const rows = d.by(7, 4, 2, 2);
+    const rows = d.by(8, 4, 2, 2);
     const lumps = Array.from({ length: n * (rows + 1) }, () => rng.next());
     const lump = (a: number, b: number): number => lumps[b * n + (a % n)]!;
     d.grid(
@@ -422,11 +424,13 @@ function core(d: Draft, design: Design, body: Body): void {
       true,
       (a, b, p) => {
         const t = b / rows;
-        const flare = 0.8 * (1 - t) ** 5 + 2.3 * t ** 4;
+        // Close up, ridges run into the floor like the roots of a fig.
+        const root = d.lod === 0 ? 0.55 * (1 - t) ** 3 * Math.sin((a / n) * TAU * 7) : 0;
+        const flare = 0.8 * (1 - t) ** 5 + 2.3 * t ** 4 + root * 0.6;
         const at = locate(
           shape,
           around[a % n]!,
-          0.12 + flare + lump(a, b) * d.by(0.62, 0.6, 0.3, 0),
+          0.12 + flare + lump(a, b) * d.by(b === 0 ? 0.25 : 0.62, 0.6, 0.3, 0),
           s,
         );
         p[0] = at.x;
@@ -439,6 +443,37 @@ function core(d: Draft, design: Design, body: Body): void {
       (a, b) => tone(base, 0.72 + 0.55 * lump(a, b)),
     );
     if (d.lod > 1) return;
+    if (d.lod === 0) {
+      const y = body.y0;
+      fine(d, () => {
+        // A low rim of stone holds the moss and the ferns at its foot.
+        const rim = [
+          [1.62, 0],
+          [1.6, 0.07],
+          [1.42, 0.08],
+          [1.4, 0.05],
+          [0.9, 0.12],
+        ] as const;
+        for (const [k, name] of (['limestone', 'planter'] as const).entries()) {
+          const part = k ? rim.slice(3) : rim.slice(0, 4);
+          d.use(name, k ? [0.8, 1, 0.6] : [1.02, 0.98, 0.9], 0.3, 0.3);
+          d.grid(n, part.length - 1, true, (i, j, p) => {
+            const at = locate(shape, around[i % n]!, part[j]![0], s);
+            p[0] = at.x;
+            p[1] = y + part[j]![1];
+            p[2] = at.z;
+            p[3] = k ? at.x : i * 0.8;
+            p[4] = k ? at.z : j * 0.12;
+          });
+        }
+      });
+      const own = seeded(design, body.y0 + 1);
+      if (d.out.plants)
+        for (const q of spaced(shape, 7, own.next())) {
+          const at = locate(shape, q, 1.12, s);
+          plant(d, own, own.pick(['fern', 'fern', 'daisy'] as const), at.x, y + 0.06, at.z, 0.5);
+        }
+    }
     // Lianas hang from the ceiling around it.
     for (const q of spaced(shape, d.by(9, 5, 0, 0), rng.next())) {
       const { x, z, nx, nz } = locate(shape, q, 2 + rng.range(-0.3, 0.7), s);

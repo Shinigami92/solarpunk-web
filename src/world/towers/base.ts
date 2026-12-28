@@ -2,9 +2,10 @@ import type { Random } from '../random.ts';
 import type { Vec3 } from '../surface.ts';
 import { BASE, DEEP, PLINTH, type Design } from './design.ts';
 import type { Draft } from './draft.ts';
-import { bush, tree, vine } from './foliage.ts';
+import { bush, fork, tree, vine } from './foliage.ts';
 import { soffit } from './garden.ts';
-import { frame, moulding, ribs, tone } from './skins.ts';
+import { frame, moulding, ribs } from './skins.ts';
+import { lantern, viewBench } from './terrace.ts';
 import {
   columns,
   distanceTo,
@@ -289,10 +290,22 @@ function yard(
     d.use('planter', [1, 1.1, 0.8], 0.4, rng.next(), 0.9);
     d.cap(bed, PLINTH + 0.44, around, true, -0.1);
     d.use('lightline', palette.light, 0, 0.6);
-    moulding(d, bed, PLINTH, around, [
-      [-0.02, 0.04],
-      [0, 0.1],
-    ]);
+    // It lies on the wall, which leans outwards close up.
+    moulding(
+      d,
+      bed,
+      PLINTH,
+      around,
+      d.lod === 0
+        ? [
+            [-0.069, 0.04],
+            [-0.041, 0.1],
+          ]
+        : [
+            [0.01, 0.04],
+            [0.01, 0.1],
+          ],
+    );
     const longX = bed.hx > bed.hz;
     const long = longX ? bed.hx : bed.hz;
     const count = Math.max(2, Math.round(long * d.by(1.05, 0.7, 1, 1)));
@@ -318,22 +331,22 @@ function yard(
     if (ground(x, z) < PLINTH + 0.3)
       tree(d, rng, x - 0.9, PLINTH + 0.4, z, rng.range(4.4, 5.4), 1.5);
     // Bench beside the door
-    d.use('beam', [1, 1, 1], 0.35, rng.next());
     const bx = lobby.x + lobby.hx + 0.95;
     const bz = side * Math.min(hz * 0.4, 4.6);
+    // Where the bed comes close to the glass, nobody could sit down.
+    if (hx - 3.1 - (bx + 0.25) < 0.45 && ground(x, z) < PLINTH + 0.3) continue;
+    if (d.lod === 0) {
+      viewBench(d, (a, up, b) => [bx - a, PLINTH + up, bz - b], 0, 1, palette.accent, fork(rng));
+      continue;
+    }
+    d.use('beam', [1, 1, 1], 0.35, rng.next());
     d.block(bx, PLINTH + 0.38, bz, 0.25, PLINTH + 0.48, 1, 0, true);
-    d.use('ceramic', tone(palette.shell, 0.95), 0.3, 0.2);
-    d.block(bx, PLINTH, bz - 0.7, 0.2, PLINTH + 0.38, 0.08);
-    d.block(bx, PLINTH, bz + 0.7, 0.2, PLINTH + 0.38, 0.08);
   }
   const edge = grow(site, -0.4);
   for (const q of d.lod === 0 ? spaced(edge, 12, 0.25) : []) {
     const at = locate(edge, q, 0, s);
     if (Math.abs(at.z) < 2.6 && at.x > 0) continue;
     if (distanceTo(hall, at.x, at.z) > 1.5 || ground(at.x, at.z) > PLINTH + 0.3) continue;
-    d.use('brass', [1, 1, 1], 0.25, 0.3);
-    d.block(at.x, PLINTH, at.z, 0.05, PLINTH + 0.7, 0.05);
-    d.use('emissive', palette.light, 0, 0.8);
-    d.block(at.x, PLINTH + 0.7, at.z, 0.065, PLINTH + 0.86, 0.065);
+    lantern(d, at.x, PLINTH, at.z, palette.light);
   }
 }

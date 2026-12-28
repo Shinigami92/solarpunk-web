@@ -130,6 +130,7 @@ function gateParts(d: Draft, petal: Petal): void {
       [0.138, LIFT + 0.36],
       [0.138, LIFT + 0.395],
       [0.09, LIFT + 0.415],
+      [0, LIFT + 0.42],
     ],
     20,
   );

@@ -3,6 +3,7 @@ import { Random } from '../random.ts';
 import type { SurfaceBuilder } from '../surface.ts';
 import { base } from './base.ts';
 import { crown } from './crown.ts';
+import { terracePlaces } from '../../gameplay/towers.ts';
 import { BASE, describeTower, type Family, type Finish } from './design.ts';
 import { Draft } from './draft.ts';
 import { garden, soffit } from './garden.ts';
@@ -34,6 +35,14 @@ export function buildTower(
     }
   }
   structure(d, design);
+  // Visitors arrive here with the lift, and things to collect float here.
+  const landings =
+    lod < 2
+      ? terracePlaces(lot).map(({ x, y, z }) => {
+          const [dx, dz] = [x - lot.x, z - lot.z];
+          return { x: dx * cos + dz * sin, y: y - lot.y, z: dz * cos - dx * sin };
+        })
+      : [];
   design.terraces.forEach((terrace, i) => {
     // Every garden has its own random numbers, so that levels of detail plant the same beds.
     const rng = new Random((lot.seed ^ (i * 7919 + 13)) >>> 0);
@@ -49,6 +58,7 @@ export function buildTower(
       design,
       { ...terrace, outline: terrace.slab === 0 ? grow(outline, 0) : outline },
       rng,
+      landings.filter(({ y }) => Math.abs(y - terrace.y) < 0.5),
     );
   });
   crown(d, design, new Random(lot.seed ^ 0xc403));

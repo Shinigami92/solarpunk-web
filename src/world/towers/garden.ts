@@ -1,8 +1,11 @@
 import type { Random } from '../random.ts';
+import { fine } from '../street/craft.ts';
 import type { Design, Terrace } from './design.ts';
 import type { Draft, Tint } from './draft.ts';
 import { PLANT_SIZE, type PlantKind } from '../vegetation/kinds.ts';
 import { bush, fork, tree, vine } from './foliage.ts';
+import { curb, furnish, lantern, viewBench } from './terrace.ts';
+import { designVolumes } from './volumes.ts';
 import { columns, distanceTo, grow, locate, measure, spaced, spot, type Plan } from './shape.ts';
 
 const s = spot();
@@ -128,7 +131,14 @@ export function fringe(
 }
 
 /** A roof garden or an open sky garden: floor, lip, beds, trees, seats and light. */
-export function garden(d: Draft, design: Design, terrace: Terrace, rng: Random): void {
+export function garden(
+  d: Draft,
+  design: Design,
+  terrace: Terrace,
+  rng: Random,
+  /** Places that stay free, so that people can arrive there. */
+  landings: readonly { x: number; z: number }[] = [],
+): void {
   const { palette } = design;
   const { y, outline, core, slab } = terrace;
   const round = Math.max(outline.corner, outline.other) > 5;
@@ -204,8 +214,15 @@ export function garden(d: Draft, design: Design, terrace: Terrace, rng: Random):
         p[4] = p[1]! - y;
       });
     }
-    d.use(rng.chance(0.55) ? 'timber' : 'paving', [1.1, 0.98, 0.82], 0.3, rng.next(), 0.95);
+    const planks = rng.chance(0.55);
+    d.use(planks ? 'timber' : 'paving', [1.1, 0.98, 0.82], 0.3, rng.next(), 0.95);
     d.cap(outline, y, around, true, lip - 0.3);
+    if (d.lod === 0)
+      fine(d, () => {
+        // A border lies in the floor along the beds: tiles in the paving, brass in the planks.
+        d.use(planks ? 'brass' : 'mosaic', planks ? [1, 0.86, 0.62] : palette.accent, 0.2, 0.3);
+        d.ledge(grow(outline, lip - 2.15), y + 0.006, around, true, planks ? -0.07 : -0.25, 0);
+      });
     d.use('lightline', palette.glow, 0, 0.75);
     moulding2(d, outline, y, around, slab > 0 ? 0.02 : 0.44);
   } else {
@@ -261,6 +278,7 @@ export function garden(d: Draft, design: Design, terrace: Terrace, rng: Random):
         p[3] = at.x;
         p[4] = at.z;
       });
+      if (d.lod === 0) curb(d, outline, y, lip, q0, q1, parts, palette.accent);
     }
   // A soft hedge spills over the edge.
   if (d.lod === 3) fringe(d, rng, outline, 0, 8, y + 0.2, () => lip - 0.4, 1.7, 2.2, 1.4);
@@ -303,6 +321,7 @@ export function garden(d: Draft, design: Design, terrace: Terrace, rng: Random):
   const most = d.lod === 3 && design.terraces.length > 3 ? 1 : design.terraces.length > 3 ? 2 : 3;
   const corners = [1.5, 3.5, 5.5, 7.5].filter((q) => !isOpen(q));
   const first = rng.int(0, 3);
+  const taken: (readonly [x: number, z: number, radius: number])[] = [];
   for (let k = 0; k < Math.min(most, corners.length); k++) {
     const corner = corners[(first + k) % corners.length]!;
     const pair = rng.chance(design.terraces.length > 4 ? 0.25 : 0.5) ? 2 : 1;
@@ -313,6 +332,7 @@ export function garden(d: Draft, design: Design, terrace: Terrace, rng: Random):
       if (d.lod === 3 && i > 0) continue;
       if (!isClear(x, z, 2) || (core && distanceTo(core, x, z) < 0.6)) continue;
       tree(d, rng, x, y + 0.25, z, height);
+      taken.push([x, z, 0.7]);
     }
   }
   if (d.lod > 1) return;
@@ -321,33 +341,88 @@ export function garden(d: Draft, design: Design, terrace: Terrace, rng: Random):
   const seat = locate(outline, keep, -2.6, s);
   const { x, z, nx, nz } = seat;
   const angle = Math.atan2(nz, nx);
+  const walls = designVolumes(design, 0, 0, 0, 0).filter(
+    ({ bottom, top }) => bottom < y + 2 && top > y + 0.3,
+  );
+  // Walls, domes and petals that stand on the terrace
+  const isBlocked = (px: number, pz: number, space: number): boolean =>
+    walls.some((wall) => {
+      const [c, t] = [Math.cos(wall.angle), Math.sin(wall.angle)];
+      const [dx, dz] = [px - wall.x, pz - wall.z];
+      return (
+        Math.abs(dx * c + dz * t) < wall.depth / 2 + space &&
+        Math.abs(dz * c - dx * t) < wall.width / 2 + space
+      );
+    });
+  const isLanding = (px: number, pz: number, space: number): boolean =>
+    landings.some((place) => Math.hypot(place.x - px, place.z - pz) < space + 0.6);
+  // Free floor between the beds
+  const isFloor = (px: number, pz: number, space: number): boolean =>
+    distanceTo(outline, px, pz) < lip - 1.8 - space && !isBlocked(px, pz, space);
   for (const side of [-1, 1]) {
-    const bx = x - nz * side * 3.6;
-    const bz = z + nx * side * 3.6;
+    // On a narrow terrace the bench is shorter and stands closer to the middle.
+    const fits = [
+      [3.6, 0.95],
+      [2.9, 0.95],
+      [2.3, 0.6],
+    ].find(([along, half]) =>
+      [-1, 0, 1].every((end) => {
+        const b = side * along! + end * half!;
+        const [px, pz] = [x - nz * b, z + nx * b];
+        // It may stand at the open edge, but not in the bed around the corner.
+        return (
+          !isBlocked(px, pz, 0.35) &&
+          !isLanding(px, pz, 0.4) &&
+          taken.every(([tx, tz, r]) => Math.hypot(tx - px, tz - pz) > r + 0.3) &&
+          distanceTo(outline, px, pz) < lip - (end === side ? 1.95 : 1.6)
+        );
+      }),
+    );
+    if (!fits) continue;
+    const [along, half] = fits as [number, number];
+    const bx = x - nz * side * along;
+    const bz = z + nx * side * along;
     if (!isClear(bx, bz, 2.2) || (core && distanceTo(core, bx, bz) < 1)) continue;
+    taken.push([bx, bz, half + 0.05]);
+    if (d.lod === 0) {
+      viewBench(
+        d,
+        (a, up, b) => [bx - nx * a + nz * b, y + up, bz - nz * a - nx * b],
+        angle,
+        half,
+        palette.accent,
+        fork(rng),
+      );
+      continue;
+    }
     d.use('beam', [1, 1, 1], 0.3, rng.next());
-    d.block(bx, y + 0.36, bz, 0.26, y + 0.46, 0.9, angle, true);
-    if (d.lod > 0) continue;
-    d.use('ceramic', palette.shell, 0.2, 0.3);
-    d.block(bx - nz * 0.6, y, bz + nx * 0.6, 0.2, y + 0.36, 0.08, angle);
-    d.block(bx + nz * 0.6, y, bz - nx * 0.6, 0.2, y + 0.36, 0.08, angle);
+    d.block(bx, y + 0.36, bz, 0.26, y + 0.46, half, angle, true);
   }
   for (const q of d.lod === 0 ? spaced(outline, 6, 0.5) : []) {
     if (isOpen(q)) continue;
     const at = locate(outline, q, -2.05, s);
     if (core && distanceTo(core, at.x, at.z) < 0.4) continue;
-    d.use('brass', [1, 1, 1], 0.2, 0.2);
-    d.tube(
-      [
-        [at.x, y, at.z],
-        [at.x, y + 0.8, at.z],
-      ],
-      0.035,
-      3,
-    );
-    d.use('emissive', palette.light, 0, 0.7);
-    d.block(at.x, y + 0.8, at.z, 0.07, y + 1, 0.07);
+    if (isLanding(at.x, at.z, 0.15)) continue;
+    lantern(d, at.x, y, at.z, palette.light);
+    taken.push([at.x, at.z, 0.15]);
   }
+  if (d.lod > 0) return;
+  const own = fork(rng);
+  const take = (px: number, pz: number, radius: number): boolean => {
+    if (!isClear(px, pz, 1.4 + radius) || isBlocked(px, pz, radius + 0.2)) return false;
+    if (isLanding(px, pz, radius)) return false;
+    if (core && distanceTo(core, px, pz) < 1.7 + radius) return false;
+    if (taken.some(([tx, tz, r]) => Math.hypot(tx - px, tz - pz) < r + radius)) return false;
+    taken.push([px, pz, radius]);
+    return true;
+  };
+  furnish(
+    d,
+    { outline, y, lip, view: keep, take, isFloor },
+    spaced(outline, 14, own.next()).filter((q) => !isOpen(q)),
+    design.terraces.length > 4 ? 1 : 3,
+    own,
+  );
 }
 
 function moulding2(d: Draft, shape: Plan, y: number, around: readonly number[], out: number): void {

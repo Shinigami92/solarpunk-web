@@ -23,11 +23,22 @@ import { MAIN_LEVELS } from '../gameplay/gardens.ts';
 import { signOf, SIGNS, type Garden, type LightGardens } from '../gameplay/riddles.ts';
 import { LIFT } from '../world/sites/common.ts';
 import { SPACING } from '../world/sites/light.ts';
-import { ceramic, merged, metal, turned, wing } from './kit.ts';
+import { wing } from './kit.ts';
+import {
+  bud,
+  cage,
+  claws,
+  heart,
+  HIGH,
+  lantern,
+  mirrorFrame,
+  mixedMaterial,
+  paneFrame,
+  prismFrame,
+  stand,
+} from './light-pieces.ts';
 import { mirrorMaterial } from './site-view.ts';
 
-/** Height of the light above the floor. It stays below the eyes, so that all of it can be seen. */
-const HIGH = 1.32;
 const PETALS = 6;
 const NEAR = 320;
 const UP = new Vector3(0, 1, 0);
@@ -132,7 +143,9 @@ export class RiddleView {
     | 'pane'
     | 'paneFrame'
     | 'prism'
+    | 'prismFrame'
     | 'filter'
+    | 'claws'
     | 'stand'
     | 'horn'
     | 'mouth'
@@ -160,80 +173,45 @@ export class RiddleView {
       shown: [],
       moving: true,
     }));
-    const flat = (radius: number, tube: number, sides = 40): BufferGeometry =>
-      new TorusGeometry(radius, tube, 6, sides).rotateY(Math.PI / 2).translate(0, HIGH, 0);
     const haze = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false });
     haze.blending = AdditiveBlending;
     haze.colorNode = attribute<'vec3'>('power', 'vec3').mul(sin(time.mul(3)).mul(0.03).add(0.3));
     const core = new MeshBasicNodeMaterial();
     core.colorNode = attribute<'vec3'>('power', 'vec3').mul(2.6).add(vec3(0.06));
-    const pillar: readonly (readonly [number, number])[] = [
-      [0.5, 0],
-      [0.48, 0.1],
-      [0.26, 0.17],
-      [0.12, 0.34],
-      [0.09, HIGH - 0.72],
-      [0.16, HIGH - 0.62],
-      [0, HIGH - 0.6],
-    ];
     const gold = lamp(1.6, 0xd7a552);
     gold.metalness = 0.9;
     gold.roughness = 0.25;
+    const solid = mixedMaterial();
     const k = {
       glass: new Many(
         new CylinderGeometry(0.58, 0.58, 0.05, 32).rotateZ(Math.PI / 2).translate(0, HIGH, 0),
         mirrorMaterial(HIGH, 0.13),
         27,
       ),
-      frame: new Many(
-        merged(
-          flat(0.61, 0.05),
-          new TorusGeometry(0.72, 0.035, 6, 20, Math.PI)
-            .rotateZ(Math.PI)
-            .rotateY(Math.PI / 2)
-            .translate(0, HIGH, 0),
-          new CylinderGeometry(0.05, 0.05, 0.16, 10).translate(0, HIGH - 0.68, 0),
-          new SphereGeometry(0.075, 12, 8).translate(0, HIGH + 0.72, 0),
-        ),
-        gold,
-        27,
-        true,
-      ),
+      frame: new Many(mirrorFrame(), gold, 27, true),
       pane: new Many(
         new CylinderGeometry(0.6, 0.6, 0.06, 6).rotateZ(Math.PI / 2).translate(0, HIGH, 0),
         clear(0.5, 0.34),
         9,
         true,
       ),
-      paneFrame: new Many(
-        merged(flat(0.63, 0.045, 6), new OctahedronGeometry(0.16).translate(0, HIGH + 0.76, 0)),
-        metal(0xdfe9f2),
-        9,
-      ),
+      paneFrame: new Many(paneFrame(), solid, 9),
       prism: new Many(
         new CylinderGeometry(0.46, 0.46, 0.95, 3).translate(0, HIGH, 0),
         clear(0.7, 0.62),
         6,
         true,
       ),
+      prismFrame: new Many(prismFrame(), solid, 6),
       filter: new Many(
         new SphereGeometry(0.42, 28, 18).translate(0, HIGH, 0),
         clear(1.5, 0.6),
         6,
         true,
       ),
-      stand: new Many(turned(pillar, 24), ceramic(), 80),
-      horn: new Many(
-        merged(
-          new CylinderGeometry(0.44, 0.2, 0.7, 24, 1, true)
-            .rotateZ(-Math.PI / 2)
-            .translate(0.16, HIGH, 0),
-          new SphereGeometry(0.32, 20, 14).translate(-0.24, HIGH, 0),
-          new CylinderGeometry(0.16, 0.42, HIGH - 0.2, 20).translate(-0.2, (HIGH - 0.2) / 2, 0),
-        ),
-        ceramic(),
-        9,
-      ),
+      claws: new Many(claws(), solid, 6),
+      stand: new Many(stand(), solid, 80),
+      horn: new Many(lantern(), solid, 9),
       mouth: new Many(
         new CylinderGeometry(0.4, 0.4, 0.05, 24).rotateZ(Math.PI / 2).translate(0.48, HIGH, 0),
         lamp(5),
@@ -253,28 +231,9 @@ export class RiddleView {
         PETALS * 14,
         true,
       ),
-      heart: new Many(new SphereGeometry(0.15, 16, 12), lamp(6), 14, true),
-      bud: new Many(
-        new SphereGeometry(0.3, 20, 14).scale(1, 1.25, 1).translate(0, HIGH, 0),
-        lamp(3.4, 0xd9e4dc),
-        9,
-        true,
-      ),
-      cage: new Many(
-        merged(
-          ...[0, 1, 2, 3].map((i) => {
-            const a = ((i + 0.5) / 4) * Math.PI * 2;
-            return new CylinderGeometry(0.045, 0.06, HIGH + 0.6, 8).translate(
-              Math.cos(a) * 0.62,
-              (HIGH + 0.6) / 2,
-              Math.sin(a) * 0.62,
-            );
-          }),
-          new TorusGeometry(0.62, 0.06, 6, 32).rotateX(Math.PI / 2).translate(0, HIGH + 0.6, 0),
-        ),
-        ceramic(),
-        9,
-      ),
+      heart: new Many(heart(), lamp(6), 14, true),
+      bud: new Many(bud(), lamp(3.4, 0xd9e4dc), 9, true),
+      cage: new Many(cage(), solid, 9),
       lock: new Many(new SphereGeometry(0.5, 28, 18), lamp(0.5, 0x24302f), 9, true),
       sign: new Many(
         new TorusGeometry(0.78, 0.05, 4, 44).rotateX(Math.PI / 2).scale(1, 0.4, 1),
@@ -423,8 +382,10 @@ export class RiddleView {
       k.paneFrame.add(pose);
     } else if (piece.kind === 'prism') {
       k.prism.add(this.pose(x, y, z, 0, scale), 0xe6d2ff, 0.2 + value * 0.4);
+      k.prismFrame.add(this.pose(x, y, z, 0, scale));
     } else if (piece.kind === 'glass') {
       k.filter.add(this.pose(x, y, z, 0, scale), LIGHT[piece.color], 0.3 + value * 0.4);
+      k.claws.add(this.pose(x, y, z, 0, scale));
     } else if (piece.kind === 'bud') {
       k.bud.add(this.pose(x, y, z, 0, scale), SIGNS[sign!], 0.12 + value);
     } else {

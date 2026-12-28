@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
+import { terracePlaces } from '../src/gameplay/towers.ts';
 import { lotHeight } from '../src/world/greybox.ts';
 import type { Lot } from '../src/world/plan/buildings.ts';
 import { createPlan, type CityPlan } from '../src/world/plan/plan.ts';
@@ -394,6 +395,28 @@ describe('sky bridges', () => {
 });
 
 describe('sky gardens', () => {
+  it('keep the places free where people arrive', () => {
+    const blocked: string[] = [];
+    let furnished = 0;
+    towers.forEach((lot, i) => {
+      const { position: p, index, fine } = meshes.get(`tower ${i} ${familyOf(lot)} lod 0`)!;
+      if (fine?.some((mark) => mark > 0)) furnished++;
+      for (const place of terracePlaces(lot)) {
+        // Benches, pots and tables are marked as small details, floors and walls are not. Rugs may
+        // lie there, and the curb of a bed may be close.
+        const near = index.some((v, k) => {
+          if (!fine?.[Math.floor(k / 3)]) return false;
+          const up = p[v * 3 + 1]! - place.y;
+          const away = Math.hypot(p[v * 3]! - place.x, p[v * 3 + 2]! - place.z);
+          return up > 0.42 && up < 1.8 && away < 0.6;
+        });
+        if (near) blocked.push(`tower ${i} ${familyOf(lot)} at ${place.x}, ${place.y}, ${place.z}`);
+      }
+    });
+    expect(furnished).toBe(towers.length);
+    expect(blocked).toEqual([]);
+  });
+
   it('grow real plants that stay close to their tower', () => {
     const wrong: string[] = [];
     towers.forEach((lot, i) => {
