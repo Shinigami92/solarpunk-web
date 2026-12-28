@@ -15,7 +15,7 @@ Feedback from four players of the live game on 27 December 2026, sorted by prior
 - **Rest of the talks with residents.** They give hints, talk about their own quarter and about what they sell. Missing: a voice or sound, lines for children, and small wishes that the player can fulfil.
 - **Rest of the guidance in the world.** Signposts point to sites and districts now. Still open: names on streets and districts, symbols, and light in the golden thread of the paving that runs towards the next goal.
 - **Rest of the quick travel.** The map takes the player to every restored site and every stone flower that blooms. Squares, lifts and sky gardens can't be chosen yet. Think about what is left for the tram stops, which only offer the districts.
-- **Rest of the swimming.** Diving works, with fish, weeds and sun drops on the bed. Missing: waves around a swimmer, and something to discover below the sea in front of the beach.
+- **Rest of the swimming.** Diving works, with fish, weeds and sun drops on the bed. Missing: something to discover below the sea in front of the beach.
 - **Rest of the graphics settings.** "Custom" offers resolution, shadows, textures, grass, plants, residents and light effects, and the frame rate can be shown. Missing: a limit for the frame rate, and shadows, textures, residents and effects that change without a reload.
 - **Turbines with a task of their own.** The wind site wakes the turbines on the hills one after another now, and the message says why. Each of them could get its own short task instead, if all of them can be reached.
 

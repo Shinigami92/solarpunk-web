@@ -47,6 +47,7 @@ import { TERRAIN_HALF } from '../world/plan/layout.ts';
 import { Random } from '../world/random.ts';
 import type { Atmosphere } from './atmosphere.ts';
 import { breakers, offShore } from './surf.ts';
+import type { Wake } from './wake.ts';
 import { windStrength, windTime } from './wind.ts';
 
 const SIZE = 256;
@@ -105,10 +106,15 @@ export interface WaterOptions {
   /** Depth of everything solid. */
   depth: { sample(place: Node<'vec2'>): Node<'vec4'> };
   awake: Node<'float'>;
+  /** Rings around the player. */
+  wake: Wake;
 }
 
 /** One surface at height 0 for the river, the canals and the sea. */
-export function createWater(atmosphere: Atmosphere, { steps, depth, awake }: WaterOptions): Mesh {
+export function createWater(
+  atmosphere: Atmosphere,
+  { steps, depth, awake, wake }: WaterOptions,
+): Mesh {
   const ripples = createRipples();
   const material = new MeshBasicNodeMaterial();
   material.transparent = true;
@@ -150,6 +156,7 @@ export function createWater(atmosphere: Atmosphere, { steps, depth, awake }: Wat
     });
     const slope = waves().toVar();
     slope.y.addAssign(surf.x);
+    slope.addAssign(wake.slope(positionWorld.xz));
     const normal = normalize(vec3(slope.x.negate(), 1, slope.y.negate())).toVar();
     const look = normalize(positionWorld.sub(cameraPosition)).toVar();
     const facing = max(dot(look.negate(), normal), 0.02).toVar();
@@ -159,7 +166,7 @@ export function createWater(atmosphere: Atmosphere, { steps, depth, awake }: Wat
 
     // What lies below the surface, shifted by the waves.
     const surface = positionView.z.toVar();
-    const shift = slope.mul(float(3.2).div(max(surface.negate(), 1.5)));
+    const shift = slope.mul(float(2.2).div(max(surface.negate(), 3)));
     const bent = screenUV.add(shift.mul(vec2(0.6, 1))).toVar();
     const bentDepth = viewDepth(bent).toVar();
     // Things in front of the water must not bleed into it.

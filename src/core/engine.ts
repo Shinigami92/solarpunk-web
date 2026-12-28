@@ -61,6 +61,7 @@ import {
   createTerrainMaterial,
 } from '../rendering/terrain.ts';
 import { Underwater } from '../rendering/underwater.ts';
+import { Wake } from '../rendering/wake.ts';
 import { createWater } from '../rendering/water.ts';
 import { createSignTexts } from '../rendering/sign-text.ts';
 import { HillTurbines } from '../rendering/turbines.ts';
@@ -659,7 +660,13 @@ export async function createGame(
   let passenger = false;
   scene.add(life.group);
   const prepass = createPrepass(scene, camera);
-  const water = createWater(atmosphere, { steps: 26, depth: prepass.depth as never, awake });
+  const wake = new Wake();
+  const water = createWater(atmosphere, {
+    steps: 26,
+    depth: prepass.depth as never,
+    awake,
+    wake,
+  });
   const underwater = new Underwater(city.plan, atmosphere, prepass.depth as never, awake);
   scene.add(underwater.group);
   const beacon = new Beacon();
@@ -1168,6 +1175,7 @@ export async function createGame(
     }
     const wet = player.mode === 'swim' && camera.position.y < 0;
     underwater.update(camera.position, wet);
+    if (running) wake.update(delta / 1000, player.position, player.mode, player.diving);
     effects.pollen.visible = !wet;
     sound.audio.submerge(wet);
     city.update(player.position.x, player.position.z);

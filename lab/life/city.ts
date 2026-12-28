@@ -14,6 +14,7 @@ import {
   createTerrainMaterial,
 } from '../../src/rendering/terrain.ts';
 import { createWater } from '../../src/rendering/water.ts';
+import { Wake } from '../../src/rendering/wake.ts';
 import { City } from '../../src/world/city.ts';
 
 export interface LabCity {
@@ -49,7 +50,14 @@ export async function createLabCity(
     city.onPlants = (key, placements) => plants!.setChunk(key, placements);
     scene.add(plants.group);
   }
-  scene.add(createWater(atmosphere, { steps: 16, depth: prepass.depth as never, awake }));
+  scene.add(
+    createWater(atmosphere, {
+      steps: 16,
+      depth: prepass.depth as never,
+      awake,
+      wake: new Wake(),
+    }),
+  );
   const started = performance.now();
   const life = new CityLife(renderer, city.plan, {
     awake: () => uniform(bloom) as unknown as Node<'float'>,
