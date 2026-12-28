@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { lotsOverlap } from '../src/world/plan/buildings.ts';
 import { DISTRICTS, HALF, SITES, START } from '../src/world/plan/layout.ts';
 import { createPlan, type CityPlan } from '../src/world/plan/plan.ts';
+import { STEEPEST, STEEPEST_BRIDGE } from '../src/world/plan/slopes.ts';
 import { findCrossings } from '../src/world/plan/streets.ts';
 
 let plan: CityPlan;
@@ -48,11 +49,12 @@ describe('city plan', () => {
   it('keeps streets walkable and dry', () => {
     const flooded: string[] = [];
     const steep: string[] = [];
-    for (const { id, line, y } of plan.streets) {
+    for (const { id, kind, line, y, bridge } of plan.streets) {
       for (let i = 0; i < y.length; i++) {
         if (y[i]! < 0.8) flooded.push(`${id} at ${i}`);
         const run = i > 0 ? line.at[i]! - line.at[i - 1]! : 0;
-        if (run > 1 && Math.abs(y[i]! - y[i - 1]!) / run > 0.3) steep.push(`${id} at ${i}`);
+        const limit = bridge[i] || bridge[i - 1] ? STEEPEST_BRIDGE * 1.6 : STEEPEST[kind] * 1.4;
+        if (run > 1 && Math.abs(y[i]! - y[i - 1]!) / run > limit) steep.push(`${id} at ${i}`);
       }
     }
     expect(flooded).toEqual([]);

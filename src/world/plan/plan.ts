@@ -4,9 +4,10 @@ import { planSites } from '../sites/index.ts';
 import { planFurniture, type Furniture } from '../street/furniture.ts';
 import { placeLamps, type Lamp } from '../street/lamps.ts';
 import { planSkybridges, type Skybridge } from '../towers/skybridge.ts';
-import { lerp, smoothstep } from '../random.ts';
+import { clamp, lerp, smoothstep } from '../random.ts';
 import { alignRoofs, buildLots, type Lot } from './buildings.ts';
 import { CELL, Raster, SIDE, stampSegment } from './raster.ts';
+import { followStreets, limitSlopes, type Rising, STEEPEST_BRIDGE } from './slopes.ts';
 import {
   buildStreets,
   buildWaterField,
@@ -58,18 +59,26 @@ function smooth(values: Float32Array, radius: number): Float32Array {
   return result;
 }
 
-function profile(street: Street, water: WaterField, natural: Raster): PlannedStreet {
+/** The height of a street that follows the smoothed land. */
+function profile(street: Street, natural: Raster): Rising {
   const { x, z } = street.line;
   const count = x.length;
-  const bridge = new Uint8Array(count);
   let y: Float32Array = new Float32Array(count);
   for (let i = 0; i < count; i++) {
-    bridge[i] = water.edge.sample(x[i]!, z[i]!) < 1.5 ? 1 : 0;
     y[i] = Math.max(1.5, natural.sample(x[i]!, z[i]!));
   }
   if (street.closed) y.fill(y.reduce((sum, value) => sum + value, 0) / count);
   else y = smooth(smooth(y, 6), 4);
-  // Bridges rise in a gentle arch between their banks.
+  return { ...street, y };
+}
+
+/** Bridges rise in a gentle arch between their banks. */
+function addBridges(street: Rising, water: WaterField): PlannedStreet {
+  const { line, y } = street;
+  const count = y.length;
+  const bridge = Uint8Array.from(line.x, (x, i) =>
+    water.edge.sample(x, line.z[i]!) < 1.5 ? 1 : 0,
+  );
   for (let i = 0; i < count; i++) {
     if (!bridge[i]) continue;
     let end = i;
@@ -77,14 +86,17 @@ function profile(street: Street, water: WaterField, natural: Raster): PlannedStr
     const from = y[Math.max(0, i - 1)]!;
     const to = y[Math.min(count - 1, end)]!;
     const span = end - i + 1;
+    const run = line.at[Math.min(count - 1, end)]! - line.at[Math.max(0, i - 1)]!;
+    const room = STEEPEST_BRIDGE - Math.abs(to - from) / Math.max(run, 1);
+    const arch = clamp((room * run) / Math.PI, 0.25, Math.min(1.6, span * 0.16));
     for (let j = i; j < end; j++) {
       const t = (j - i + 1) / span;
       const deck = Math.max(lerp(from, to, t), 2);
-      y[j] = deck + Math.sin(t * Math.PI) * Math.min(1.6, span * 0.16);
+      y[j] = deck + Math.sin(t * Math.PI) * arch;
     }
     i = end;
   }
-  return { ...street, y, bridge };
+  return { ...street, bridge };
 }
 
 /** Evaluates the land at every second cell only. It is smooth enough to interpolate the rest. */
@@ -113,7 +125,11 @@ export function createPlan(): CityPlan {
   const natural = sampleNaturalHeight();
   const waters = buildWaters();
   const water = buildWaterField(waters);
-  const streets = buildStreets(waters, water).map((street) => profile(street, water, natural));
+  const rising = buildStreets(waters, water).map((street) => profile(street, natural));
+  const before = rising.map(({ y }) => y.slice());
+  limitSlopes(rising);
+  followStreets(natural, rising, before);
+  const streets = rising.map((street) => addBridges(street, water));
 
   const streetEdge = Raster.far();
   const weights = new Float32Array(SIDE * SIDE);
