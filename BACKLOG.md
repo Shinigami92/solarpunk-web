@@ -5,7 +5,7 @@ Feedback from four players of the live game on 27 December 2026, sorted by prior
 ## Next: bugs and quick improvements
 
 - **Slow first start.** One of four loads of the live game with an empty cache took 47 s until playable, the others 10 to 12 s. The cause is unknown. Found by a measurement on 27 December 2026, not by playing.
-- **Frame times after the changes of the evening.** Nothing was measured, because a player used the same Mac. Compare with the values in `PROGRESS.md`, above all for solid tree trunks, the writing on signs and the thicker furniture.
+- **More reserve for 60 fps.** At 2560 x 1440 on High the busiest views reach 60 to 65 fps without a limit on an M1 Max, about 10 % less than the version of 27 December. The ground shader, plants and the number of draw calls (up to 1455) are the first places to look at. Graphics memory grew to about 1 GB.
 - **Rest of the back sides.** Street furniture is covered by a test. The machines of the five sites still have some thin parts without a back side (0.5 to 4 % of the views). Stone flowers, lifts, trams and glider have their own materials and were not checked.
 
 ## Then: more to do and a livelier city

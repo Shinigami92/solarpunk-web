@@ -223,3 +223,10 @@ The lead, in this order: slopes of streets, M and Escape close the map, answers 
 - **Clouds** are baked in a worker from thousands of balls into one strip of 4096 x 640, lit for the sun of the hour. Real volumes would have cost too much on High.
 - **Postcards** compare size in the picture, free view, time of day and height. The motif is judged again at the moment of the click.
 - `scripts/lessons.ts` plays the lessons like a new player, `scripts/ride.ts` rides trams and airships, `scripts/play.ts` has 18 checks now.
+
+## 28 December, 06:30 to 07:20 Last fixes and measurements
+
+- A second tester solved the tram and the cistern from the screen. After its report: arrows from the levers to their tracks, prompts with the room of a siding, a lamp for each wagon in its place, "gold bands" instead of "rings", and a message when a stone goes dark.
+- **The ground shader is the most sensitive place.** Sand, river beds and rock were computed for each pixel of ground in the whole city and had cost 6 to 7 fps in the centre. They are in branches now. Several results leave such a branch as the columns of one matrix, because a TSL function returns only one value.
+- To find what costs time, builds of several commits were measured in turns (`git archive` into a temporary folder). Single measurements differ by up to 5 fps, so one run proves nothing.
+- **Tests with a time limit** run on GitHub before each deploy, on a slower machine. `taskpolicy -b` runs them on the efficiency cores, which are about six times slower, and shows limits that are too tight.
