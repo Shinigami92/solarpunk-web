@@ -1,5 +1,6 @@
 import type { Scene } from 'three/webgpu';
 import type { Bird } from '../world/life/birds.ts';
+import type { Critter } from '../world/life/critters.ts';
 import type { SiteId } from '../world/plan/layout.ts';
 import type { Vehicle } from '../rendering/life/index.ts';
 import type { AudioEngine } from '../audio/engine.ts';
@@ -57,6 +58,7 @@ export interface DebugHost {
   vehicles: readonly Vehicle[];
   people(): { x: number; y: number; z: number; yaw: number; scale: number }[];
   birds(): readonly Bird[];
+  critters(): readonly Critter[];
   audio: AudioEngine;
   /** For measurements of single parts of the picture. */
   scene: Scene;
@@ -136,6 +138,7 @@ export function createDebugApi(host: DebugHost) {
     vehicles: () => host.vehicles,
     people: () => host.people(),
     birds: () => host.birds().map(({ x, y, z, species, fold }) => ({ x, y, z, species, fold })),
+    critters: () => host.critters().filter(({ scale }) => scale > 0),
     ride: () => host.ride,
     lessons: () => ({
       current: director.lessons.current?.id,

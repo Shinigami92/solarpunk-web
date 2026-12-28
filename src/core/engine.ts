@@ -4,6 +4,7 @@ import { GPUTimer, PerspectiveCamera, Scene, WebGPURenderer } from 'three/webgpu
 import { CONFIG } from '../config.ts';
 import { CameraRig } from '../player/camera.ts';
 import { Input } from '../player/input.ts';
+import { PhotoCamera } from '../player/photo.ts';
 import { Physics } from '../player/physics.ts';
 import { Player } from '../player/player.ts';
 import { City } from '../world/city.ts';
@@ -555,6 +556,44 @@ export async function createGame(
 
   let debug: DebugApi | undefined;
   let forcedDusk: number | undefined;
+  const photo = new PhotoCamera({
+    ground: (x, z) => Math.max(0, city.plan.height.sample(x, z)),
+    ray: (...values) => physics.ray(...values),
+  });
+  let shade = 0;
+  let blending = false;
+  /** True until the next frame has been drawn and can be saved. */
+  let snap = false;
+  let taken = 0;
+  let photoKey = '';
+  const publishPhoto = (): void => {
+    const state = photo.on ? { lens: photo.lens, light: photo.lightName, taken } : undefined;
+    const key = JSON.stringify(state) ?? '';
+    if (key === photoKey) return;
+    photoKey = key;
+    events.emit('photo', state);
+  };
+  /** Only right after drawing the canvas still holds the picture. */
+  const savePicture = (): void => {
+    snap = false;
+    taken++;
+    sound.audio.shutter();
+    canvas.toBlob((blob) => {
+      if (!blob) return;
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = `solarpunk-${new Date().toISOString().slice(0, 19).replaceAll(':', '-')}.png`;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
+    });
+  };
+  const closePhoto = (): void => {
+    if (!photo.on) return;
+    photo.close();
+    blending = true;
+    rig.cut();
+    publishPhoto();
+  };
   /** 1 while the title is shown, then falling to 0 while the camera sinks to eye level. */
   let intro = 1;
   /** True once every part of the city has been shown. */
@@ -677,17 +716,28 @@ export async function createGame(
       toast('Passenger of a sky whale', 'It circles above the city. Enjoy the view.', true);
     }
 
-    const free = !ride.inside && !director.target && player.grounded && player.mode === 'walk';
+    const free =
+      !photo.on && !ride.inside && !director.target && player.grounded && player.mode === 'walk';
     resident = free ? life.crowd.inFront(player.position, input.yaw) : undefined;
     const { steps, alpha } = stepper.advance(running ? delta / 1000 : 0);
     for (let i = 0; i < steps; i++) {
       const intent = input.poll(CONFIG.loop.step);
       if (debug?.frozen) continue;
+      if (photo.on) {
+        photo.steer(intent, input.flight, input.yaw, input.pitch);
+        if (input.device === 'gamepad' && intent.interact) input.onCamera('snap');
+        if (input.device === 'gamepad' && intent.bicycle) input.onCamera('light');
+        continue;
+      }
       player.step(CONFIG.loop.step, intent, input.yaw, input.pitch);
       director.step(CONFIG.loop.step, intent.interact && !ride.inside, intent.sense, input.yaw);
       if (intent.interact && resident && resident.talk === 0) talk(resident);
     }
     rig.update(player, alpha, input.yaw, input.pitch, Math.min(delta / 1000, 0.1));
+    if (photo.on) {
+      photo.update(camera, player.position, input.yaw, input.pitch, step);
+      publishPhoto();
+    }
     if (intro > 0) {
       if (running) intro = Math.max(0, intro - delta / 2600);
       rig.rise(intro, now / 1000);
@@ -698,8 +748,9 @@ export async function createGame(
       camera.position.x,
       camera.position.y - CONFIG.camera.eyeHeight,
       camera.position.z,
-      player.mode === 'lift',
+      player.mode === 'lift' && !photo.on,
     );
+    gear.group.visible = !photo.on;
     gear.update(camera, player, input.yaw, Math.min(delta / 1000, 0.1));
     drops.update(step);
     motion.update(player, Math.min(delta / 1000, 0.1), rig.reducedMotion);
@@ -726,7 +777,13 @@ export async function createGame(
       director.progress.sites.size,
       time,
     );
-    atmosphere.setDusk(forcedDusk ?? dusk);
+    const wanted = forcedDusk ?? photo.dusk ?? dusk;
+    // The light of photo mode comes and goes softly.
+    if (photo.on || blending) {
+      shade += Math.min(step / 1.2, Math.max(-step / 1.2, wanted - shade));
+      blending = shade !== wanted;
+    } else shade = wanted;
+    atmosphere.setDusk(shade);
     atmosphere.update(camera);
     if (complete) atmosphere.updateFarShadow();
     else if (city.loaded === city.total) {
@@ -743,6 +800,7 @@ export async function createGame(
     plants.update(camera, delta / 1000);
     grass.update(camera, player.position);
     pipeline.render();
+    if (snap) savePicture();
     if (measure) {
       void timer.end().then((result) => {
         gpuTime = result?.delta ?? null;
@@ -773,6 +831,7 @@ export async function createGame(
   const pause = (): void => {
     if (!running) return;
     running = false;
+    closePhoto();
     sound.audio.pause();
     input.release();
     // It stores the last safe place, so it is also right in the air and in a lift.
@@ -792,6 +851,15 @@ export async function createGame(
   input.onMap = () => {
     director.lessons.practice.maps++;
     events.emit('map', undefined);
+  };
+  input.onPhoto = () => {
+    if (photo.on) closePhoto();
+    else if (intro === 0) photo.open(camera, player.position);
+  };
+  input.onCamera = (action) => {
+    if (!photo.on) return;
+    if (action === 'snap') snap = true;
+    else photo.nextLight();
   };
   let told = false;
   input.onLockFailed = () => {
@@ -842,6 +910,7 @@ export async function createGame(
       vehicles: life.vehicles,
       people: () => life.actors.where(),
       birds: () => life.birds.birds,
+      critters: () => [...life.butterflies.critters, ...life.ducks.critters],
       audio: sound.audio,
     });
     window.debugGame = debug;

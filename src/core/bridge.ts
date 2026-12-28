@@ -193,6 +193,15 @@ export interface Destination {
   name: string;
 }
 
+/** What photo mode shows below the picture. */
+export interface PhotoState {
+  /** Focal length in millimetres. */
+  lens: number;
+  light: string;
+  /** Pictures that were saved since the start. */
+  taken: number;
+}
+
 export interface LetterView {
   id: string;
   title: string;
@@ -211,6 +220,8 @@ export interface GameEvents {
   travel: Destination[];
   progress: { value: number; label: string };
   stats: FrameStats;
+  /** Photo mode begins or changes. Undefined when it ends. */
+  photo: PhotoState | undefined;
   /** The player has found a letter of the last gardener. */
   letter: LetterView;
   /** Pointer lock ended or the tab was hidden. */

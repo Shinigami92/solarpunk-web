@@ -305,6 +305,12 @@ export class AudioEngine {
     this.effect('tick', 0.12, 0);
   }
 
+  /** The shutter of photo mode. */
+  shutter(): void {
+    this.effect('tick', 0.3, 0.05, 0.75);
+    window.setTimeout(() => this.effect('tick', 0.22, 0.05, 1.15), 70);
+  }
+
   private effect(name: string, gain: number, room: number, rate = 1, place?: Place): void {
     const mixer = this.core?.mixer;
     if (!mixer) return;

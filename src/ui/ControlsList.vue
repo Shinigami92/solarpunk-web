@@ -9,6 +9,7 @@ const CONTROLS = [
   ['Q', 'Sense seeds, once the solar array runs'],
   ['M', 'Map'],
   ['F', 'Fullscreen'],
+  ['P', 'Photo mode'],
   ['H', 'Hide the interface'],
   ['Esc', 'Pause'],
 ] as const;

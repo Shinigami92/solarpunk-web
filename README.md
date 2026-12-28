@@ -26,6 +26,7 @@ Collect glowing seeds and plant them in the sleeping stone flowers. Each one bri
 | E                 | Use                                           |
 | Q                 | Sense seeds nearby, once the solar array runs |
 | M                 | Map                                           |
+| P                 | Photo mode: free camera, lens, light, saving  |
 | H                 | Hide the interface, for screenshots           |
 | Esc               | Pause and settings                            |
 

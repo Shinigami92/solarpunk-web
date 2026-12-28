@@ -21,6 +21,11 @@ The two top priorities of this project are stunning visuals and a loop that is f
 | Swimming | slow and calm, with a way out at every bank                                                           | from the start                                        |
 | Tram     | walk in at a stop, stand or sit, look out, get off anywhere on the line                               | after the tram site                                   |
 
+## Photo mode
+
+P lets the camera fly up to 30 m away from the player, who rests in the meantime. The wheel changes
+the lens, T the light, and a click saves the picture without the interface.
+
 ## Lessons
 
 A new player gets one small task after the other, thirteen in all: look, walk, run, first seed, first stone flower, bicycle, map, second seed, wake a skyscraper, ride its lift, open the glider, dive, climb, fly through a ring. A soft column of light marks the place. Each task ends as soon as the player has done it, and most of them give something: a bicycle, a glider, a bloom. The pause menu can skip and repeat them.

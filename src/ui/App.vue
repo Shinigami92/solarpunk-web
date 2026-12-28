@@ -2,7 +2,7 @@
 import { useEventListener } from '@vueuse/core';
 import { storeToRefs } from 'pinia';
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
-import type { Destination, FrameStats, GameHandle, HudState } from '../core/bridge.ts';
+import type { Destination, FrameStats, GameHandle, HudState, PhotoState } from '../core/bridge.ts';
 import { probeGpu, type GpuSupport } from '../core/gpu.ts';
 import DebugOverlay from './DebugOverlay.vue';
 import { useFullscreenKey } from './fullscreen.ts';
@@ -12,6 +12,7 @@ import LoadingScreen from './LoadingScreen.vue';
 import MapScreen from './MapScreen.vue';
 import MessageScreen from './MessageScreen.vue';
 import PauseMenu from './PauseMenu.vue';
+import PhotoBar from './PhotoBar.vue';
 import { useLoadedQuality, useSettings } from './settings.ts';
 import StartScreen from './StartScreen.vue';
 import ToastList from './ToastList.vue';
@@ -26,6 +27,7 @@ const stats = shallowRef<FrameStats>();
 const failure = ref('');
 const debug = new URLSearchParams(location.search).has('debug');
 const hud = shallowRef<HudState>();
+const photo = shallowRef<PhotoState>();
 const destinations = shallowRef<Destination[]>([]);
 const game = shallowRef<GameHandle>();
 const { values: settings } = storeToRefs(useSettings());
@@ -60,6 +62,7 @@ onMounted(async () => {
     );
     created.on('paused', () => (phase.value = 'paused'));
     created.on('hud', (next) => (hud.value = next));
+    created.on('photo', (next) => (photo.value = next));
     created.on('map', () => openMap([]));
     created.on('travel', openMap);
     created.on('deviceLost', ({ message }) => {
@@ -153,7 +156,8 @@ function reload(): void {
     action="Reload the game"
     @action="reload"
   />
-  <Hud v-if="phase === 'playing' && game" :game="game" :state="hud" />
+  <Hud v-if="phase === 'playing' && game" v-show="!photo" :game="game" :state="hud" />
+  <PhotoBar v-if="photo" :photo="photo" :device="hud?.device ?? 'keyboard'" />
   <Transition name="veil">
     <div v-if="veiled" class="veil" />
   </Transition>

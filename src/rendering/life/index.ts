@@ -2,6 +2,7 @@ import { Group, type Node, type PerspectiveCamera, type WebGPURenderer } from 't
 import type { CityPlan } from '../../world/plan/plan.ts';
 import { Actors } from '../../world/life/actors.ts';
 import { Birds } from '../../world/life/birds.ts';
+import { Butterflies, Ducks } from '../../world/life/critters.ts';
 import { Crowd } from '../../world/life/crowd.ts';
 import { FreeSpace } from '../../world/life/places.ts';
 import { RoutePlanner } from '../../world/life/routes.ts';
@@ -11,6 +12,7 @@ import { planStations } from '../../world/life/stations.ts';
 import { Trams } from '../../world/life/tram.ts';
 import { BikeView } from './bikes.ts';
 import { BirdView } from './birds.ts';
+import { CritterView } from './critters.ts';
 import { lookFrom } from './moving.ts';
 import { BoatView } from './boats.ts';
 import { PeopleView } from './people.ts';
@@ -63,6 +65,9 @@ export class CityLife {
   /** Small birds near the player. */
   readonly birds: Birds;
   private readonly birdView: BirdView;
+  readonly butterflies: Butterflies;
+  readonly ducks: Ducks;
+  private readonly critterView: CritterView;
   private readonly eye = { x: 0, y: 0, z: 0 };
 
   constructor(renderer: WebGPURenderer, plan: CityPlan, options: CityLifeOptions) {
@@ -101,6 +106,9 @@ export class CityLife {
     this.people = new PeopleView(renderer, this.actors, dusk);
     this.birds = new Birds(plan, free, amount);
     this.birdView = new BirdView(this.birds);
+    this.butterflies = new Butterflies(plan, free, amount);
+    this.ducks = new Ducks(plan, amount);
+    this.critterView = new CritterView(this.butterflies, this.ducks);
     this.group.add(
       this.people.group,
       this.tramView.group,
@@ -109,6 +117,7 @@ export class CityLife {
       this.bikeView.mesh,
       this.boatView.group,
       this.birdView.mesh,
+      this.critterView.group,
     );
   }
 
@@ -141,6 +150,9 @@ export class CityLife {
     this.people.update(camera, delta);
     this.birds.update(player, delta, this.crowd.near);
     this.birdView.update();
+    this.butterflies.update(player, delta, bloomAt);
+    this.ducks.update(player, delta);
+    this.critterView.update();
   }
 
   dispose(): void {
@@ -150,6 +162,7 @@ export class CityLife {
     this.bikeView.dispose();
     this.boatView.dispose();
     this.birdView.dispose();
+    this.critterView.dispose();
     this.group.clear();
   }
 }

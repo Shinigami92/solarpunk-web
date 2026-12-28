@@ -15,7 +15,24 @@ export interface Intent {
   sense: boolean;
 }
 
-type Action = 'jump' | 'interact' | 'bicycle' | 'sense' | 'pause' | 'map';
+/** What only the camera of photo mode listens to. */
+export interface Flight {
+  /** Up and down, from -1 to 1. */
+  rise: number;
+  /** Change of the lens. Negative values bring things closer. */
+  zoom: number;
+}
+
+type Action =
+  | 'jump'
+  | 'interact'
+  | 'bicycle'
+  | 'sense'
+  | 'pause'
+  | 'map'
+  | 'photo'
+  | 'light'
+  | 'snap';
 
 const KEYS: Record<string, Action> = {
   Space: 'jump',
@@ -23,6 +40,9 @@ const KEYS: Record<string, Action> = {
   KeyB: 'bicycle',
   KeyQ: 'sense',
   KeyM: 'map',
+  KeyP: 'photo',
+  KeyT: 'light',
+  Enter: 'snap',
 };
 const BUTTONS: Record<number, Action> = {
   0: 'jump',
@@ -31,6 +51,7 @@ const BUTTONS: Record<number, Action> = {
   4: 'sense',
   8: 'map',
   9: 'pause',
+  12: 'photo',
 };
 const DEAD_ZONE = 0.15;
 
@@ -51,6 +72,7 @@ export class Input {
     bicycle: false,
     sense: false,
   };
+  readonly flight: Flight = { rise: 0, zoom: 0 };
   /** What the player has used last, so that hints name the right buttons. */
   device: 'keyboard' | 'gamepad' = 'keyboard';
   yaw = 0;
@@ -61,6 +83,9 @@ export class Input {
   readonly script = { moveX: 0, moveZ: 0, sprint: false, jumpHeld: false };
   onPause: () => void = () => {};
   onMap: () => void = () => {};
+  onPhoto: () => void = () => {};
+  /** Another light or a picture, for photo mode. */
+  onCamera: (action: 'light' | 'snap') => void = () => {};
   onLockFailed: () => void = () => {};
 
   private readonly canvas: HTMLCanvasElement;
@@ -69,6 +94,8 @@ export class Input {
   private readonly buttons: boolean[] = [];
   private readonly abort = new AbortController();
   private active = false;
+  /** Turns of the mouse wheel since the last step. */
+  private wheel = 0;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -84,7 +111,22 @@ export class Input {
       },
       { signal },
     );
-    canvas.addEventListener('click', () => this.active && this.lock(), { signal });
+    canvas.addEventListener(
+      'click',
+      () => {
+        if (!this.active) return;
+        if (document.pointerLockElement === canvas) this.press('snap');
+        else this.lock();
+      },
+      { signal },
+    );
+    window.addEventListener(
+      'wheel',
+      ({ deltaY, ctrlKey }) => {
+        if (this.active && !ctrlKey) this.wheel += Math.min(120, Math.max(-120, deltaY));
+      },
+      { signal, passive: true },
+    );
   }
 
   activate(): void {
@@ -109,6 +151,8 @@ export class Input {
   press(action: Action): void {
     if (action === 'pause') this.onPause();
     else if (action === 'map') this.onMap();
+    else if (action === 'photo') this.onPhoto();
+    else if (action === 'light' || action === 'snap') this.onCamera(action);
     else this.pressed.add(action);
   }
 
@@ -143,11 +187,14 @@ export class Input {
 
   /** Reads all devices once per simulation step. */
   poll(delta: number): Intent {
-    const { intent, script, key } = this;
+    const { intent, flight, script, key } = this;
     let x = key('KeyD', 'ArrowRight') - key('KeyA', 'ArrowLeft') + script.moveX;
     let z = key('KeyW', 'ArrowUp') - key('KeyS', 'ArrowDown') + script.moveZ;
     let sprint = key('ShiftLeft', 'ShiftRight') === 1 || script.sprint;
     let jumpHeld = key('Space') === 1 || script.jumpHeld;
+    flight.rise = key('KeyE', 'Space') - key('KeyQ', 'KeyC');
+    flight.zoom = this.wheel * 0.0012;
+    this.wheel = 0;
 
     const pad = navigator.getGamepads?.().find((candidate) => candidate?.connected);
     if (pad) {
@@ -161,10 +208,13 @@ export class Input {
       this.look(-axis(pad.axes[2] ?? 0) * stick, -up * stick);
       sprint ||= (pad.buttons[7]?.value ?? 0) > 0.3 || pad.buttons[10]?.pressed === true;
       jumpHeld ||= pad.buttons[0]?.pressed === true;
+      const down = (index: number): number => (pad.buttons[index]?.pressed ? 1 : 0);
+      flight.rise += down(5) - down(4);
+      flight.zoom += (down(14) - down(15)) * 0.9 * delta;
       for (const [index, action] of Object.entries(BUTTONS)) {
-        const down = pad.buttons[Number(index)]?.pressed === true;
-        if (down && !this.buttons[Number(index)]) this.press(action);
-        this.buttons[Number(index)] = down;
+        const held = down(Number(index)) === 1;
+        if (held && !this.buttons[Number(index)]) this.press(action);
+        this.buttons[Number(index)] = held;
       }
     }
     const length = Math.hypot(x, z);
