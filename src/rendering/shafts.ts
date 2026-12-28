@@ -2,7 +2,6 @@ import {
   Fn,
   If,
   Loop,
-  cameraPosition,
   exp,
   float,
   mix,
@@ -47,8 +46,10 @@ export function lightShafts(
     const map = sun.shadow.map?.depthTexture as DepthTexture | undefined;
     if (!map) return vec4(0);
     const view = getViewPosition(uv(), depth.sample(uv()).r, projectionInverse).toVar();
+    // This pass has a camera of its own, so the eye comes from the matrix of the real one.
+    const eye = world.mul(vec4(0, 0, 0, 1)).xyz.toVar();
     const end = world.mul(vec4(view, 1)).xyz.toVar();
-    const ray = end.sub(cameraPosition).toVar();
+    const ray = end.sub(eye).toVar();
     const reach = min(ray.length(), REACH).toVar();
     const direction = normalize(ray).toVar();
     const noise = fract(
@@ -61,7 +62,7 @@ export function lightShafts(
       // More samples close to the camera, where shafts have the most detail.
       const distance = t.mul(t).mul(reach).toVar();
       const width = t.mul(2).mul(reach).div(steps);
-      const place = cameraPosition.add(direction.mul(distance)).toVar();
+      const place = eye.add(direction.mul(distance)).toVar();
       const visible = float(1).toVar();
       const inside = (coord: Node<'vec3'>, from: number): Node<'bool'> =>
         coord.x
@@ -99,7 +100,7 @@ export function lightShafts(
         .mul(mix(float(1), 0.24, open))
         .mul(glow)
         .mul(strength)
-        .mul(mix(float(0.0005), float(0.00018), atmosphere.dusk)),
+        .mul(mix(float(0.0016), float(0.0009), atmosphere.dusk)),
       1,
     );
   })();
