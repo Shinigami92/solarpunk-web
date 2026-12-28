@@ -1089,6 +1089,7 @@ export async function createGame(
     }
   };
 
+  let wasDeep = false;
   /** A frame in the old cistern. The whole city above it rests in the meantime. */
   const belowGround = (below: HallView, now: number, delta: number, step: number): void => {
     const { steps, alpha } = stepper.advance(running ? delta / 1000 : 0);
@@ -1102,6 +1103,7 @@ export async function createGame(
       }
       player.step(CONFIG.loop.step, intent, input.yaw, input.pitch);
     }
+    if (running && !rig.reducedMotion) input.yaw += gaze.update(false, input.yaw, step, () => 0);
     // Something that was in view before the ride must not count here.
     if (motif?.id !== 'hall') motif = undefined;
     watchMotifs(running ? step : 0);
@@ -1142,6 +1144,11 @@ export async function createGame(
 
     const step = running ? Math.min(delta / 1000, 0.1) : 0;
     cistern.update();
+    if (cistern.deep !== wasDeep) {
+      wasDeep = cistern.deep;
+      // The door of the lift looks to the east, in the hall and in the city.
+      if (cistern.place === 'down' || cistern.place === 'up') gaze.toward(input.yaw, -Math.PI / 2);
+    }
     if (cistern.wanted && !digging) void dig();
     director.entrance = cistern.inside ? LIFT_HEAD : undefined;
     pipeline.exposure.value = cistern.deep ? 0 : cistern.exposure;
@@ -1167,10 +1174,10 @@ export async function createGame(
     if (running) input.yaw += movers.update(player);
     if (running) input.yaw += ride.update(step, director.progress.sites.has('tram'));
     if (running) input.yaw += voyage.update(step);
-    if (running && !rig.reducedMotion && !cistern.inside) {
+    if (running && !rig.reducedMotion) {
       const { x, y, z } = player.position;
       input.yaw += gaze.update(
-        player.mode,
+        player.mode === 'lift',
         input.yaw,
         step,
         (yaw) => physics.ray(x, y + 1.6, z, -Math.sin(yaw), 0, -Math.cos(yaw), 200) ?? 200,

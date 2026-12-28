@@ -17,7 +17,7 @@ Feedback from four players of the live game on 27 December 2026, sorted by prior
 - **Rest of the quick travel.** The map takes the player to every restored site and every stone flower that blooms. Squares, lifts and sky gardens can't be chosen yet. Think about what is left for the tram stops, which only offer the districts.
 - **Rest of the swimming.** Diving works, with fish, weeds and sun drops on the bed. Missing: something to discover below the sea in front of the beach.
 - **Rest of the graphics settings.** "Custom" offers resolution, shadows, textures, grass, plants, residents and light effects, and the frame rate can be shown. Missing: a limit for the frame rate, and shadows, textures, residents and effects that change without a reload.
-- **Small faults that are left.** A loose twig hangs beside the willow near (-180, 110). The paving ends in a pointed tip at (-216, 66). The furniture of the sky gardens has no collision. At the tram stop a wagon can hide the big board from the first lever. The first arrival in the cistern faces the back wall of the lift.
+- **Small faults that are left.** A loose twig hangs beside the willow near (-180, 110). The paving ends in a pointed tip at (-216, 66). The furniture of the sky gardens has no collision. At the tram stop a wagon can hide the big board from the first lever.
 - **Turbines with a task of their own.** The wind site wakes the turbines on the hills one after another now, and the message says why. Each of them could get its own short task instead, if all of them can be reached.
 
 ## Later: large items that need a plan

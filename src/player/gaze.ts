@@ -1,5 +1,3 @@
-import type { Mode } from './player.ts';
-
 /** Views shorter than this end at a wall. */
 const WALL = 14;
 const DIRECTIONS = 24;
@@ -16,20 +14,18 @@ export class Gaze {
   private left = 0;
 
   /**
-   * How far the view turns in this frame. `free` tells how many metres are free in a direction. Any
-   * move of the player's own hand ends the turn.
+   * How far the view turns in this frame. `riding` is true until the view may turn, and `free` tells
+   * how many metres are free in a direction. Any move of the player's own hand ends the turn.
    */
-  update(mode: Mode, yaw: number, delta: number, free: (yaw: number) => number): number {
-    if (mode === 'lift') {
+  update(riding: boolean, yaw: number, delta: number, free: (yaw: number) => number): number {
+    if (riding) {
       this.rising = true;
       this.goal = undefined;
       return 0;
     }
     if (this.rising) {
       this.rising = false;
-      this.goal = free(yaw) < WALL ? this.widest(yaw, free) : undefined;
-      this.left = SECONDS;
-      this.last = yaw;
+      if (free(yaw) < WALL) this.toward(yaw, this.widest(yaw, free));
     }
     if (this.goal === undefined) return 0;
     this.left -= delta;
@@ -40,6 +36,13 @@ export class Gaze {
     const turn = between(yaw, this.goal) * (1 - Math.exp(-2.4 * delta));
     this.last = yaw + turn;
     return turn;
+  }
+
+  /** Begins to turn the view to a direction. */
+  toward(yaw: number, goal: number): void {
+    this.goal = goal;
+    this.left = SECONDS;
+    this.last = yaw;
   }
 
   /** The widest view, or one of the wide ones that needs less turning. */
