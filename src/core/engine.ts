@@ -800,6 +800,15 @@ export async function createGame(
     turbine: () => (director.progress.sites.has('wind') ? [above(windTower, 46)] : []),
     city: () => [{ x: 0, y: 190, z: 0 }],
     evening: () => [{ x: 0, y: 130, z: 0 }],
+    fish: () => life.shoals.critters.filter(({ scale }) => scale > 0),
+    sand: () =>
+      city.plan.furniture.filter(({ kind }) => kind === 'sandcity').map((it) => above(it, 0.4)),
+    hall: () => [cistern.origin],
+  };
+  /** Walls and earth hide the whole city from the hall below it. */
+  const hallOnly = {
+    ...(Object.fromEntries(MOTIFS.map(({ id }) => [id, () => []])) as unknown as Subjects),
+    hall: subjects.hall,
   };
   const findMotif = (): Motif | undefined =>
     motifIn(
@@ -813,7 +822,7 @@ export async function createGame(
         aspect: camera.aspect,
         dusk: atmosphere.dusk.value,
       },
-      subjects,
+      cistern.deep ? hallOnly : subjects,
       director.progress.cards,
       (from, to, distance) =>
         physics.ray(
@@ -844,6 +853,8 @@ export async function createGame(
   };
   const takeCard = (): void => {
     const { cards } = director.progress;
+    // Whoever turns quickly may have lost it since the last look.
+    motif = findMotif();
     if (!motif || cards.has(motif.id)) return;
     cards.add(motif.id);
     album.keep(motif.id, canvas);
@@ -1031,8 +1042,9 @@ export async function createGame(
       }
       player.step(CONFIG.loop.step, intent, input.yaw, input.pitch);
     }
-    // All motifs are in the city. One that was in view before the ride must not count here.
-    motif = undefined;
+    // Something that was in view before the ride must not count here.
+    if (motif?.id !== 'hall') motif = undefined;
+    watchMotifs(running ? step : 0);
     rig.update(player, alpha, input.yaw, input.pitch, Math.min(delta / 1000, 0.1));
     if (photo.on) {
       photo.update(camera, player.position, input.yaw, input.pitch, step);

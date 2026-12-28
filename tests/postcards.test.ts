@@ -60,6 +60,12 @@ describe('postcards', () => {
     expect(motifIn({ ...shot, y: 140 }, city, new Set(), open)?.id).toBe('city');
   });
 
+  it('of fish are for divers only', () => {
+    const fish = only('fish', { x: 0, y: -1.5, z: -3 });
+    expect(motifIn({ ...shot, y: 0.4 }, fish, new Set(), open)).toBeUndefined();
+    expect(motifIn({ ...shot, y: -1 }, fish, new Set(), open)?.id).toBe('fish');
+  });
+
   it('bring a seed each and survive a reload', () => {
     const goals = createGoals(createPlan());
     const data = new Map<string, string>();

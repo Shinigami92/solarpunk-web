@@ -11,7 +11,10 @@ export type MotifId =
   | 'lotus'
   | 'turbine'
   | 'city'
-  | 'evening';
+  | 'evening'
+  | 'fish'
+  | 'sand'
+  | 'hall';
 
 export interface Motif {
   id: MotifId;
@@ -25,8 +28,9 @@ export interface Motif {
   share: number;
   /** Earliest time of day, on the scale of the light. */
   dusk?: number;
-  /** Lowest height of the camera above the sea. */
+  /** Lowest and highest place of the camera, measured from the sea. */
   above?: number;
+  below?: number;
 }
 
 export const MOTIFS: readonly Motif[] = [
@@ -128,6 +132,32 @@ export const MOTIFS: readonly Motif[] = [
     share: 0.24,
     dusk: 0.75,
   },
+  {
+    id: 'fish',
+    title: 'The other city',
+    hint: 'Schools of fish in the river, for those who dive',
+    text: 'They have streets down there, too. They just never wrote it down.',
+    size: 0.4,
+    share: 0.055,
+    below: -0.1,
+  },
+  {
+    id: 'sand',
+    title: 'Built in one afternoon',
+    hint: 'A small city of sand on the beach in the south',
+    text: 'The architects are six and eight years old. The towers are true to scale.',
+    size: 2.4,
+    share: 0.24,
+  },
+  {
+    id: 'hall',
+    title: 'Older than all of us',
+    hint: 'A lift next to the water channel goes down, once the water runs',
+    text: 'Hold it to your ear. I am sure you can hear them sing.',
+    size: 12,
+    share: 0.3,
+    below: -20,
+  },
 ];
 
 export interface Place {
@@ -180,9 +210,9 @@ export function motifIn(
 ): Motif | undefined {
   let best: Motif | undefined;
   for (const motif of MOTIFS) {
-    const { id, size, share, dusk = 0, above = -Infinity } = motif;
+    const { id, size, share, dusk = 0, above = -Infinity, below = Infinity } = motif;
     if (best && taken.has(id)) continue;
-    if (shot.dusk < dusk || shot.y < above) continue;
+    if (shot.dusk < dusk || shot.y < above || shot.y > below) continue;
     for (const place of subjects[id]()) {
       if (shareOf(shot, place, size) < share) continue;
       const distance = Math.hypot(place.x - shot.x, place.y - shot.y, place.z - shot.z);
