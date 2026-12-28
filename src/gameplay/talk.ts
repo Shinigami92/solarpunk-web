@@ -63,7 +63,7 @@ const PLACES: Partial<Record<Hint['kind'], string>> = {
   water: 'All the water of the channel stands in one basin. Nobody remembers how to share it.',
   riddle:
     'In the light gardens you have to bring light to every flower. My head still hurts from the last one.',
-  tram: 'No tram has come for ages. The switches at the tram stop are set wrong.',
+  tram: 'The little train at the tram stop fell to pieces. Somebody has to put its wagons in the right order.',
 };
 
 /**

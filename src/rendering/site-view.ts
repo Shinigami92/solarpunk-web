@@ -51,13 +51,15 @@ import {
   SLUICES,
   solarRoutes,
   SPRING,
+  TRACK,
   tramRoutes,
   WIND_FROM,
   waterRoutes,
   windRoutes,
+  YARD,
 } from '../world/sites/routes.ts';
 import { LANTERN, STAIRS } from '../world/sites/solar.ts';
-import { SIGNAL } from '../world/sites/tram.ts';
+import { CROWN, LANTERNS } from '../world/sites/tram.ts';
 import { WHEEL, WHEELS } from '../world/sites/water.ts';
 import { cable, DOWNWIND, MAST, PENNANT_TOP, PENNANTS } from '../world/sites/wind.ts';
 import type { Furniture } from '../world/street/furniture.ts';
@@ -68,6 +70,7 @@ import { Currents, LOOK } from './currents.ts';
 import { ceramic, glowing, merged, metal, PALETTE, turned, wing } from './kit.ts';
 import { NEAR_LAYER } from './layers.ts';
 import { hexagons } from './paving.ts';
+import { ShuntingView } from './shunting.ts';
 import { gust, windTime } from './wind.ts';
 import { WindRingsView } from './wind-rings.ts';
 
@@ -78,14 +81,6 @@ const AQUA = 0x4fe6d2;
 const WATER = 0x2fd0dc;
 const CORAL = 0xff5a42;
 const BEAM = 1.95;
-
-/** Lines that a switch feeds, for both of its positions. */
-const TRACKS = [
-  ['s0>s1', 's0>s2'],
-  ['s1>end', 's1>s3'],
-  ['s2>s3', 's2>end'],
-  ['s3>end', 's3>stop'],
-] as const;
 
 type Turner = { x: number; y: number; z: number; angle: number; goal: number };
 
@@ -138,6 +133,7 @@ export class SiteView {
   private readonly lotus: Blossoms;
   private readonly waterPlace: Vector3;
   private readonly basins: BasinView;
+  readonly shunting: ShuntingView;
   private spin = 0;
 
   constructor(director: Director, group: Group) {
@@ -156,12 +152,14 @@ export class SiteView {
     };
     this.beams = this.createBeams();
     this.mirrors = this.createMirrors(of('solar'));
-    this.pointers = this.createPointers([...of('solar'), ...of('tram')]);
+    this.pointers = this.createPointers(of('solar'));
 
     const others = of('wind', 'water', 'tram', 'stop');
     this.createStands(others);
     this.basins = new BasinView(director.water, this.flows.water, this.waterPlace);
     this.group.add(this.basins.group);
+    this.shunting = new ShuntingView(director.tram, this.place('tram'));
+    this.group.add(this.shunting.group);
     this.windRings = new WindRingsView(director.wind);
     this.windRings.group.position.copy(this.place('wind'));
     this.windRings.group.position.y += LIFT;
@@ -492,20 +490,31 @@ export class SiteView {
 
   private tramFlow(): Currents {
     const flow = new Currents();
-    const feeds: Record<string, string> = { 's1>s3': 's0>s1', 's2>s3': 's0>s2' };
-    for (const { id, points } of tramRoutes) {
-      const seconds = id === 's3>stop' ? 1.4 : 0.6;
-      const tint = id.endsWith('end') ? CORAL : AQUA;
-      flow.ribbon(id, points, 0.12, tint, { lift: 0.026, seconds, after: feeds[id] });
-      // The overhead line follows each track.
-      flow.tube(
+    const high = LIFT + YARD.wire;
+    const line = (id: string, points: readonly Vec3[], after?: string): void =>
+      void flow.tube(id, points, 0.028, AQUA, { sides: 5, seconds: 0.8, after });
+    // Current waits in the crown above the turntable, fed from the tip of the roof.
+    line('in', [CROWN.tip, [CROWN.r, high + 0.5, 0], [CROWN.r, high, 0]]);
+    line(
+      'in',
+      Array.from({ length: 41 }, (_, i): Vec3 => {
+        const a = (i / 40) * Math.PI * 2;
+        return [Math.cos(a) * CROWN.r, high, Math.sin(a) * CROWN.r];
+      }),
+    );
+    tramRoutes.forEach(({ id }, i) => {
+      const [c, s] = [Math.cos(TRACK(i)), Math.sin(TRACK(i))];
+      const end = i === 3 ? YARD.end[3] : LANTERNS[i]! + 0.45;
+      line(
         id,
-        points.map(([x, , z]): Vec3 => [x, LIFT + SIGNAL, z]),
-        0.035,
-        tint,
-        { sides: 5, seconds, after: feeds[id] },
+        Array.from({ length: 13 }, (_, k): Vec3 => {
+          const r = CROWN.r + ((end - CROWN.r) * k) / 12;
+          return [c * r, high, s * r];
+        }),
       );
-    }
+    });
+    const exit = tramRoutes[3]!;
+    flow.ribbon('ground', exit.points, 0.09, AQUA, { lift: 0.032, seconds: 1.4, after: exit.id });
     return this.add(flow, 'tram', 4.4);
   }
 
@@ -579,7 +588,7 @@ export class SiteView {
     return { list, meshes: [glass, frame] };
   }
 
-  /** Arrows on the floor show where a mirror or a switch leads to. */
+  /** Arrows on the floor show where a mirror leads to. */
   private createPointers(controls: readonly Control[]): SiteView['pointers'] {
     const list = controls.map(({ x, y, z }) => ({ x, y: y + LIFT + 0.05, z, angle: 0, goal: 0 }));
     const mesh = this.many(
@@ -688,10 +697,14 @@ export class SiteView {
     return { mesh, controls, power: this.powered(mesh, 5) };
   }
 
-  /** Lanterns above the switches: mint with current, red without. */
+  /** Lanterns at the tracks of the tram stop: mint where a lever would move a wagon now. */
   private createSignals(controls: readonly Control[]): SiteView['signals'] {
-    const mesh = this.many(new SphereGeometry(0.27, 18, 12), ceramic(), controls.length);
-    controls.forEach(({ x, y, z }, i) => this.put(mesh, i, x, y + LIFT + SIGNAL + 0.14, z));
+    const mesh = this.many(new SphereGeometry(0.17, 18, 12), ceramic(), controls.length);
+    const { x, y, z } = this.place('tram');
+    LANTERNS.forEach((r, i) => {
+      const a = TRACK(i);
+      this.put(mesh, i, x + Math.cos(a) * r, y + LIFT + YARD.wire + 0.3, z + Math.sin(a) * r);
+    });
     return { mesh, power: this.powered(mesh, 6) };
   }
 
@@ -831,24 +844,17 @@ export class SiteView {
     const eager = vine.reached > 0 ? 1 : 0.55;
     for (const id of ['way', 'climb', 'bridge']) flows.garden.set(id, true, eager);
 
-    const { powered } = tram.route();
-    flows.tram.set('in', true);
-    TRACKS.forEach((ways, i) =>
-      ways.forEach((id, point) =>
-        flows.tram.set(id, powered.includes(i) && tram.points[i] === point),
-      ),
-    );
-    tram.points.forEach((_, i) =>
-      this.light(
-        this.signals,
-        i,
-        powered.includes(i) ? AQUA : CORAL,
-        powered.includes(i) ? 1 : 0.4,
-      ),
-    );
+    const running = progress.sites.has('tram');
+    flows.tram.set('in', true, running ? 1 : 0.45);
+    for (const { id } of tramRoutes) flows.tram.set(id, running);
+    flows.tram.set('ground', running);
+    tram.tracks.forEach((_, i) => {
+      const on = running || tram.usable(i);
+      this.light(this.signals, i, on ? AQUA : CORAL, on ? 1 : 0.4);
+    });
     this.rings.controls.forEach(({ site, index }, i) => {
       let on = false;
-      if (site === 'tram') on = powered.includes(index);
+      if (site === 'tram') on = tram.usable(index);
       else if (site === 'water') on = water.open === index;
       else if (site === 'stop') on = progress.has('tram');
       else if (site === 'wind')
@@ -925,11 +931,6 @@ export class SiteView {
     solar.mirrors.forEach((mirror, i) => {
       mirrors.list[i]!.goal = pointers.list[i]!.goal = (-mirror.turn * Math.PI) / 4;
     });
-    tram.points.forEach((point, i) => {
-      const { points } = tramRoutes.find(({ id }) => id === TRACKS[i]![point])!;
-      const [a, b] = [points[0]!, points[Math.min(2, points.length - 1)]!];
-      pointers.list[solar.mirrors.length + i]!.goal = -Math.atan2(b[2] - a[2], b[0] - a[0]);
-    });
     this.ease(mirrors.list, share, ({ x, y, z, angle }, i) => {
       for (const mesh of mirrors.meshes) this.put(mesh, i, x, y, z, angle);
     });
@@ -953,7 +954,16 @@ export class SiteView {
       ([ring], i) => (levers.list[i]!.goal = wind.rings[ring]! % 2 === 0 ? 0.7 : -0.7),
     );
     levers.list[3]!.goal = wind.pulls > 0 ? 0.6 : 0;
-    tram.points.forEach((point, i) => (levers.list[4 + i]!.goal = point === 1 ? 0.6 : -0.6));
+    // The lever that was used last shows whether a wagon waits on the turntable.
+    tram.tracks.forEach((_, i) => {
+      levers.list[4 + i]!.goal = tram.table !== undefined && tram.facing === i ? 0.6 : -0.6;
+    });
+    const stop = this.shunting.group.position;
+    this.shunting.update(
+      delta,
+      Math.hypot(player.x - stop.x, player.z - stop.z),
+      progress.sites.has('tram'),
+    );
     this.ease(levers.list, share, (item, i) => tilt(levers.mesh, item, i));
 
     // Wheels turn while they lift water.

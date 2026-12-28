@@ -47,7 +47,7 @@ Any order works. Abilities create shortcuts and joy, they never lock the way, so
 | Wind turbine   | three rings of sails, and every winch turns two of them                                                                        | turbines spin on all hills, airships rise   | **Updrafts** carry the glider             |
 | Rooftop garden | guide a growing vine across the roofs to the light                                                                             | roofs turn green across the centre          | **Vines** to climb walls at marked places |
 | Water channel  | share 8 parts of water evenly between basins that hold 8, 5 and 3 parts, by pouring from one into another; seven pours at best | canals flow, fountains and water wheels run | **Water lifts** raise you to the roofs    |
-| Tram stop      | connect the overhead line by switching the points                                                                              | the tram runs, squares fill with people     | **Tram** travel                           |
+| Tram stop      | put four wagons into the right order with a turntable and three short sidings; 16 moves at best                                | the tram runs, squares fill with people     | **Tram** travel                           |
 
 **Finale:** when all five sites run, dusk falls and the whole city lights up in a wave that starts at the central tower. Afterwards the player can keep exploring and finish the bloom.
 

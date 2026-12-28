@@ -80,7 +80,7 @@ export const LETTERS: readonly Letter[] = [
     id: 'tram',
     title: 'In the signal box',
     where: 'At the tram stop',
-    text: 'The last tram took eleven people to the elevator and came back empty. I set the switches wrong on purpose. An empty tram that rings its bell in front of dark houses is hard to bear.',
+    text: 'The last tram took eleven people to the elevator and came back empty. I left its wagons in the wrong order on purpose. An empty tram that rings its bell in front of dark houses is hard to bear.',
     found: site('tram'),
   },
   {

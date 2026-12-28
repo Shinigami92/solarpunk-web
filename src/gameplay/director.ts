@@ -4,10 +4,11 @@ import type { CityPlan } from '../world/plan/plan.ts';
 import { SpatialHash } from '../world/plan/raster.ts';
 import { districtAt } from '../world/plan/streets.ts';
 import { LETTERS, type Letter, type StoryState } from './story.ts';
+import { LEVER, LEVER_TURN, TRACK } from '../world/sites/routes.ts';
 import { DOWNWIND } from '../world/sites/wind.ts';
 import { BloomField } from './bloom.ts';
 import { BLOOM_RADIUS, ladderTest, wallTest, type Goals, type Heart, type Seed } from './goals.ts';
-import { LightChain, Basins, Switches, VineTrail, WindRings } from './puzzles.ts';
+import { LightChain, Basins, Shunting, VineTrail, WindRings } from './puzzles.ts';
 import { objective, type GoalKind, type Objective } from './guide.ts';
 import { createDrops, type Drop } from './drops.ts';
 import { createRings, RINGS_PER_TRAIL, passes, type Ring } from './rings.ts';
@@ -115,6 +116,7 @@ const MIRROR_PATIENCE = 22;
 /** Pours after which the guide gives a thought, and later the first half of the way. */
 const POUR_PATIENCE = [12, 26] as const;
 const PULL_PATIENCE = [14, 30] as const;
+const LEVER_PATIENCE = [30, 64] as const;
 
 /** Connects the player's actions with goals, puzzles, abilities and saving. */
 export class Director {
@@ -125,7 +127,7 @@ export class Director {
   readonly solar = new LightChain();
   readonly wind = new WindRings();
   readonly water = new Basins();
-  readonly tram = new Switches();
+  readonly tram = new Shunting();
   readonly vine: VineTrail;
   readonly gardens: LightGardens;
   readonly lessons = new Lessons();
@@ -300,7 +302,7 @@ export class Director {
     puzzles.solar.forEach((turn, i) => (this.solar.mirrors[i]!.turn = turn));
     this.wind.set(puzzles.wind);
     this.water.set(puzzles.water);
-    puzzles.tram.forEach((position, i) => (this.tram.points[i] = position));
+    this.tram.place(puzzles.tram);
     // The last blossom has to be touched again, because that is what solves the garden.
     this.vine.reached = Math.min(puzzles.vine, this.vine.count - 1);
   }
@@ -313,7 +315,7 @@ export class Director {
       this.wind.set(this.wind.rings.map(() => this.wind.wind));
     } else if (site === 'garden') this.vine.reached = this.vine.count;
     else if (site === 'water') this.water.set(Basins.GOAL);
-    else [1, 0, 0, 1].forEach((position, i) => (this.tram.points[i] = position));
+    else this.tram.finish();
   }
 
   private ground(x: number, z: number): number {
@@ -340,7 +342,7 @@ export class Director {
     ring('wind', 3, solar.radius * 0.75, 0.4);
     ring('wind', 1, 6, 2.2, 3);
     ring('water', 3, 2.05, 0.42);
-    ring('tram', 4, 12, 0.3);
+    ring('tram', 4, LEVER, TRACK(0) + LEVER_TURN);
     for (const { x, z, square } of DISTRICTS) {
       this.control('stop', this.controls.length, x + square * 0.6, z + 4);
     }
@@ -458,7 +460,7 @@ export class Director {
       solar: this.solar.mirrors.map(({ turn }) => turn),
       wind: [...this.wind.rings],
       water: [...this.water.levels],
-      tram: [...this.tram.points],
+      tram: this.tram.places,
       vine: this.vine.reached,
     };
     this.progress.gardens = this.gardens.save();
@@ -571,6 +573,7 @@ export class Director {
         solar: this.solar.turns > MIRROR_PATIENCE ? 1 : 0,
         water: POUR_PATIENCE.filter((pours) => this.water.pours > pours).length,
         wind: PULL_PATIENCE.filter((pulls) => this.wind.pulls > pulls).length,
+        tram: LEVER_PATIENCE.filter((pulls) => this.tram.pulls > pulls).length,
       },
       liftReady: this.awakeLifts().length > 0,
     });
@@ -646,7 +649,7 @@ export class Director {
       return index === 0 ? 'Turn the mirror' : 'Turn this mirror and the one before it';
     }
     if (site === 'water') return this.describeBasin(index);
-    if (site === 'tram') return 'Throw the switch';
+    if (site === 'tram') return this.describeWagon(index);
     if (site !== 'wind') return '';
     const pair = WindRings.PAIRS[index];
     // The lever at the mast is for everybody who has lost count.
@@ -669,12 +672,23 @@ export class Director {
       : `${name[0]!.toUpperCase()}${name.slice(1)} is full`;
   }
 
+  private describeWagon(track: number): string {
+    const { tram } = this;
+    const wagon = tram.next(track);
+    if (wagon === undefined) return 'No wagon stands on this track';
+    const name = `the ${Shunting.NAMES[wagon]} wagon`;
+    if (tram.table === undefined) return `Pull ${name} onto the turntable`;
+    if (!tram.usable(track)) return `This siding is full. Find another place for ${name}`;
+    return `Push ${name} onto ${track === Shunting.EXIT ? 'the exit track' : 'this siding'}`;
+  }
+
   /** False when the prompt of a control only explains why nothing happens. */
   get works(): boolean {
     const { target } = this;
     if (!target) return true;
     if (!('site' in target)) return this.progress.carried > 0;
     if (target.site === 'water') return this.water.usable(target.index);
+    if (target.site === 'tram') return this.tram.usable(target.index);
     return target.site !== 'tower' || this.liftRuns(target.index);
   }
 
@@ -705,8 +719,9 @@ export class Director {
     if (site === 'solar') this.solar.turn(index);
     else if (site === 'water') {
       if (!this.water.use(index)) return;
-    } else if (site === 'tram') this.tram.turn(index);
-    else if (site === 'wind') {
+    } else if (site === 'tram') {
+      if (!this.tram.use(index)) return;
+    } else if (site === 'wind') {
       if (index < 3) this.wind.pull(index);
       else this.wind.reset();
     }
@@ -727,7 +742,7 @@ export class Director {
   private isSolved(site: SiteId): boolean {
     if (site === 'solar') return this.solar.trace().solved;
     if (site === 'water') return this.water.solved;
-    if (site === 'tram') return this.tram.route().solved;
+    if (site === 'tram') return this.tram.solved;
     if (site === 'wind') return this.wind.solved;
     return this.vine.solved;
   }
@@ -745,6 +760,7 @@ export class Director {
 
   finish(site: SiteId): void {
     if (!this.progress.restore(site)) return;
+    if (site === 'tram') this.tram.finish();
     const { x, z } = siteOf(site);
     // The vine of the garden greens the whole centre.
     this.bloom.add(x, z, site === 'garden' ? GARDEN_BLOOM : SITE_BLOOM, 7);

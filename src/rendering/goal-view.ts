@@ -25,6 +25,7 @@ import { ceramic, glowing, merged, PALETTE } from './kit.ts';
 import { NEAR_LAYER } from './layers.ts';
 import { buildSeed, seedMaterial } from './seed.ts';
 import { NearInstances, NearPlaces } from './near-instances.ts';
+import type { Moving } from '../player/movers.ts';
 import { SiteView } from './site-view.ts';
 
 const UP = new Vector3(0, 1, 0);
@@ -354,6 +355,11 @@ export class GoalView {
     goals.vine.forEach((_, i) => this.vines.set(i, i < director.vine.reached, now));
 
     this.sites.refresh(now);
+  }
+
+  /** The wagons of the tram stop, which the player can bump into. */
+  get wagons(): readonly Moving[] {
+    return this.sites.shunting.bodies;
   }
 
   /** Bowls and golden rims of the stone flowers in reach. */

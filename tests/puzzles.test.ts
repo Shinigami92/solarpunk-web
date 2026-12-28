@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Basins, LightChain } from '../src/gameplay/puzzles.ts';
+import { Basins, LightChain, Shunting } from '../src/gameplay/puzzles.ts';
 
 /** Directions of the mirrors when the light reaches the tower. */
 const GOAL = [2, 0, 6, 7];
@@ -92,5 +92,105 @@ describe('basins of the water channel', () => {
       [4, 1, 3],
     ])
       expect(fewest(state)).toBeLessThan(9);
+  });
+});
+
+describe('shunting at the tram stop', () => {
+  /** Tracks where a lever is used, one pull and one push after the other. */
+  const BEST = [0, 3, 0, 1, 3, 0, 3, 0, 1, 3, 2, 3, 0, 3, 0, 3];
+  const LEVERS = [0, 1, 2, 3];
+
+  /** Every state that can be reached, with the fewest uses of a lever. */
+  const reach = (
+    from: Shunting,
+    allowed: (yard: Shunting) => boolean = () => true,
+  ): Map<string, number> => {
+    const steps = new Map([[from.places.join(), 0]]);
+    for (const [state, count] of steps) {
+      for (const lever of LEVERS) {
+        const yard = new Shunting();
+        yard.place(state.split(',').map(Number));
+        if (!yard.use(lever) || !allowed(yard)) continue;
+        const next = yard.places.join();
+        if (!steps.has(next)) steps.set(next, count + 1);
+      }
+    }
+    return steps;
+  };
+  const solved = (): Shunting => {
+    const yard = new Shunting();
+    yard.finish();
+    return yard;
+  };
+
+  it('needs sixteen levers and never gets stuck', () => {
+    const goal = solved().places.join();
+    const all = reach(new Shunting());
+    expect(all.get(goal)).toBe(16);
+    // Every state that can be reached is also reached from the goal. Moves can be taken back.
+    const back = reach(solved());
+    expect(back.size).toBe(all.size);
+    expect([...all.keys()].every((state) => back.has(state))).toBe(true);
+    for (const state of all.keys()) {
+      const yard = new Shunting();
+      expect(yard.place(state.split(',').map(Number))).toBe(true);
+      expect(LEVERS.some((lever) => yard.usable(lever))).toBe(true);
+    }
+    expect(Math.max(...back.values())).toBeLessThan(24);
+  });
+
+  it('can only be solved by whoever uses the exit track as a siding', () => {
+    // Without a wagon on the exit track that doesn't belong there
+    const tidy = reach(new Shunting(), (yard) => {
+      const exit = yard.tracks[Shunting.EXIT]!;
+      return yard.coupled === exit.length || exit.join() === '2';
+    });
+    expect(tidy.has(solved().places.join())).toBe(false);
+  });
+
+  it('forms the train', () => {
+    const yard = new Shunting();
+    for (const lever of BEST) {
+      expect(yard.solved).toBe(false);
+      expect(yard.use(lever)).toBe(true);
+    }
+    expect(yard.solved).toBe(true);
+    expect(yard.coupled).toBe(4);
+    expect(yard.pulls).toBe(16);
+    yard.reset();
+    expect(yard.places).toEqual(new Shunting().places);
+  });
+
+  it('refuses a full siding and an empty one', () => {
+    const yard = new Shunting();
+    expect(yard.usable(1)).toBe(false);
+    expect(yard.use(1)).toBe(false);
+    yard.use(0);
+    expect(yard.next(2)).toBe(3);
+    expect(yard.use(2)).toBe(false);
+    expect(yard.table).toBe(3);
+    expect(yard.pulls).toBe(1);
+    // The way back is always free.
+    expect(yard.use(0)).toBe(true);
+    expect(yard.places).toEqual(new Shunting().places);
+  });
+
+  it('only accepts places where wagons can stand', () => {
+    const yard = new Shunting();
+    const before = yard.places;
+    // Two on the same place, a gap, a full track, two on the turntable, and the switches of old saves
+    for (const places of [
+      [0, 0, 4, 12],
+      [1, 4, 8, 12],
+      [4, 5, 8, 12],
+      [16, 16, 0, 4],
+      [0, 1, 0, 0],
+      [1, 0, 0, 1],
+      [0, 1, 4],
+    ])
+      expect(yard.place(places)).toBe(false);
+    expect(yard.places).toEqual(before);
+    expect(yard.place([16, 0, 1, 12])).toBe(true);
+    expect(yard.table).toBe(0);
   });
 });

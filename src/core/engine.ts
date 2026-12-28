@@ -483,7 +483,7 @@ export async function createGame(
   // The sky port is no part of a chunk, so its plants get a key that no chunk has.
   plants.setChunk(-1, life.port.plants);
   life.birds.onScare = (place, count) => sound.audio.flutter(place, count);
-  const movers = new Movers(physics, life.vehicles);
+  const movers = new Movers(physics, [...life.vehicles, ...view.wagons]);
   const ride = new Ride(
     life.trams,
     planStations(city.plan),

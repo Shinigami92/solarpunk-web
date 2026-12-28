@@ -78,4 +78,46 @@ describe('moving vehicles', () => {
     expect(player.position.x - x).toBeGreaterThan(1.4);
     expect(player.position.x - x).toBeLessThan(2);
   });
+
+  it.each([
+    { name: 'pushes the player gently aside', wall: false, least: 0.9, most: 1.2 },
+    { name: 'passes through somebody who has no room', wall: true, least: 0.3, most: 0.6 },
+  ])('of the turntable $name', async ({ wall, least, most }) => {
+    // The vehicles of the other tests still stand in their world.
+    const empty = await Physics.create(plan);
+    const x = 470;
+    const z = 290;
+    const y = plan.height.sample(x, z);
+    const wagon = { kind: 'wagon', length: 2.62, width: 1.44, x, y, z: z - 5, angle: 0 };
+    // A tram stands so close that nobody fits between it and the wagon.
+    const tram = { kind: 'tram', length: 9.2, width: 2.5, x: x + 2.05, y, z, angle: 0 };
+    const player = new Player(empty);
+    const movers = new Movers(empty, wall ? [wagon, tram] : [wagon]);
+    player.teleport(x + 0.35, plan.height.sample(x + 0.35, z) + 0.1, z);
+    for (let i = 0; i < 30; i++) {
+      movers.update(player);
+      player.step(STEP, IDLE, 0, 0);
+    }
+    let fastest = 0;
+    for (let i = 0; i < 150; i++) {
+      wagon.z += 4 * STEP;
+      const before = { ...player.position };
+      movers.update(player);
+      player.step(STEP, IDLE, 0, 0);
+      const { x: px, y: py, z: pz } = player.position;
+      fastest = Math.max(fastest, Math.hypot(px - before.x, py - before.y, pz - before.z));
+    }
+    expect(fastest).toBeLessThan(0.12);
+    expect(Math.abs(player.position.y - y)).toBeLessThan(0.3);
+    const aside = player.position.x - x;
+    expect(aside).toBeGreaterThan(least);
+    expect(aside).toBeLessThan(most);
+    // Nobody is stuck afterwards.
+    const from = player.position.z;
+    for (let i = 0; i < 60; i++) {
+      movers.update(player);
+      player.step(STEP, { ...IDLE, moveZ: 1 }, 0, 0);
+    }
+    expect(Math.abs(player.position.z - from)).toBeGreaterThan(2);
+  });
 });

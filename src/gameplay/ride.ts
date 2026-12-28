@@ -34,7 +34,7 @@ import { clamp, lerp, smoothstep } from '../world/random.ts';
 
 /** Why no tram runs before the site is restored. */
 export const DEAD_LINE =
-  'The overhead line is dead. The switches at the Tram Stop site must be set.';
+  'The overhead line is dead. The first train at the Tram Stop site must be put together.';
 
 export interface RideEvents {
   /** Sounds of a tram near the player. `inside` is true for the one that carries them. */

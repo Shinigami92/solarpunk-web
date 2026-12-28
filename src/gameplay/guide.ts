@@ -14,7 +14,7 @@ export interface GuideState {
   /** Site whose place the player is on, if it still waits. */
   site: SiteId | undefined;
   /** How much help a riddle gives, after the player has tried it for a while without success. */
-  puzzled: { solar: number; wind: number; water: number };
+  puzzled: { solar: number; wind: number; water: number; tram: number };
   /** Light crystals that were earned, and those that can be spent. */
   riddles: number;
   crystals: number;
@@ -52,7 +52,7 @@ const PUZZLES: Record<SiteId, Objective> = {
   },
   tram: {
     title: 'Tram stop',
-    text: 'Throw the switches until the line to the city is connected.',
+    text: 'Form the train on the board. A lever pulls the front wagon of its track onto the turntable, or pushes the one there onto a track with room.',
   },
 };
 
@@ -76,6 +76,16 @@ const WIND_HELP: readonly Objective[] = [
     text: 'Take the steps of the two rings of a winch, subtract the steps of the third ring, and halve the rest. That is how often this winch has to pull. Add 8 if the result is negative.',
   },
 ];
+const TRAM_HELP: readonly Objective[] = [
+  {
+    title: 'The exit is a siding too',
+    text: 'The sun wagon has to be the first one on an empty exit track. Until then, wagons may wait there, even in the wrong order.',
+  },
+  {
+    title: 'Halfway there',
+    text: 'Try to get here: sun and wave each alone on a short siding, blossom on the long one with leaf in front of it. Now the exit track is empty.',
+  },
+];
 const MIRROR_HELP: Objective = {
   title: 'Think backwards',
   text: 'Whoever follows the light undoes their own work. Set the mirror next to the tower first, and go back from there.',
@@ -87,7 +97,8 @@ export function objective(state: GuideState): Objective | undefined {
   const { site, puzzled } = state;
   const thought =
     (site === 'water' && WATER_HELP[puzzled.water - 1]) ||
-    (site === 'wind' && WIND_HELP[puzzled.wind - 1]);
+    (site === 'wind' && WIND_HELP[puzzled.wind - 1]) ||
+    (site === 'tram' && TRAM_HELP[puzzled.tram - 1]);
   if (thought) return { ...thought, stays: true };
   if (state.site) {
     return {

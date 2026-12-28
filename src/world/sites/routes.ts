@@ -118,31 +118,44 @@ export const waterRoutes: readonly Route[] = [
   { id: 'g1>g3', points: straight(G1, near(G1, G3, 3.6), 4) },
 ];
 
-export const SWITCH = (i: number): number => 0.3 + (i / 4) * TAU;
-const [S0, S1, S2, S3] = [0, 1, 2, 3].map((i) => polar(12, SWITCH(i))) as [
-  Point,
-  Point,
-  Point,
-  Point,
-];
 /** Where the line leaves for the avenue. */
 export const EXIT = 2.36 - TAU;
-/** From switch to switch, named like the ways in the puzzle. */
-export const tramRoutes: readonly Route[] = [
-  { id: 'in', points: smooth([[15.9, 1.4], [13.8, 2.8], S0], 6) },
-  { id: 's0>s1', points: around(12, SWITCH(0), SWITCH(1), 20) },
-  { id: 's0>s2', points: straight(S0, S2, 12) },
-  { id: 's1>s3', points: straight(S1, S3, 12) },
-  { id: 's2>s3', points: around(12, SWITCH(2), SWITCH(3), 20) },
-  { id: 's1>end', points: straight(S1, polar(15.3, SWITCH(1)), 3) },
-  { id: 's2>end', points: straight(S2, polar(9.2, SWITCH(2) - 0.22), 3) },
-  { id: 's3>end', points: straight(S3, polar(15.3, SWITCH(3) + 0.12), 3) },
-  {
-    id: 's3>stop',
-    points: [
-      ...smooth([S3, polar(13.4, SWITCH(3) - TAU - 0.24), polar(14.8, SWITCH(3) - TAU - 0.62)], 8),
-      ...around(14.8, SWITCH(3) - TAU - 0.7, EXIT + 0.35, 30),
-      ...smooth([polar(14.8, EXIT + 0.3), polar(15.2, EXIT + 0.12), polar(16.4, EXIT)], 6),
-    ],
-  },
-];
+/**
+ * Tram stop: tracks like the rays of a star around a turntable. The first one has room for two
+ * wagons, the next two for one, and the last one is the exit, where the engine waits for its train.
+ */
+export const TRACK = (i: number): number => EXIT - ((3 - i) / 4) * TAU;
+export const YARD = {
+  /** Radius of the turntable. */
+  table: 2.05,
+  /** Distance between two wagons that stand one behind the other. */
+  pitch: 2.75,
+  /** Distances from the turntable to the last place of each track, and to the end of the rails. */
+  last: [9.7, 7.3, 7.3, 12.2],
+  end: [11.4, 9, 9, 17.1],
+  /** Place of the engine on the exit track. */
+  engine: 14.98,
+  /** Half the distance between two rails. */
+  gauge: 0.45,
+  /** Height of the overhead line above the terrace. */
+  wire: 4.2,
+} as const;
+/** Distance from the turntable to a place, counted from the end of its track. */
+export const slotAt = (track: number, place: number): number =>
+  YARD.last[track]! - place * YARD.pitch;
+/** Levers stand beside the tracks, close to the turntable. */
+export const LEVER = 4.15;
+export const LEVER_TURN = 0.5;
+/** Small desks to the right of the levers. They show the finished train too. */
+export const DESKS = [0, 1, 2, 3].map((i) => {
+  const angle = TRACK(i) + LEVER_TURN;
+  const [c, s] = [Math.cos(angle), Math.sin(angle)];
+  return { x: c * (LEVER + 0.12) + s * 0.68, z: s * (LEVER + 0.12) - c * 0.68, angle };
+});
+/** Between the exit and the first siding: the picture of the finished train. */
+export const PLAN = { r: 8.4, angle: TRACK(0) - TAU / 8 } as const;
+/** The rails from the turntable to the end of each track. */
+export const tramRoutes: readonly Route[] = YARD.end.map((end, i) => ({
+  id: `track-${i}`,
+  points: straight(polar(YARD.table + 0.12, TRACK(i)), polar(end, TRACK(i)), 14),
+}));

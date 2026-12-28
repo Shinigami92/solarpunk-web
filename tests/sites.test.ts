@@ -18,7 +18,9 @@ import {
   CLAMPS,
   HEAD_CONTROL,
   SOLAR_NODES,
-  SWITCH,
+  LEVER,
+  LEVER_TURN,
+  TRACK,
   tramRoutes,
   VALVES,
   waterRoutes,
@@ -112,7 +114,9 @@ describe('plan of the sites', () => {
     expect(sites.map(({ kind }) => kind)).toEqual(SITES.map(({ id }) => `${id}site`));
     const { furniture: _, ...rest } = plan;
     const again = planSites(rest);
-    expect(again).toEqual(plan.furniture.slice(-again.length));
+    // The things on the beach come after them.
+    const first = plan.furniture.findIndex(({ kind }) => kind === again[0]!.kind);
+    expect(plan.furniture.slice(first, first + again.length)).toEqual(again);
     // The plan travels to the worker as a message.
     expect(structuredClone(again)).toEqual(again);
     for (const { x, y, z } of sites) expect(y).toBeCloseTo(plan.height.sample(x, z), 5);
@@ -129,7 +133,10 @@ describe('plan of the sites', () => {
       ...[0, 1, 2, 3].map((i) => off(at('solar', i), SOLAR_NODES[i + 1]!)),
       ...[0, 1, 2].map((i) => off(at('water', i), VALVES[i]!)),
       ...[0, 1, 2, 3].map((i) =>
-        off(at('tram', i), [Math.cos(SWITCH(i)) * 12, Math.sin(SWITCH(i)) * 12]),
+        off(at('tram', i), [
+          Math.cos(TRACK(i) + LEVER_TURN) * LEVER,
+          Math.sin(TRACK(i) + LEVER_TURN) * LEVER,
+        ]),
       ),
       ...CLAMPS.map((a, i) => off(at('wind', i), [Math.cos(a) * CLAMP, Math.sin(a) * CLAMP])),
       off(at('wind', 3), HEAD_CONTROL),

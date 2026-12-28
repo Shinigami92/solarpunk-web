@@ -70,7 +70,13 @@ for (const seed of street) {
     window.debugGame!.look(Math.PI / 2);
   }, seed);
   await page.keyboard.down('KeyW');
-  await page.waitForTimeout(900);
+  // On a busy computer the walk takes longer.
+  const wanted = street.indexOf(seed) + 1;
+  await page
+    .waitForFunction((n) => window.debugGame!.progress().seeds.length >= n, wanted, {
+      timeout: 4000,
+    })
+    .catch(() => {});
   await page.keyboard.up('KeyW');
 }
 check('collecting seeds by walking', (await progress()).seeds.length >= 3);
@@ -139,7 +145,8 @@ check('wind turbine', (await progress()).sites.includes('wind'));
 // Seven pours: open one basin, then choose where its water runs.
 for (const basin of '01122012011220'.split('')) await use(`water-${basin}`);
 check('water channel', (await progress()).sites.includes('water'));
-for (const id of ['tram-0', 'tram-3']) await use(id);
+// Eight moves: pull a wagon onto the turntable, then push it onto another track.
+for (const track of '0301303013230303'.split('')) await use(`tram-${track}`);
 check('tram stop', (await progress()).sites.includes('tram'));
 const ground = await page.evaluate(() => window.debugGame!.state().position.y);
 for (const { x, y, z } of vine) {

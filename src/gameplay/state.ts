@@ -1,5 +1,5 @@
 import { isMotif, type MotifId } from './postcards.ts';
-import { Basins, WindRings } from './puzzles.ts';
+import { Basins, Shunting, WindRings } from './puzzles.ts';
 import {
   DISTRICTS,
   LIGHT_GARDENS,
@@ -82,12 +82,14 @@ function puzzleState(value: Partial<PuzzleState> | undefined): PuzzleState | und
   // Older saves hold the four sluices that were here before the basins.
   const levels = positions(value?.water, 3, 9);
   const water = levels && Basins.valid(levels) ? levels : [Basins.SIZES[0], 0, 0];
-  const tram = positions(value?.tram, 4, 2);
+  // Older saves hold four switches. Two wagons can't stand on one place, so they start again.
+  const yard = new Shunting();
+  yard.place(positions(value?.tram, 4, Shunting.TABLE + 1) ?? []);
   const [vine] = positions([value?.vine], 1, 100) ?? [];
-  if (!solar || !tram || vine === undefined) {
+  if (!solar || vine === undefined) {
     return undefined;
   }
-  return { solar, wind, water, tram, vine };
+  return { solar, wind, water, tram: yard.places, vine };
 }
 
 const numbers = (value: unknown, limit: number): number[] =>

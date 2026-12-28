@@ -197,7 +197,7 @@ export class Shunting {
   private static readonly START = [[0, 3], [], [1], [2]] as const;
   private static readonly GOAL = [[], [], [], [0, 1, 2, 3]] as const;
   /** Stands for the turntable in a list of places. */
-  private static readonly TABLE = 16;
+  static readonly TABLE = 16;
   /** Wagons on each track, from its far end to the turntable. */
   tracks: number[][] = Shunting.START.map((wagons) => [...wagons]);
   /** The wagon on the turntable. */
@@ -283,39 +283,6 @@ export class Shunting {
 
   get solved(): boolean {
     return this.coupled === Shunting.NAMES.length;
-  }
-}
-
-/** Tram stop: switches that connect the overhead line from the depot to the stop. */
-export class Switches {
-  /** Where each switch leads for both of its positions. */
-  private static readonly NEXT = [
-    ['s1', 's2'],
-    ['end', 's3'],
-    ['s3', 'end'],
-    ['end', 'stop'],
-  ] as const;
-  readonly points = [0, 0, 0, 0];
-
-  reset(): void {
-    this.points.fill(0);
-  }
-
-  turn(index: number): void {
-    if (index in this.points) this.points[index] = 1 - this.points[index]!;
-  }
-
-  /** Switches that carry power, in order. */
-  route(): { powered: number[]; solved: boolean } {
-    const powered: number[] = [];
-    let at = 0;
-    for (;;) {
-      powered.push(at);
-      const next = Switches.NEXT[at]![this.points[at]!]!;
-      if (next === 'stop') return { powered, solved: true };
-      if (next === 'end') return { powered, solved: false };
-      at = Number(next[1]);
-    }
   }
 }
 

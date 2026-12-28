@@ -1,7 +1,7 @@
 import type { Vec3 } from '../surface.ts';
 import type { Draft } from '../towers/draft.ts';
 import { boards, brass, cells, coolLine, glow, shell, warmLine } from '../street/kinds.ts';
-import { bolt, boltRing, fine, slab } from '../street/craft.ts';
+import { bolt, boltRing, fine, plank, slab } from '../street/craft.ts';
 import { ball, disc, hoop, lathe, TAU, pole } from '../street/shapes.ts';
 import {
   band,
@@ -21,16 +21,22 @@ import {
   type Site,
 } from './common.ts';
 import { roundBench, stand } from './details.ts';
-import { EXIT, SWITCH, tramRoutes } from './routes.ts';
+import { EXIT, LEVER, LEVER_TURN, PLAN, slotAt, TRACK, tramRoutes, YARD } from './routes.ts';
 
-/** Half the distance between two rails. */
-const GAUGE = 0.62;
+const GAUGE = YARD.gauge;
 /** The hall opens to the west, where the avenue passes. */
 const HALL = { from: -1.02, to: 0.98, ribs: 11 } as const;
 const PLATFORM = LIFT + 0.28;
 /** One step on each side of the platform. */
 const HALFWAY = LIFT + 0.14;
-export const SIGNAL = 5.1;
+/** Places in one line from the turntable outwards, one for each wagon that fits. */
+const PLACES = [2, 1, 1, 4] as const;
+/** Distances from the turntable to the masts that hold the overhead line. */
+const MASTS = [12.6, 10.2, 10.2] as const;
+/** Lanterns at the end of each track, above the overhead line. */
+export const LANTERNS = [...MASTS.map((r) => r - 1.1), 15.6] as const;
+/** Lower edge and size of the picture of the train. */
+export const BOARD = { low: 2.35, high: 1.35, half: 2.75 } as const;
 
 /** Curve of a rib. It rises at the rim and reaches over the tracks. */
 const rib = (a: number, t: number): readonly [r: number, y: number] => {
@@ -49,6 +55,9 @@ const onHall = (u: number, t: number, lift = 0): Vec3 => {
   const [r, y] = rib(a, t);
   return [Math.cos(a) * r, y + lift, Math.sin(a) * r];
 };
+
+/** The ring of the overhead line above the turntable, and the tip of the roof that feeds it. */
+export const CROWN = { r: 0.9, tip: onHall(0.51, 1, -0.2) } as const;
 
 /** Half shell of ribs, glass and solar leaves over the platform. */
 function hall(d: Draft): void {
@@ -220,7 +229,7 @@ function platform(d: Draft): void {
 
 /** Springs, plates and screws of a buffer at the end of a track. The track comes from the back. */
 function buffer(d: Draft): void {
-  for (const z of [-0.5, 0.5]) {
+  for (const z of [-0.36, 0.36]) {
     d.use('iron', [1.3, 1.35, 1.4], 0.15, 0.4);
     d.tube(
       [
@@ -268,172 +277,271 @@ function buffer(d: Draft): void {
     }
 }
 
-/** Clips with a screw on both sides of the rails. */
-function railClips(d: Draft, points: readonly Vec3[]): void {
-  d.use('iron', [0.55, 0.6, 0.6], 0.3, 0.4);
-  let next = 0.4;
-  let run = 0;
-  for (let i = 1; i < points.length; i++) {
-    const [ax, , az] = points[i - 1]!;
-    const [bx, , bz] = points[i]!;
-    const l = Math.hypot(bx - ax, bz - az);
-    const c = (bx - ax) / l;
-    const s = (bz - az) / l;
-    for (; next < run + l; next += 0.9) {
-      const t = next - run;
-      for (const side of [-GAUGE, GAUGE])
-        for (const e of [-0.085, 0.085]) {
-          const x = ax + c * t - s * (side + e);
-          const z = az + s * t + c * (side + e);
-          fine(d, () => {
-            d.block(x, LIFT, z, 0.045, LIFT + 0.026, 0.025, Math.atan2(s, c));
-            bolt(d, [x, LIFT + 0.026, z], [0, 1, 0], 0.014);
-          });
-        }
-    }
-    run += l;
-  }
-}
-
-/** Mast that holds a signal lantern exactly above a switch. */
-function signal(d: Draft, a: number, hanging: boolean): void {
-  const c = Math.cos(a);
-  const s = Math.sin(a);
-  const at = (r: number, y: number): Vec3 => [c * r, y, s * r];
-  shell(d);
-  // The first lantern hangs from the roof of the hall.
-  if (hanging) {
-    const [x, , z] = at(12, 0);
-    d.tube(
-      [
-        [x, LIFT + SIGNAL + 0.5, z],
-        [x, LIFT + 8.9, z],
-      ],
-      0.05,
-      4,
-    );
-  } else {
-    const n = d.by(14, 6, 3, 2);
-    d.tube(
-      Array.from({ length: n + 1 }, (_, i) => {
-        const t = i / n;
-        const r = 16.1 - 4.1 * t ** 2.4;
-        return at(r, LIFT + (SIGNAL + 1.1) * Math.sin((Math.PI / 2) * t) ** 0.9);
-      }),
-      (t) => 0.17 - 0.1 * t,
-      d.by(7, 4, 3, 3),
-    );
-    const [x, , z] = at(16.1, 0);
-    if (d.lod < 2)
-      lathe(
-        d,
-        x,
-        z,
-        [
-          [0.42, LIFT - 0.02],
-          [0.38, LIFT + 0.12],
-          [0.18, LIFT + 0.36],
-        ],
-        d.by(22, 7, 4, 4),
-      );
-    if (d.lod === 0) boltRing(d, x, LIFT + 0.12, z, 0.35, 6, 0.024, a);
-  }
+/** Tapered foot of a mast, bolted to the paving. */
+function footOf(d: Draft, x: number, z: number, turn: number): void {
   if (d.lod > 1) return;
-  brass(d);
-  const [tx, , tz] = at(12, 0);
-  d.tube(
-    [
-      [tx, LIFT + SIGNAL + 1.1, tz],
-      [tx, LIFT + SIGNAL + 0.45, tz],
-    ],
-    0.03,
-    4,
-  );
   lathe(
     d,
-    tx,
-    tz,
+    x,
+    z,
     [
-      // The shade is closed from below.
-      [0.05, LIFT + SIGNAL + 0.32],
-      [0.52, LIFT + SIGNAL + 0.28],
-      [0.4, LIFT + SIGNAL + 0.42],
-      [0.05, LIFT + SIGNAL + 0.52],
+      [0.36, LIFT - 0.02],
+      [0.34, LIFT + 0.07],
+      [0.2, LIFT + 0.12],
+      [0.14, LIFT + 0.36],
+    ],
+    d.by(20, 7, 4, 4),
+  );
+  if (d.lod === 0) boltRing(d, x, LIFT + 0.075, z, 0.28, 6, 0.022, turn);
+}
+
+/** Shade above a lantern. It is closed from below. */
+function shade(d: Draft, x: number, z: number): void {
+  brass(d);
+  lathe(
+    d,
+    x,
+    z,
+    [
+      [0.04, LIFT + YARD.wire + 0.42],
+      [0.36, LIFT + YARD.wire + 0.4],
+      [0.27, LIFT + YARD.wire + 0.52],
+      [0.04, LIFT + YARD.wire + 0.6],
     ],
     d.by(20, 8, 4, 4),
   );
 }
 
+/** Mast at the end of a siding. Its arm reaches over the buffer and holds the line. */
+function mast(d: Draft, i: number): void {
+  const a = TRACK(i);
+  const c = Math.cos(a);
+  const s = Math.sin(a);
+  const at = (r: number, y: number): Vec3 => [c * r, LIFT + y, s * r];
+  const [foot, tip] = [MASTS[i]!, LANTERNS[i]!];
+  shell(d);
+  const n = d.by(14, 6, 3, 2);
+  d.tube(
+    Array.from({ length: n + 1 }, (_, k) => {
+      const t = k / n;
+      return at(
+        foot + 0.25 * Math.sin(Math.PI * t) - (foot - tip) * t ** 2.6,
+        (YARD.wire + 0.62) * Math.sin((Math.PI / 2) * t) ** 0.85,
+      );
+    }),
+    (t) => 0.13 - 0.085 * t,
+    d.by(8, 4, 3, 3),
+  );
+  footOf(d, c * foot, s * foot, a);
+  if (d.lod > 1) return;
+  shade(d, c * tip, s * tip);
+  if (d.lod > 0) return;
+  // Insulators between the arm and the line
+  d.use('ceramic', [0.5, 0.26, 0.16], 0.05, 0.4);
+  lathe(
+    d,
+    c * (tip + 0.45),
+    s * (tip + 0.45),
+    [0, 1, 2, 3, 4, 5].map(
+      (k) => [k % 2 ? 0.035 : 0.075, LIFT + YARD.wire + 0.02 + k * 0.07] as const,
+    ),
+    12,
+  );
+}
+
+/** Rails with a foot and a head on dark sleepers, a bed that lies level with the paving. */
+function track(d: Draft, i: number): void {
+  const a = TRACK(i);
+  const c = Math.cos(a);
+  const s = Math.sin(a);
+  const at = (r: number, side: number, y: number): Vec3 => [
+    c * r - s * side,
+    LIFT + y,
+    s * r + c * side,
+  ];
+  const { points } = tramRoutes[i]!;
+  const [from, to] = [YARD.table + 0.1, YARD.end[i]!];
+  d.use('slate', [0.36, 0.42, 0.48], 0.15, 0.4);
+  ribbon(d, points, GAUGE + 0.42, 0.01);
+  brass(d);
+  for (const side of [-1, 1]) ribbon(d, points, 0.025, 0.014, side * (GAUGE + 0.45));
+  if (d.lod === 0) {
+    // Sleepers of old oak, a little different from each other
+    const count = Math.floor((to - from) / 0.62);
+    for (let k = 0; k < count; k++) {
+      const r = from + 0.35 + k * 0.62;
+      const tone = 0.62 + ((k * 7 + i * 3) % 5) * 0.06;
+      d.use('timber', [1.02 * tone, 0.84 * tone, 0.68 * tone], 0.3, ((k * 5) % 9) / 9);
+      const half = GAUGE + 0.3;
+      plank(d, at(r, -half, 0.008), at(r, half, 0.008), 0.24, 0.03, [0, 1, 0], {
+        bevel: 0,
+        shift: k * 0.37 + i,
+      });
+    }
+  }
+  d.use('iron', [1.5, 1.55, 1.6], 0.02, 0.4);
+  for (const side of [-GAUGE, GAUGE]) {
+    if (d.lod > 0) {
+      ribbon(d, points, 0.035, 0.05, side);
+      continue;
+    }
+    plank(d, at(from, side, 0.036), at(to, side, 0.036), 0.05, 0.05, [0, 1, 0], { bevel: 0.01 });
+  }
+}
+
+/** Corners in the paving show how many wagons fit on a track. */
+function places(d: Draft, i: number): void {
+  const a = TRACK(i);
+  const c = Math.cos(a);
+  const s = Math.sin(a);
+  brass(d);
+  const strip = (r: number, side: number, along: number, wide: number): void =>
+    d.block(c * r - s * side, LIFT, s * r + c * side, along, LIFT + 0.013, wide, a);
+  for (let k = 0; k < PLACES[i]!; k++) {
+    const middle = slotAt(i, k);
+    for (const e of [-1, 1])
+      for (const side of [-1, 1]) {
+        strip(middle + e * 1.12, side * 1.02, 0.17, 0.022);
+        strip(middle + e * 1.27, side * 0.93, 0.022, 0.112);
+      }
+  }
+}
+
+/** Frame of the enamel board with the picture of the train, on two bent stems. */
+function planBoard(d: Draft): void {
+  const { low, high, half } = BOARD;
+  shell(d);
+  for (const side of [-1, 1]) {
+    const z = side * (half - 0.35);
+    const n = d.by(10, 5, 3, 2);
+    d.tube(
+      Array.from({ length: n + 1 }, (_, k): Vec3 => {
+        const t = k / n;
+        return [0.16 * (1 - t) ** 1.6, t * (low + 0.06), z];
+      }),
+      (t) => 0.085 - 0.03 * t,
+      d.by(8, 4, 3, 3),
+    );
+    if (d.lod === 0) {
+      lathe(
+        d,
+        0.16,
+        z,
+        [
+          [0.24, -0.02],
+          [0.23, 0.05],
+          [0.12, 0.09],
+          [0.09, 0.24],
+        ],
+        18,
+      );
+      boltRing(d, 0.16, 0.052, z, 0.19, 5, 0.018);
+    }
+  }
+  // Round tubes at the edge, with small balls on the corners
+  const edge = (z0: number, y0: number, z1: number, y1: number): void =>
+    d.tube(
+      [
+        [0, y0, z0],
+        [0, y1, z1],
+      ],
+      0.05,
+      d.by(8, 4, 3, 3),
+    );
+  edge(-half, low, half, low);
+  edge(-half, low + high, half, low + high);
+  for (const z of [-half, half]) {
+    edge(z, low, z, low + high);
+    if (d.lod < 2) for (const y of [low, low + high]) ball(d, 0, y, z, 0.075, d.by(10, 6, 4, 4));
+  }
+  if (d.lod > 0) return;
+  // A small roof of solar cells keeps the rain off and feeds the lamps.
+  cells(d, 0.3);
+  plank(
+    d,
+    [0, low + high + 0.27, -half - 0.1],
+    [0, low + high + 0.27, half + 0.1],
+    0.6,
+    0.03,
+    [0.25, 1, 0],
+  );
+  brass(d);
+  for (const z of [-half + 0.4, 0, half - 0.4])
+    d.tube(
+      [
+        [0, low + high, z],
+        [0, low + high + 0.25, z],
+      ],
+      0.02,
+      6,
+    );
+}
+
 export const tram: Site = {
   draw(stage) {
     const { d, rng, spot } = stage;
-    terrace(d, stage.reach, [PALE, SAND, PALE, DUSK, PALE], [10, 9.8, 3.2, 3]);
+    terrace(d, stage.reach, [PALE, SAND, PALE, DUSK, PALE], [12.9, 12.7, 3.1, 2.62]);
     if (d.lod < 2) {
-      // Star in the middle, where both long tracks cross
-      for (let k = 0; k < 8; k++) {
-        lay(d, k % 2 ? SAND : SEA, 0.2 + k * 0.07);
-        const a = 0.3 + ((k + 0.5) / 8) * TAU;
-        ribbon(
-          d,
-          Array.from({ length: d.by(19, 6, 1, 1) }, (_, i): Vec3 => {
-            const r = 3.4 + 6 * (i / (d.by(19, 6, 1, 1) - 1));
-            return [Math.cos(a) * r, LIFT + 0.004, Math.sin(a) * r];
-          }),
-          (t) => 0.04 + 0.85 * Math.sin(Math.PI * t) ** 0.8,
-        );
-      }
-      const beds = tramRoutes.filter(({ id }) => id !== 'in');
-      for (const { points } of beds) {
-        d.use('slate', [0.36, 0.42, 0.48], 0.15, 0.4);
-        ribbon(d, points, GAUGE + 0.3, 0.01);
-      }
-      for (const { points } of beds) {
-        d.use('iron', [1.5, 1.55, 1.6], 0.02, 0.4);
-        for (const side of [-GAUGE, GAUGE]) ribbon(d, points, 0.055, 0.022, side);
-      }
-      for (const { points } of tramRoutes) {
-        d.use('slate', [0.16, 0.2, 0.24], 0.05, 0.4);
-        ribbon(d, points, 0.2, 0.016);
+      // Leaves of a star between the tracks
+      for (let k = 0; k < 4; k++) {
+        const a = TRACK(k) + TAU / 8;
+        for (const [turn, from, to, wide, tone] of [
+          [0, 5.4, 12.2, 1.05, SEA],
+          [0.3, 5.6, 10.4, 0.5, SAND],
+          [-0.3, 5.6, 10.4, 0.5, SAND],
+        ] as const) {
+          lay(d, tone, 0.2 + k * 0.07);
+          const steps = d.by(18, 6, 1, 1);
+          ribbon(
+            d,
+            Array.from({ length: steps + 1 }, (_, i): Vec3 => {
+              const r = from + ((to - from) * i) / steps;
+              const bent = a + turn * (0.75 + 0.25 * (i / steps));
+              return [Math.cos(bent) * r, LIFT + 0.004, Math.sin(bent) * r];
+            }),
+            (t) => 0.03 + wide * Math.sin(Math.PI * t) ** 0.8,
+          );
+        }
       }
       for (const i of [0, 1, 2, 3]) {
-        const a = SWITCH(i);
-        const [x, z] = [Math.cos(a) * 12, Math.sin(a) * 12];
-        brass(d);
-        band(
-          d,
-          [
-            [1.5, LIFT + 0.028],
-            [1.4, LIFT + 0.028],
-          ],
-          d.by(36, 14, 4, 4),
-          0,
-          TAU,
-          x,
-          z,
-        );
+        track(d, i);
+        if (d.lod === 0) places(d, i);
       }
-      // Buffers stop the tracks that lead nowhere.
-      for (const { id, points } of beds) {
-        if (!id.endsWith('end')) continue;
-        const [x, , z] = points.at(-1)!;
-        const [bx, , bz] = points.at(-2)!;
-        const a = Math.atan2(z - bz, x - bx);
+      // Edge of the pit in which the turntable lies
+      d.use('iron', [0.5, 0.55, 0.55], 0.3, 0.4);
+      band(
+        d,
+        [
+          [2.36, LIFT + 0.012],
+          [2.33, LIFT + 0.03],
+          [YARD.table + 0.06, LIFT + 0.03],
+          [YARD.table + 0.05, LIFT - 0.05],
+        ],
+        d.by(64, 24, 8, 6),
+      );
+      if (d.lod === 0) boltRing(d, 0, LIFT + 0.03, 0, 2.22, 24, 0.022);
+      // Buffers stop the sidings.
+      for (const i of [0, 1, 2]) {
+        const a = TRACK(i);
+        const [x, z] = [Math.cos(a) * YARD.end[i]!, Math.sin(a) * YARD.end[i]!];
         d.use('ceramic', [1, 0.42, 0.34], 0.1, 0.3);
         d.block(x, LIFT + 0.42, z, 0.09, LIFT + 0.78, 0.72, a, true);
         d.use('iron', [0.8, 0.84, 0.88], 0.2, 0.3);
-        for (const side of [-0.5, 0.5])
-          d.block(x - Math.sin(a) * side, LIFT, z + Math.cos(a) * side, 0.16, LIFT + 0.45, 0.08, a);
+        for (const side of [-0.36, 0.36])
+          d.block(x - Math.sin(a) * side, LIFT, z + Math.cos(a) * side, 0.16, LIFT + 0.45, 0.07, a);
         if (d.lod === 0) buffer(spot(x, z, a));
       }
-      if (d.lod === 0) for (const { points } of beds) railClips(d, points);
     }
     hall(d);
     platform(d);
+    for (const i of [0, 1, 2]) mast(d, i);
+    if (d.lod < 2) shade(d, Math.cos(EXIT) * LANTERNS[3]!, Math.sin(EXIT) * LANTERNS[3]!);
     for (const i of [0, 1, 2, 3]) {
-      const a = SWITCH(i);
-      signal(d, a, i === 0);
-      stand(spot(Math.cos(a) * 12, Math.sin(a) * 12, a, LIFT + 0.02), 'track', 0.2 + i * 0.2);
+      const a = TRACK(i) + LEVER_TURN;
+      const [x, z] = [Math.cos(a) * LEVER, Math.sin(a) * LEVER];
+      stand(spot(x, z, a, LIFT + 0.02), 'track', 0.2 + i * 0.2);
     }
+    planBoard(spot(Math.cos(PLAN.angle) * PLAN.r, Math.sin(PLAN.angle) * PLAN.r, PLAN.angle));
     // Gate through which the line leaves for the avenue
     const c = Math.cos(EXIT);
     const s = Math.sin(EXIT);
@@ -512,8 +620,18 @@ export const tram: Site = {
       b.add(Math.cos(a) * 15.45, Math.sin(a) * 15.45, 0.26, 1.35, 0, PLATFORM + 0.46, true, a);
       b.add(Math.cos(a) * 15.75, Math.sin(a) * 15.75, 0.08, 1.35, 0, PLATFORM + 0.95, false, a);
     }
-    for (const i of [1, 2, 3])
-      b.add(Math.cos(SWITCH(i)) * 16.1, Math.sin(SWITCH(i)) * 16.1, 0.17, 0.17, 0, 4.6);
+    for (const i of [0, 1, 2]) {
+      const a = TRACK(i);
+      const [x, z] = [Math.cos(a), Math.sin(a)];
+      b.add(x * MASTS[i]!, z * MASTS[i]!, 0.14, 0.14, 0, 4.2, false, a);
+      b.add(x * YARD.end[i]!, z * YARD.end[i]!, 0.12, 0.7, 0, LIFT + 0.78, false, a);
+    }
+    for (const side of [-1, 1]) {
+      const [c, s] = [Math.cos(PLAN.angle), Math.sin(PLAN.angle)];
+      const z = side * (BOARD.half - 0.35);
+      const x = PLAN.r + 0.2;
+      b.add(c * x - s * z, s * x + c * z, 0.1, 0.1, 0, LIFT + BOARD.low, false, PLAN.angle);
+    }
     for (const sign of [-1, 1])
       b.add(
         Math.cos(EXIT) * 15.6 - Math.sin(EXIT) * sign * 2.3,
@@ -525,12 +643,6 @@ export const tram: Site = {
         false,
         EXIT,
       );
-    for (const { id, points } of tramRoutes) {
-      if (!id.endsWith('end')) continue;
-      const [x, , z] = points.at(-1)!;
-      const [bx, , bz] = points.at(-2)!;
-      b.add(x, z, 0.12, 0.7, 0, LIFT + 0.78, false, Math.atan2(z - bz, x - bx));
-    }
     b.add(...CLOCK, 0.1, 0.1, 0, LIFT + 3.4);
     for (const [r0, r1, from, to] of BEDS) bedShape(b, r0, r1, from, to);
   },

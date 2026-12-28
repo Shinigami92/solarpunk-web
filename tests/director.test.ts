@@ -70,7 +70,7 @@ function solveSites({ director, at }: ReturnType<typeof setup>): void {
   }
   for (const winch of [0, 0, 1, 1, 1, 2]) press(`wind-${winch}`);
   for (const pour of POURS) for (const basin of pour) press(`water-${basin}`);
-  for (const point of [0, 3]) press(`tram-${point}`);
+  for (const track of [0, 3, 0, 1, 3, 0, 3, 0, 1, 3, 2, 3, 0, 3, 0, 3]) press(`tram-${track}`);
   for (const blossom of goals.vine) at(blossom);
 }
 
@@ -147,7 +147,7 @@ describe('director', () => {
     expect(director.solar.trace().solved).toBe(true);
     expect(director.wind.solved).toBe(true);
     expect(director.water.solved).toBe(true);
-    expect(director.tram.route().solved).toBe(true);
+    expect(director.tram.solved).toBe(true);
     expect(director.vine.solved).toBe(true);
     expect(director.bloom.at(700, 700)).toBeGreaterThan(0.9);
   });
@@ -172,7 +172,9 @@ describe('director', () => {
     expect(next.director.wind.rings).toEqual([4, 1, 2]);
     expect(next.director.solar.mirrors[1]!.turn).toBe(director.solar.mirrors[1]!.turn);
     expect(next.director.water.levels).toEqual([3, 5, 0]);
-    expect(next.director.tram.points).toEqual([1, 0, 0, 0]);
+    // The blossom wagon stands on the turntable.
+    expect(next.director.tram.tracks).toEqual([[0], [], [1], [2]]);
+    expect(next.director.tram.table).toBe(3);
     expect(next.director.vine.reached).toBe(4);
     for (const blossom of goals.vine.slice(4)) next.at(blossom);
     expect(next.log).toContain('solved garden vines');

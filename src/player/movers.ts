@@ -29,6 +29,10 @@ interface Mover {
 }
 
 const TRAM_HEIGHT = 3.4;
+/** The small wagons of the turntable at the tram stop. */
+const WAGON_HEIGHT = 2.05;
+/** How far a wagon pushes the player aside in one frame. */
+const NUDGE = 0.09;
 const NEAR = 60;
 /** Colliders of distant vehicles wait below the world. */
 const AWAY = { x: 0, y: -900, z: 0 };
@@ -49,6 +53,10 @@ function shapeOf({ kind, length, width }: Moving): { desc: ColliderDesc; up: num
   if (kind === 'tram') {
     const desc = ColliderDesc.cuboid(width / 2, TRAM_HEIGHT / 2, length / 2);
     return { desc, up: TRAM_HEIGHT / 2 };
+  }
+  if (kind === 'wagon') {
+    const desc = ColliderDesc.cuboid(width / 2, WAGON_HEIGHT / 2, length / 2);
+    return { desc, up: WAGON_HEIGHT / 2 };
   }
   if (kind !== 'airship') return undefined;
   const points: number[] = [];
@@ -79,6 +87,20 @@ function makeRoom({ vehicle: { width, length }, x, y, z, angle }: Mover, player:
   if (miss < 0.01) return;
   const side = (across < 0 ? -1 : 1) * (miss + 0.02);
   player.shift(side * cos, 0, -side * sin);
+}
+
+/** Whether a wagon rolls through the player. Leaning against a standing one does not count. */
+function rollsInto({ vehicle, x, y, z, angle }: Mover, { position }: Player): number {
+  const above = position.y - y;
+  if (above > WAGON_HEIGHT - 0.25 || above < -BODY.height) return 0;
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  const dx = position.x - x;
+  const dz = position.z - z;
+  const across = dx * cos - dz * sin;
+  const miss = vehicle.width / 2 + BODY.radius - Math.abs(across);
+  const ahead = vehicle.length / 2 + BODY.radius - Math.abs(dx * sin + dz * cos);
+  return miss < 0.03 || ahead < 0.03 ? 0 : (across < 0 ? -1 : 1) * Math.min(miss, NUDGE);
 }
 
 /** Lets the player bump into trams and airships, stand on them and travel along. */
@@ -150,6 +172,16 @@ export class Movers {
       mover.z = v.z;
       mover.angle = angle;
       if (v.kind === 'tram' && !inside && collider.handle !== below) makeRoom(mover, player);
+      const side = v.kind === 'wagon' ? rollsInto(mover, player) : 0;
+      if (side === 0) continue;
+      // It pushes the player gently aside, as far as there is room, and isn't solid meanwhile. So
+      // nobody is ever caught between a wagon and a wall.
+      collider.setTranslation(AWAY);
+      this.physics.refresh();
+      const { grounded, movement } = this.physics;
+      this.physics.move(side * Math.cos(angle), 0, -side * Math.sin(angle));
+      this.physics.grounded = grounded;
+      player.shift(movement.x, 0, movement.z);
     }
     this.physics.refresh();
     return turn;
