@@ -5,6 +5,8 @@ import type { PlannedStreet } from '../plan/plan.ts';
 import type { WaterField } from '../plan/streets.ts';
 import type { SurfaceBuilder, Vec3 } from '../surface.ts';
 import { Draft } from '../towers/draft.ts';
+import { bolt, boltRing, fine, slab } from './craft.ts';
+import { lathe } from './shapes.ts';
 
 export interface Lamp {
   x: number;
@@ -122,7 +124,8 @@ export function buildLamp(out: SurfaceBuilder, lamp: Lamp, lod: 0 | 1 | 2 | 3): 
   stem[0] = [0, -0.4, 0];
   d.use('ceramic', STEM, 0.1);
   d.tube(stem, (t) => 0.085 - 0.055 * t, d.by(10, 6, 3, 3));
-  if (lod < 2) {
+  if (lod === 0) lampFoot(d, h, curve);
+  else if (lod === 1) {
     d.use('brass', [1, 0.86, 0.66], 0.2);
     d.tube(
       [
@@ -130,7 +133,7 @@ export function buildLamp(out: SurfaceBuilder, lamp: Lamp, lod: 0 | 1 | 2 | 3): 
         [0, 0.34, 0],
       ],
       (t) => 0.17 - 0.065 * t,
-      d.by(14, 8, 3, 3),
+      8,
     );
   }
   // Leaf along x, pointed at both ends.
@@ -155,6 +158,84 @@ export function buildLamp(out: SurfaceBuilder, lamp: Lamp, lod: 0 | 1 | 2 | 3): 
   if (lod === 0) leaf(0.02, 0.08, 1.14, false);
   d.use('emissive', GLOW, 0, 0.75);
   leaf(0.005, -0.05, 1, false);
+}
+
+/** What people see of a lamp when they walk by: foot, door for the cables, collars and joint. */
+function lampFoot(d: Draft, h: number, curve: (t: number) => Vec3): void {
+  d.use('brass', [1, 0.86, 0.66], 0.25);
+  // Stays for the distance, the cast foot covers it.
+  d.tube(
+    [
+      [0, -0.3, 0],
+      [0, 0.34, 0],
+    ],
+    0.108,
+    7,
+  );
+  fine(d, () => castFoot(d, h, curve));
+}
+
+function castFoot(d: Draft, h: number, curve: (t: number) => Vec3): void {
+  lathe(
+    d,
+    0,
+    0,
+    [
+      [0.2, -0.3],
+      [0.2, 0.014],
+      [0.19, 0.024],
+      [0.148, 0.03],
+      [0.132, 0.05],
+      [0.122, 0.12],
+      [0.116, 0.3],
+      [0.128, 0.315],
+      [0.128, 0.345],
+      [0.114, 0.358],
+      [0.08, 0.364],
+    ],
+    18,
+  );
+  boltRing(d, 0, 0.025, 0, 0.172, 6, 0.012, 0.3);
+  // Flutes around the foot
+  for (let k = 0; k < 9; k++) {
+    const a = (k / 9) * Math.PI * 2;
+    const at = (r: number, y: number): Vec3 => [Math.cos(a) * r, y, Math.sin(a) * r];
+    d.tube([at(0.121, 0.07), at(0.119, 0.18), at(0.113, 0.295)], 0.008, 4);
+  }
+  // Door for the cables, on the side of the pavement
+  d.use('ceramic', STEM, 0.1, 0.3);
+  slab(d, -0.081, 0.48, 0, 0.006, 0.76, 0.042, 0, { bevel: 0.004 });
+  d.use('iron', [0.5, 0.54, 0.53], 0.2, 0.4);
+  for (const y of [0.505, 0.735]) bolt(d, [-0.087, y, 0], [-1, 0, 0], 0.0085);
+  d.use('brass', [1, 0.86, 0.66], 0.2);
+  slab(d, -0.0865, 0.6, 0.018, 0.0025, 0.645, 0.009, 0, { bevel: 0.001 });
+  // Collars where the pieces of the stem meet
+  for (const t of [0.2, 0.44]) {
+    const [x, y] = curve(t);
+    const r = 0.085 - 0.055 * t;
+    lathe(
+      d,
+      x,
+      0,
+      [
+        [r - 0.004, y - 0.03],
+        [r + 0.009, y - 0.024],
+        [r + 0.009, y + 0.014],
+        [r - 0.006, y + 0.022],
+      ],
+      12,
+    );
+  }
+  const [x, y] = curve(1);
+  d.tube(
+    [
+      [x - 0.16, y - 0.045, 0],
+      [x - 0.02, y + 0.004, 0],
+      [x + h * 0.03, y + 0.02, 0],
+    ],
+    (t) => 0.04 - 0.02 * t,
+    8,
+  );
 }
 
 /**

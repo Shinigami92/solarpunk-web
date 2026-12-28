@@ -4,17 +4,20 @@ import type { Boxes } from '../street/shapes.ts';
 import { TAU } from '../street/shapes.ts';
 import type { Random } from '../random.ts';
 import type { CityPlan } from '../plan/plan.ts';
-import { SITES } from '../plan/layout.ts';
+import { LIGHT_GARDENS, SITES } from '../plan/layout.ts';
 import { lotHeight } from '../greybox.ts';
 import { Draft } from '../towers/draft.ts';
 import { LIFT, outline, type Site } from './common.ts';
 import { bestSign, garden, type Growth } from './garden.ts';
+import { light } from './light.ts';
 import { solar } from './solar.ts';
 import { tram } from './tram.ts';
 import { water } from './water.ts';
 import { wind } from './wind.ts';
 
 export const SITE_KINDS = ['solarsite', 'windsite', 'gardensite', 'watersite', 'tramsite'] as const;
+/** Terraces of the light gardens. */
+export const LIGHT_KIND = 'lightsite';
 export type SiteKind = (typeof SITE_KINDS)[number];
 
 const DIRECTIONS = 48;
@@ -28,6 +31,7 @@ function siteOf({ kind, cuts }: Furniture): Site {
   if (kind === 'windsite') return wind;
   if (kind === 'watersite') return water;
   if (kind === 'tramsite') return tram;
+  if (kind === LIGHT_KIND) return light;
   return garden(growthOf(cuts!));
 }
 
@@ -103,10 +107,10 @@ function growTo(plan: Omit<CityPlan, 'furniture'>, x: number, z: number, y: numb
   return { ...best!, sign: bestSign(best!) };
 }
 
-/** The terraces of the five puzzles, and the ground that they keep free. */
+/** The terraces of the five puzzles and the light gardens, and the ground that they keep free. */
 export function planSites(plan: Omit<CityPlan, 'furniture'>): Furniture[] {
   const result: Furniture[] = [];
-  for (const { id, x, z, radius } of SITES) {
+  for (const { id, x, z, radius } of [...SITES, ...LIGHT_GARDENS]) {
     const y = plan.height.sample(x, z);
     const free = Array.from({ length: DIRECTIONS }, (_, i) => {
       const a = (i / DIRECTIONS) * TAU;
@@ -133,7 +137,7 @@ export function planSites(plan: Omit<CityPlan, 'furniture'>): Furniture[] {
     }
     const reach = outline(radii);
     result.push({
-      kind: `${id}site`,
+      kind: LIGHT_GARDENS.some((other) => other.id === id) ? LIGHT_KIND : `${id}site`,
       x,
       y,
       z,

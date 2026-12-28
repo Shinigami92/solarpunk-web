@@ -2,6 +2,7 @@ import type { Vec3 } from '../surface.ts';
 import type { Draft } from '../towers/draft.ts';
 import { solarTree } from '../street/centre.ts';
 import { brass, cells, coolLine, glow, shell, warmLine, wood } from '../street/kinds.ts';
+import { boltRing } from '../street/craft.ts';
 import { ball, disc, hoop, lathe, TAU } from '../street/shapes.ts';
 import {
   band,
@@ -23,6 +24,7 @@ import {
   type Site,
   type Spiral,
 } from './common.ts';
+import { turntable } from './details.ts';
 import { SOLAR_NODES, solarRoutes } from './routes.ts';
 
 const [SUN, , , , , TOWER] = SOLAR_NODES as [
@@ -290,7 +292,7 @@ export const solar: Site = {
         }
       }
       d.use('brass', [1, 0.84, 0.56], 0.05, 0.3);
-      disc(d, 0, LIFT + 0.014, 0, 0.7, d.by(28, 12, 4, 4));
+      disc(d, 0, LIFT + 0.014, 0, 0.7, d.by(48, 12, 4, 4));
       // Beds of the lines of light
       for (const { points } of solarRoutes) {
         brass(d);
@@ -316,7 +318,9 @@ export const solar: Site = {
           x,
           z,
         );
-        if (k === 0 || k === 5 || d.lod > 0) continue;
+        if (k === 0 || k === 5) continue;
+        turntable(spot(x, z, 0, LIFT + 0.02));
+        if (d.lod > 0) continue;
         // Eight marks for the eight directions of a mirror
         for (let m = 0; m < 8; m++) {
           const a = (m / 8) * TAU;
@@ -358,9 +362,10 @@ export const solar: Site = {
           [0.66, LIFT + 0.12],
           [0.2, LIFT + 0.34],
         ],
-        d.by(18, 7, 4, 4),
+        d.by(24, 7, 4, 4),
       );
       if (d.lod > 0) continue;
+      boltRing(d, Math.cos(a) * 25.5, LIFT + 0.1, Math.sin(a) * 25.5, 0.69, 8, 0.028, a);
       glow(d);
       ball(d, Math.cos(a) * 24.9, LIFT + 0.12, Math.sin(a) * 24.9, 0.09, 6);
     }

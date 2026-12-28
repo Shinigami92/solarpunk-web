@@ -3,7 +3,7 @@ import type { SurfaceName, Vec3 } from '../surface.ts';
 import type { Draft } from '../towers/draft.ts';
 import { grow, mixture } from '../street/green.ts';
 import { brass, shell, soil, warmLine } from '../street/kinds.ts';
-import { arc, Boxes, pillow, sweep, TAU } from '../street/shapes.ts';
+import { arc, bar, Boxes, pillow, sweep, TAU, type Profile } from '../street/shapes.ts';
 import { PLANT_SIZE, type PlantKind } from '../vegetation/kinds.ts';
 
 /** Height of the terraces above the lawn. Everything of a puzzle stands on this level. */
@@ -194,9 +194,35 @@ export function bed(
   const half = (r1 - r0) / 2;
   const n = Math.max(3, Math.round(((to - from) * middle) / d.by(0.8, 2.5, 5, 9)));
   shell(d, 0.2);
-  sweep(d, arc(0, 0, middle, from, to), n, pillow(-half, half, LIFT - 0.05, LIFT + 0.44, 0.06), {
-    sharp: d.lod > 0,
-  });
+  const way = arc(0, 0, middle, from, to);
+  if (d.lod > 0) sweep(d, way, n, pillow(-half, half, LIFT - 0.05, LIFT + 0.44, 0.06));
+  else {
+    // Wall with a coping stone that throws a small shadow on it
+    const side: Profile = [
+      [half - 0.05, LIFT - 0.05],
+      [half - 0.05, LIFT + 0.345],
+      [half - 0.008, LIFT + 0.35],
+      [half, LIFT + 0.358],
+      [half, LIFT + 0.427],
+      [half - 0.014, LIFT + 0.44],
+    ];
+    sweep(d, way, n, [...side, ...side.map(([out, y]) => [-out, y] as const).toReversed()]);
+    d.out.detail(() => {
+      // Frieze of glazed stones between two thin lines
+      const lined = arc(0, 0, middle, from + 0.05 / middle, to - 0.05 / middle);
+      for (const s of [1, -1]) {
+        const strip = (low: number, high: number, out: number): void => {
+          const [a, b] = [(half - 0.06) * s, (half - 0.05 + out) * s];
+          sweep(d, lined, n, bar(Math.min(a, b), Math.max(a, b), LIFT + low, LIFT + high));
+        };
+        lay(d, SEA, 0.3);
+        strip(0.15, 0.255, 0.004);
+        brass(d);
+        strip(0.137, 0.15, 0.008);
+        strip(0.255, 0.268, 0.008);
+      }
+    });
+  }
   if (d.lod > 2) return;
   soil(d);
   const skip = 0.14 / middle;
@@ -281,6 +307,8 @@ export function drawPetal(
     },
     front,
     back,
+    // Closes the gap between both skins, which is 5 cm wide.
+    'rim',
   );
   if (!light || d.lod > 0) return;
   light();
@@ -359,12 +387,19 @@ export function drawSpiral(d: Draft, s: Spiral, paint: () => void, rib: () => vo
         [s.outer + 0.04, top - 0.04],
         [s.outer, top],
         [s.inner, top],
+        [s.inner, low],
       ];
-      band(d, d.lod ? cut.slice(2) : cut, parts, a, b, s.x, s.z);
+      band(d, d.lod ? cut.slice(2, 5) : cut, parts, a, b, s.x, s.z);
       // Riser
       const face = [edge(k, s.inner, 0), edge(k, s.outer, 0)] as const;
-      const [p, q] = sign > 0 ? face : [face[1], face[0]];
+      const [p, q] = sign < 0 ? face : [face[1], face[0]];
       d.quad([p[0], low, p[2]], [q[0], low, q[2]], [q[0], top, q[2]], [p[0], top, p[2]]);
+      if (d.lod > 0) continue;
+      // Other end of the step
+      const e = edge(k + 1.12, s.inner, 0);
+      const f = edge(k + 1.12, s.outer, 0);
+      const [u, v] = sign < 0 ? [f, e] : [e, f];
+      d.quad([u[0], low, u[2]], [v[0], low, v[2]], [v[0], top, v[2]], [u[0], top, u[2]]);
     }
   }
   rib();

@@ -9,7 +9,12 @@ import {
   chunkOrigin,
   LOD_COUNT,
 } from '../src/world/chunks.ts';
+import { DISTRICTS } from '../src/world/plan/layout.ts';
 import { createPlan } from '../src/world/plan/plan.ts';
+import { buildFurniture } from '../src/world/street/furniture.ts';
+import { SurfaceBuilder } from '../src/world/surface.ts';
+import type { PlantPlacement } from '../src/world/vegetation/kinds.ts';
+import { unpackPlants } from '../src/world/vegetation/packing.ts';
 
 describe('chunks', () => {
   it('covers the terrain with whole chunks', () => {
@@ -43,5 +48,21 @@ describe('chunks', () => {
       return terrain.index.length + structures.index.length;
     });
     expect(sizes).toEqual(sizes.toSorted((a, b) => b - a));
+  });
+
+  it('delivers the plants in the planters and beds of every square', () => {
+    const plan = createPlan();
+    const name = ({ kind, x, y, z }: PlantPlacement): string =>
+      [kind, ...[x, y, z].map(Math.fround)].join(' ');
+    for (const { id, x, z } of DISTRICTS) {
+      const [cx, cz] = [chunkIndex(x), chunkIndex(z)];
+      const out = new SurfaceBuilder();
+      out.plants = [];
+      for (const item of plan.furniture)
+        if (chunkIndex(item.x) === cx && chunkIndex(item.z) === cz) buildFurniture(out, item, 0);
+      expect([id, out.plants.length > 20]).toEqual([id, true]);
+      const there = new Set(unpackPlants(buildChunk(plan, chunkKey(cx, cz), 0).plants).map(name));
+      expect([id, out.plants.filter((plant) => !there.has(name(plant)))]).toEqual([id, []]);
+    }
   });
 });

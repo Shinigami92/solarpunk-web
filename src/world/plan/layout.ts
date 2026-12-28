@@ -300,5 +300,18 @@ export const SITES: readonly SiteSpec[] = [
   { id: 'tram', name: 'Tram Stop', district: 'market', x: 385, z: 205, radius: 20 },
 ];
 
+export type GardenId = 'mirrors' | 'colours' | 'gates';
+
+export interface LightGardenSpec extends Omit<SiteSpec, 'id'> {
+  id: GardenId;
+}
+
+/** Riddles for people who like to think. Nothing else in the city needs them. */
+export const LIGHT_GARDENS: readonly LightGardenSpec[] = [
+  { id: 'mirrors', name: 'Garden of Mirrors', district: 'terraces', x: 144, z: -496, radius: 17 },
+  { id: 'colours', name: 'Garden of Colours', district: 'market', x: 304, z: 304, radius: 17 },
+  { id: 'gates', name: 'Garden of Gates', district: 'wetlands', x: -128, z: 368, radius: 17 },
+];
+
 /** The game opens on this terrace, looking over the river towards the evening sun. */
 export const START = { x: 372, z: -534, yaw: 2.72, radius: 15 } as const;

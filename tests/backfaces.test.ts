@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import type { ChunkData } from '../src/world/chunk-builder.ts';
 import { Random } from '../src/world/random.ts';
 import { createPlan } from '../src/world/plan/plan.ts';
-import { buildFurniture } from '../src/world/street/furniture.ts';
+import { LIFT } from '../src/world/sites/common.ts';
+import { LIGHT_KIND, SITE_KINDS } from '../src/world/sites/index.ts';
+import { buildFurniture, furnitureVolumes } from '../src/world/street/furniture.ts';
 import { SurfaceBuilder } from '../src/world/surface.ts';
 
 type Mesh = ChunkData['structures'];
@@ -98,10 +100,62 @@ describe('street furniture', () => {
           if (back) backs++;
         }
       }
-      // The machines of the sites still have some thin parts.
-      const limit = kind.endsWith('site') ? 0.06 : 0.015;
-      if (backs > hits * limit) open.push(`${kind}: ${backs} of ${hits}`);
+      if (backs > hits * 0.015) open.push(`${kind}: ${backs} of ${hits}`);
     }
+    expect(open).toEqual([]);
+  });
+});
+
+describe('sites', () => {
+  it('show no holes to players who stand in front of the machines', () => {
+    const plan = createPlan();
+    const rng = new Random(5);
+    const seen = new Set<string>();
+    const open: string[] = [];
+    for (const item of plan.furniture) {
+      if (!item.kind.endsWith('site') || seen.has(item.kind)) continue;
+      seen.add(item.kind);
+      const out = new SurfaceBuilder();
+      out.plants = [];
+      buildFurniture(out, item, 0);
+      const mesh = out.build();
+      const { position, index } = mesh;
+      const floor = item.y + LIFT;
+      const walls = furnitureVolumes(item).filter(({ top }) => top > floor + 0.3);
+      const free = (x: number, z: number): boolean =>
+        !walls.some((wall) => {
+          const c = Math.cos(wall.angle);
+          const s = Math.sin(wall.angle);
+          const a = Math.abs((x - wall.x) * c + (z - wall.z) * s) - wall.width / 2;
+          const b = Math.abs((z - wall.z) * c - (x - wall.x) * s) - wall.depth / 2;
+          return a < 0.35 && b < 0.35;
+        });
+      let hits = 0;
+      let backs = 0;
+      for (let i = 0; i < 12_000 && hits < 700; i++) {
+        const angle = rng.range(0, Math.PI * 2);
+        const away = item.size! * 0.96 * Math.sqrt(rng.next());
+        const x = item.x + Math.cos(angle) * away;
+        const z = item.z + Math.sin(angle) * away;
+        const y = floor + 1.65;
+        // Looks at a random corner of the model, so that small parts count as much as floors.
+        const to = index[rng.int(0, index.length - 1)]! * 3;
+        const ray = [x, y, z].map((from, k) => position[to + k]! - from) as Vec;
+        const far = Math.hypot(...ray);
+        if (far < 0.6 || far > 14 || !free(x, z)) continue;
+        const { at, back } = meets(
+          mesh,
+          [x, y, z],
+          ray.map((v) => v + rng.range(-0.05, 0.05)) as Vec,
+        );
+        if (at === Infinity) continue;
+        hits++;
+        if (back) backs++;
+      }
+      expect(hits).toBeGreaterThan(400);
+      if (backs > hits * 0.015) open.push(`${item.kind}: ${backs} of ${hits}`);
+    }
+    expect([...seen].toSorted()).toEqual([...SITE_KINDS, LIGHT_KIND].toSorted());
     expect(open).toEqual([]);
   });
 });

@@ -35,6 +35,17 @@ export const KINDS = {
   pergola: { hx: 1.4, hz: 2.9, rise: 0.4 },
   deck: { hx: 1.9, hz: 2.3, rise: 0.5 },
   island: { hx: 0.72, hz: 2.5, rise: 0.36 },
+  library: { hx: 0.32, hz: 0.52, rise: 0.22 },
+  notice: { hx: 0.24, hz: 0.75, rise: 0.22 },
+  beehotel: { hx: 0.24, hz: 0.55, rise: 0.22 },
+  birdbath: { hx: 0.36, hz: 0.36, rise: 0.22 },
+  chess: { hx: 0.88, hz: 0.42, rise: 0.12 },
+  crates: { hx: 0.4, hz: 0.62, rise: 0.15 },
+  repair: { hx: 0.88, hz: 0.5, rise: 0.12 },
+  pantry: { hx: 0.32, hz: 0.72, rise: 0.2 },
+  bins: { hx: 0.26, hz: 0.74, rise: 0.18 },
+  // Chalk on the paving, so the ground has to be flat.
+  drawing: { hx: 0.8, hz: 1.05, rise: 0.02 },
   // Hangs between two houses, high above the street.
   garland: { hx: 0, hz: 0, rise: 9 },
   // The terraces of the puzzles. Pieces of ground below them keep plants and people away.
@@ -43,7 +54,10 @@ export const KINDS = {
   gardensite: { hx: 0, hz: 0, rise: 0.3 },
   watersite: { hx: 0, hz: 0, rise: 0.3 },
   tramsite: { hx: 0, hz: 0, rise: 0.3 },
+  lightsite: { hx: 0, hz: 0, rise: 0.3 },
   plot: { hx: 4, hz: 4, rise: 0.3 },
+  // The platforms of the trams. They keep their ground free themselves.
+  station: { hx: 0, hz: 0, rise: 9 },
 } as const satisfies Record<string, Kind>;
 
 export type KindName = keyof typeof KINDS;

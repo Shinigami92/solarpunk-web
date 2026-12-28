@@ -8,7 +8,7 @@ import type { Lot } from '../src/world/plan/buildings.ts';
 import { DISTRICTS, SITES, START } from '../src/world/plan/layout.ts';
 import { createPlan, type CityPlan } from '../src/world/plan/plan.ts';
 import { SpatialHash } from '../src/world/plan/raster.ts';
-import { SITE_KINDS } from '../src/world/sites/index.ts';
+import { LIGHT_KIND, SITE_KINDS } from '../src/world/sites/index.ts';
 import {
   buildFurniture,
   furnitureVolumes,
@@ -39,11 +39,12 @@ const FAR: ReadonlySet<string> = new Set([
   'greenhouse',
 ]);
 
-const SITES_ONLY: ReadonlySet<string> = new Set([...SITE_KINDS, 'plot']);
+/** Tram stops are as long as a tram and have their own test in `ride.test.ts`. */
+const SITES_ONLY: ReadonlySet<string> = new Set([...SITE_KINDS, LIGHT_KIND, 'plot', 'station']);
 
 let plan: CityPlan;
 let goals: Goals;
-/** Everything except for the terraces of the puzzles, which have their own test. */
+/** Everything except for the terraces of the puzzles and tram stops, which have their own tests. */
 let all: Furniture[];
 /** The same without the paving on the ground and the garlands above the street. */
 let items: Furniture[];
@@ -118,7 +119,8 @@ const variety = (): Furniture[] => {
 describe('places', () => {
   it('fills the city with every kind of furniture', () => {
     expect(all.length).toBeGreaterThan(900);
-    expect(all.length).toBeLessThanOrEqual(4000);
+    // Small things of the neighbours, such as book shelves and bird baths, are part of it.
+    expect(all.length).toBeLessThanOrEqual(4600);
     expect(new Set(plan.furniture.map(({ kind }) => kind))).toEqual(new Set(Object.keys(KINDS)));
   });
 
@@ -257,7 +259,7 @@ describe('places', () => {
       planFurniture(plan);
       fastest = Math.min(fastest, performance.now() - start);
     }
-    expect(planFurniture(plan)).toEqual(all);
+    expect(planFurniture(plan).filter(({ kind }) => kind !== 'station')).toEqual(all);
     expect(fastest).toBeLessThan(90);
     // The plan travels to the worker as a message.
     expect(structuredClone(plan.furniture)).toEqual(plan.furniture);
@@ -286,19 +288,24 @@ describe('shapes', () => {
 
   it('keeps to its number of triangles', () => {
     const wrong = variety().flatMap((item) => {
-      const most = GREAT.has(item.kind) ? 9000 : 2500;
-      const [full, medium, small, last] = LODS.map((lod) => draw(item, lod).index.length / 3);
-      // In the game real plants replace the modelled ones.
-      const planted = draw(item, 0, true).index.length / 3;
-      const fine =
-        full! > 100 &&
-        full! <= Math.max(most, 2750) &&
-        planted <= most &&
-        medium! <= most * 0.24 &&
+      const great = GREAT.has(item.kind);
+      // In the game real plants replace the modelled ones up close.
+      const mesh = draw(item, 0, true);
+      // Fine parts are drawn within 45 m only, so they have a budget of their own.
+      const fine = mesh.fine?.reduce((sum, mark) => sum + mark, 0) ?? 0;
+      const coarse = mesh.index.length / 3 - fine;
+      const [medium, small, last] = ([1, 2, 3] as const).map(
+        (lod) => draw(item, lod).index.length / 3,
+      );
+      const good =
+        coarse + fine > 100 &&
+        coarse <= (great ? 9000 : 2900) &&
+        fine <= 15_000 &&
+        medium! <= (great ? 2160 : 600) &&
         small! < 60 &&
         last! < 40 &&
         last! > 0 === FAR.has(item.kind);
-      return fine ? [] : [[item.kind, full, planted, medium, small, last].join(' ')];
+      return good ? [] : [[item.kind, coarse, fine, medium, small, last].join(' ')];
     });
     expect(wrong).toEqual([]);
   });
@@ -347,7 +354,14 @@ describe('shapes', () => {
 
 describe('volumes', () => {
   const LOW: ReadonlySet<string> = new Set(['bench', 'ringbench', 'basin', 'amphitheatre', 'deck']);
-  const NONE: ReadonlySet<string> = new Set(['floor', 'garland', 'spinner', 'post', 'fountain']);
+  const NONE: ReadonlySet<string> = new Set([
+    'floor',
+    'garland',
+    'spinner',
+    'post',
+    'fountain',
+    'drawing',
+  ]);
 
   it('stops the player at everything that is large', () => {
     for (const item of variety()) {
@@ -394,6 +408,33 @@ describe('volumes', () => {
     // A post has no volume, so the player passes.
     expect(walk(items.find(({ kind }) => kind === 'spinner')!)).toBeLessThan(0);
     physics.dispose();
+  });
+});
+
+describe('fine parts', () => {
+  const size = (item: Furniture, fine: boolean): number[] => {
+    const { position, index, fine: marks } = draw(item, 0, true);
+    const low = [Infinity, Infinity, Infinity];
+    const high = [-Infinity, -Infinity, -Infinity];
+    index.forEach((vertex, i) => {
+      if (!fine && marks?.[Math.floor(i / 3)]) return;
+      for (let k = 0; k < 3; k++) {
+        low[k] = Math.min(low[k]!, position[vertex * 3 + k]!);
+        high[k] = Math.max(high[k]!, position[vertex * 3 + k]!);
+      }
+    });
+    return high.map((value, k) => value - low[k]!);
+  };
+
+  it('leave the outline of an object as it is when they disappear', () => {
+    const wrong = variety().flatMap((item) => {
+      // Chalk on the ground and tools beside a crate only matter to people who stand there.
+      if (item.kind === 'drawing' || item.kind === 'crates') return [];
+      const far = size(item, false);
+      const lost = Math.max(...size(item, true).map((wide, k) => wide - far[k]!));
+      return lost > 0.3 ? [`${item.kind} loses ${lost.toFixed(2)} m`] : [];
+    });
+    expect([...new Set(wrong)]).toEqual([]);
   });
 });
 

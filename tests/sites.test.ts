@@ -230,12 +230,17 @@ describe('shapes of the sites', () => {
   });
 
   it('keeps to its number of triangles', () => {
-    const most = [25000, 7000, 1200, 700];
+    const most = [28_000, 7000, 1200, 700];
     const wrong = sites.flatMap((item) =>
       LODS.flatMap((lod) => {
         // Near sites have real plants, as in the game.
-        const count = draw(item, lod, lod < 2).index.length / 3;
-        return count > 100 && count <= most[lod]! ? [] : [`${item.kind} ${lod}: ${count}`];
+        const { index, fine: marks } = draw(item, lod, lod < 2);
+        // Screws, gauges and hinges are drawn within 45 m only and have a budget of their own.
+        const fine = marks?.reduce((sum, mark) => sum + mark, 0) ?? 0;
+        const count = index.length / 3 - fine;
+        return count > 100 && count <= most[lod]! && fine <= (lod ? 0 : 24_000)
+          ? []
+          : [`${item.kind} ${lod}: ${count} + ${fine}`];
       }),
     );
     expect(wrong).toEqual([]);

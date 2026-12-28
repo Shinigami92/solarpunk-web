@@ -11,6 +11,7 @@ import {
   AVENUES,
   DISTRICTS,
   HALF,
+  LIGHT_GARDENS,
   SITES,
   START,
   STREET_WIDTH,
@@ -53,6 +54,7 @@ export const CLEARINGS: readonly Clearing[] = [
   ...DISTRICTS.map(({ id, x, z, square }) => ({ id: `square-${id}`, x, z, radius: square })),
   ...SITES.map(({ id, x, z, radius }) => ({ id: `site-${id}`, x, z, radius })),
   { id: 'start', x: START.x, z: START.z, radius: START.radius },
+  ...LIGHT_GARDENS.map(({ id, x, z, radius }) => ({ id: `garden-${id}`, x, z, radius })),
 ];
 
 export function districtAt(x: number, z: number): District {

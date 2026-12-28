@@ -1,6 +1,7 @@
 import type { Vec3 } from '../surface.ts';
 import type { Draft } from '../towers/draft.ts';
 import { boards, brass, cells, coolLine, glow, shell, warmLine, wood } from '../street/kinds.ts';
+import { boltRing } from '../street/craft.ts';
 import { ball, curve, disc, face, hoop, lathe, TAU } from '../street/shapes.ts';
 import {
   band,
@@ -18,6 +19,7 @@ import {
   terrace,
   type Site,
 } from './common.ts';
+import { machinery, mastFeet, stand } from './details.ts';
 import { CLAMP, CLAMPS, HEAD_CONTROL, WIND_FROM, windRoutes } from './routes.ts';
 
 /** Direction in which the wind blows over the city, see `rendering/wind.ts`. */
@@ -85,8 +87,9 @@ function harp(d: Draft, { angle, span, height, gate }: (typeof HARPS)[number]): 
         [0.7, LIFT + 0.12],
         [0.36, LIFT + 0.3],
       ],
-      d.by(18, 8, 4, 4),
+      d.by(24, 8, 4, 4),
     );
+    if (d.lod === 0) boltRing(d, fx, LIFT + 0.115, fz, 0.6, 8, 0.03);
   }
   if (d.lod > 1) return;
   // Strings hang from the bow to a low beam. The gate stays open below 3.4 m.
@@ -177,6 +180,15 @@ function house(d: Draft, i: number): void {
       d.by(6, 3, 1, 1),
       () => cells(d, 0.2),
       () => shell(d),
+    );
+  if (d.lod === 0)
+    machinery(
+      d,
+      {
+        floor: LIFT,
+        wall: (a, r, y) => [Math.cos(a) * wide(a) * r, y, Math.sin(a) * wide(a) * r],
+      },
+      0.2 + i * 0.3,
     );
   // Round gate with the brake wheel, facing the player
   brass(d);
@@ -282,7 +294,7 @@ export const wind: Site = {
         ...CLAMPS.map((a) => [Math.cos(a) * CLAMP, Math.sin(a) * CLAMP] as const),
       ]) {
         lay(d, DUSK, 0.5);
-        disc(d, x, LIFT + 0.034, z, 1.1, d.by(28, 12, 4, 4));
+        disc(d, x, LIFT + 0.034, z, 1.1, d.by(48, 12, 4, 4));
         brass(d);
         band(
           d,
@@ -290,7 +302,7 @@ export const wind: Site = {
             [1.12, LIFT + 0.038],
             [1.03, LIFT + 0.038],
           ],
-          d.by(28, 12, 4, 4),
+          d.by(48, 12, 4, 4),
           0,
           TAU,
           x,
@@ -298,6 +310,12 @@ export const wind: Site = {
         );
       }
     }
+    for (const [i, [x, z]] of [
+      ...CLAMPS.map((a) => [Math.cos(a) * CLAMP, Math.sin(a) * CLAMP] as const),
+      HEAD_CONTROL,
+    ].entries())
+      stand(spot(x, z, Math.atan2(z, x), LIFT + 0.034), i < 3 ? 'lever' : 'wind', 0.3 + i * 0.17);
+    if (d.lod === 0) mastFeet(d, 12, mast(0), LIFT);
     // Woven tower around a slender core
     shell(d);
     if (d.lod > 1) {
@@ -320,13 +338,13 @@ export const wind: Site = {
         LIFT + MAST,
         (t) => 0.13 - 0.05 * t,
         d.by(30, 12, 3, 3),
-        d.by(4, 3, 3, 3),
+        d.by(5, 3, 3, 3),
       );
       for (const t of [0.004, 0.07, 0.2, 0.36, 0.53, 0.72, 0.9, 1])
         d.tube(
-          hoop(0, LIFT + MAST * t, 0, mast(t) + 0.05, d.by(24, 10, 4, 4)),
+          hoop(0, LIFT + MAST * t, 0, mast(t) + 0.05, d.by(t < 0.1 ? 48 : 24, 10, 4, 4)),
           t < 0.01 || t === 1 ? 0.2 : 0.09,
-          d.by(5, 3, 3, 3),
+          d.by(t < 0.1 ? 8 : 5, 3, 3, 3),
         );
       brass(d);
       d.tube(

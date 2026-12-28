@@ -4,6 +4,7 @@ import type { CityPlan, PlannedStreet } from '../plan/plan.ts';
 import { SpatialHash } from '../plan/raster.ts';
 import { CLEARINGS, districtAt } from '../plan/streets.ts';
 import { fbm2, hash, Random } from '../random.ts';
+import { planStations } from '../life/stations.ts';
 import { footprint, ROUND, type KindName } from './kinds.ts';
 import type { Furniture } from './furniture.ts';
 
@@ -110,6 +111,12 @@ class FreeGround {
     }
     for (const lamp of plan.lamps) this.keep(lamp.x, lamp.z, 0.45);
     for (const stop of STOPS) this.keep(stop.x, stop.z, CONTROL);
+    // Platforms take the whole pavement beside the tracks.
+    for (const { x, z, angle } of planStations(plan)) {
+      for (let b = -16; b <= 16; b += 2) {
+        this.keep(x - b * Math.sin(angle), z + b * Math.cos(angle), 2.3);
+      }
+    }
     // The first heart and the first seed lie on the way from the start.
     const fx = -Math.sin(START.yaw);
     const fz = -Math.cos(START.yaw);
@@ -289,6 +296,12 @@ const SQUARES: Record<DistrictId, readonly Wish[]> = {
     ['planter', 8, 0.9, 0.7],
     ['post', 2, 0.6, 0.5],
     ['bikes', 2, 1.8, 1.6],
+    ['chess', 2, 1.4, 1.05],
+    ['library', 1, 0.9, 0.65],
+    ['notice', 1, 0.95, 0.8],
+    ['birdbath', 1, 0.7, 0.5],
+    ['bins', 1, 0.95, 0.8],
+    ['drawing', 1, 1.6, 1.3],
   ],
   canals: [
     ['basin', 1, 9, 5, own],
@@ -301,6 +314,12 @@ const SQUARES: Record<DistrictId, readonly Wish[]> = {
     ['fountain', 1, 0.8, 0.6],
     ['planter', 5, 0.9, 0.7],
     ['post', 1, 0.6, 0.5],
+    ['library', 1, 0.9, 0.65],
+    ['notice', 1, 0.95, 0.8],
+    ['chess', 1, 1.4, 1.05],
+    ['bins', 1, 0.95, 0.8],
+    ['birdbath', 1, 0.7, 0.5],
+    ['drawing', 1, 1.6, 1.3],
   ],
   terraces: [
     ['amphitheatre', 1, 6.4, 4.4, own],
@@ -313,6 +332,11 @@ const SQUARES: Record<DistrictId, readonly Wish[]> = {
     ['fountain', 1, 0.8, 0.6],
     ['planter', 4, 0.9, 0.7],
     ['post', 1, 0.6, 0.5],
+    ['beehotel', 1, 0.8, 0.6],
+    ['chess', 1, 1.4, 1.05],
+    ['library', 1, 0.9, 0.65],
+    ['crates', 1, 0.9, 0.75],
+    ['bins', 1, 0.95, 0.8],
   ],
   market: [
     ['solartree', 1, 4.4, 3, () => 11.5],
@@ -327,6 +351,12 @@ const SQUARES: Record<DistrictId, readonly Wish[]> = {
     ['fountain', 2, 0.8, 0.6],
     ['planter', 7, 0.9, 0.7],
     ['post', 2, 0.6, 0.5],
+    ['pantry', 1, 0.95, 0.8],
+    ['notice', 1, 0.95, 0.8],
+    ['crates', 3, 0.9, 0.75],
+    ['repair', 1, 1.3, 1.05],
+    ['bins', 2, 0.95, 0.8],
+    ['drawing', 1, 1.6, 1.3],
   ],
   energy: [
     ['orrery', 1, 4.2, 3.2, own],
@@ -339,6 +369,11 @@ const SQUARES: Record<DistrictId, readonly Wish[]> = {
     ['bikes', 1, 1.8, 1.6],
     ['planter', 5, 0.9, 0.7],
     ['post', 1, 0.6, 0.5],
+    ['repair', 1, 1.3, 1.05],
+    ['notice', 1, 0.95, 0.8],
+    ['library', 1, 0.9, 0.65],
+    ['bins', 1, 0.95, 0.8],
+    ['drawing', 1, 1.6, 1.3],
   ],
   wetlands: [
     ['pavilion', 1, 4.8, 3.2, own],
@@ -352,6 +387,11 @@ const SQUARES: Record<DistrictId, readonly Wish[]> = {
     ['fountain', 1, 0.8, 0.6],
     ['planter', 4, 0.9, 0.7],
     ['post', 1, 0.6, 0.5],
+    ['beehotel', 2, 0.8, 0.6],
+    ['crates', 2, 0.9, 0.75],
+    ['pantry', 1, 0.95, 0.8],
+    ['birdbath', 1, 0.7, 0.5],
+    ['library', 1, 0.9, 0.65],
   ],
 };
 
@@ -693,6 +733,80 @@ function furnishStreets(free: FreeGround): void {
   }
 }
 
+/** What neighbours put up for each other. It fills gaps between the other scenes. */
+const STORIES: readonly Scene[] = [
+  [
+    ['library', 0],
+    ['bench', 1.8],
+  ],
+  [
+    ['notice', 0],
+    ['planter', 1.55],
+  ],
+  [
+    ['beehotel', 0],
+    ['planter', 1.3],
+    ['crates', -1.4],
+  ],
+  [
+    ['pantry', 0],
+    ['crates', 1.6],
+  ],
+  [
+    ['chess', 0],
+    ['birdbath', 1.5],
+  ],
+  [
+    ['birdbath', 0],
+    ['bench', 1.7],
+  ],
+  [
+    ['bins', 0],
+    ['notice', 1.8],
+  ],
+  [
+    ['repair', 0],
+    ['bikes', 2.2],
+  ],
+  [
+    ['bins', 0],
+    ['crates', 1.7],
+  ],
+];
+
+function furnishStories(free: FreeGround): void {
+  for (const [index, { line, width, kind, bridge, closed }] of free.plan.streets.entries()) {
+    if (closed) continue;
+    // Like the other scenes at even points, because hearts lie between them.
+    for (let i = 4; i + 1 < line.x.length - 1; i += 2) {
+      if (bridge[i] || bridge[i + 1]) continue;
+      const rng = new Random(hash(SEED + 7, index, i));
+      if (!rng.chance(CHANCE[kind] * 0.26)) continue;
+      const x = (line.x[i]! + line.x[i + 1]!) / 2;
+      const z = (line.z[i]! + line.z[i + 1]!) / 2;
+      if (CLEARINGS.some((c) => Math.hypot(c.x - x, c.z - z) < c.radius + 5)) continue;
+      const dx = line.x[i + 1]! - line.x[i]!;
+      const dz = line.z[i + 1]! - line.z[i]!;
+      const l = Math.hypot(dx, dz) || 1;
+      const side = rng.chance(0.5) ? 1 : -1;
+      const nx = (-dz / l) * side;
+      const nz = (dx / l) * side;
+      if (free.crowded(x + nx * 3, z + nz * 3, 5)) continue;
+      const angle = Math.atan2(-nz, -nx);
+      for (const [what, along] of rng.pick(STORIES)) {
+        const offset = width / 2 - 0.08 - footprint(what).hx;
+        free.put(
+          what,
+          x + (dx / l) * along + nx * offset,
+          z + (dz / l) * along + nz * offset,
+          angle,
+          rng,
+        );
+      }
+    }
+  }
+}
+
 /** Share of the streets with cables from house to house. */
 const FESTIVE: Record<DistrictId, number> = {
   centre: 0.5,
@@ -787,9 +901,11 @@ function furnishParks(free: FreeGround): void {
 
 export function placeAll(plan: Ground): Furniture[] {
   const free = new FreeGround(plan);
+  free.items.push(...planStations(plan));
   for (let i = 0; i < DISTRICTS.length; i++) furnishSquare(free, i);
   furnishParks(free);
   furnishStreets(free);
+  furnishStories(free);
   hangGarlands(free);
   return free.items;
 }

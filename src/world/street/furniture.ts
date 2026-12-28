@@ -2,7 +2,8 @@ import type { Volume } from '../towers/volumes.ts';
 import type { CityPlan } from '../plan/plan.ts';
 import { hash, Random } from '../random.ts';
 import type { SurfaceBuilder } from '../surface.ts';
-import { buildSite, shapeSite, SITE_KINDS } from '../sites/index.ts';
+import { buildStation, shapeStation } from '../life/station-model.ts';
+import { buildSite, LIGHT_KIND, shapeSite, SITE_KINDS } from '../sites/index.ts';
 import { Draft } from '../towers/draft.ts';
 import {
   amphitheatre,
@@ -19,13 +20,25 @@ import {
   pergola,
   ringBench,
   solarTree,
-  stall,
 } from './centre.ts';
 import { GREAT, type KindName } from './kinds.ts';
 import { garland, island } from './overhead.ts';
 import { placeAll } from './place.ts';
 import { Boxes, TAU } from './shapes.ts';
 import { bed, bench, bikes, cafe, fountain, locker, planter, post, spinner } from './small.ts';
+import { stall } from './stall.ts';
+import {
+  beeHotel,
+  bins,
+  birdBath,
+  chess,
+  crates,
+  drawing,
+  library,
+  notice,
+  pantry,
+  repair,
+} from './stories.ts';
 
 /** One object that stands in a street, square or park. */
 export interface Furniture {
@@ -88,7 +101,19 @@ const BUILDERS: Record<KindName, Builder> = {
   gardensite: site,
   watersite: site,
   tramsite: site,
+  lightsite: site,
+  library,
+  notice,
+  beehotel: beeHotel,
+  birdbath: birdBath,
+  chess,
+  crates,
+  repair,
+  pantry,
+  bins,
+  drawing,
   plot: () => {},
+  station: (d, rng, _seed, _size, item) => buildStation(d, rng, item),
 };
 
 /** Kinds that are large enough to be seen from far away. */
@@ -100,6 +125,8 @@ const FAR: ReadonlySet<string> = new Set<KindName>([
   'canopy',
   'greenhouse',
   ...SITE_KINDS,
+  LIGHT_KIND,
+  'station',
 ]);
 
 export function buildFurniture(out: SurfaceBuilder, item: Furniture, lod: 0 | 1 | 2 | 3): void {
@@ -121,6 +148,8 @@ const SHAPES: Partial<Record<KindName, Shaper>> = {
   gardensite: shape,
   watersite: shape,
   tramsite: shape,
+  lightsite: shape,
+  station: (boxes, _size, item) => shapeStation(boxes, item),
   solartree: (b, h) => {
     const great = h >= GREAT;
     const base = great ? 2.6 : 1.7;
@@ -189,6 +218,24 @@ const SHAPES: Partial<Record<KindName, Shaper>> = {
   bikes: (b) => b.add(0.1, 0, 0.72, 1.25, 0, 0.9),
   cafe: (b) => b.add(0, 0, 0.32, 0.32, 0, 0.75, true),
   locker: (b) => b.add(0, 0, 0.3, 1.2, -0.3, 1.72, true),
+  library: (b) => b.add(0, 0, 0.17, 0.44, 0, 1.6),
+  notice: (b) => b.add(0, 0, 0.06, 0.68, 0, 1.8),
+  beehotel: (b) => b.add(0, 0, 0.12, 0.48, 0, 1.8),
+  birdbath: (b) => b.add(0, 0, 0.24, 0.24, -0.2, 0.86, true),
+  chess: (b) => {
+    b.add(0, 0, 0.32, 0.32, -0.2, 0.74, true);
+    for (const x of [-0.66, 0.66]) b.add(x, 0, 0.15, 0.15, -0.2, 0.47, true);
+  },
+  crates: (b) => {
+    b.add(-0.12, -0.25, 0.2, 0.29, -0.15, 0.32, true);
+    b.add(0.02, 0.33, 0.2, 0.18, -0.1, 0.24, true);
+  },
+  repair: (b) => {
+    b.add(-0.2, -0.22, 0.18, 0.1, 0, 1.45);
+    b.add(0, 0.2, 0.8, 0.14, 0, 1.25);
+  },
+  pantry: (b) => b.add(0, 0, 0.2, 0.63, 0, 1.8),
+  bins: (b) => b.add(0, 0, 0.22, 0.7, -0.2, 0.9, true),
   bed: (b) => b.add(0, 0, 0.53, 1.43, -0.4, 0.52, true),
   island: (b) => {
     b.add(0, 0, 0.7, 2.1, -0.4, 0.45, true);

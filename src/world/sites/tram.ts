@@ -1,6 +1,7 @@
 import type { Vec3 } from '../surface.ts';
 import type { Draft } from '../towers/draft.ts';
 import { boards, brass, cells, coolLine, glow, shell, warmLine } from '../street/kinds.ts';
+import { bolt, boltRing, fine, slab } from '../street/craft.ts';
 import { ball, disc, hoop, lathe, TAU, pole } from '../street/shapes.ts';
 import {
   band,
@@ -19,6 +20,7 @@ import {
   type Petal,
   type Site,
 } from './common.ts';
+import { roundBench, stand } from './details.ts';
 import { EXIT, SWITCH, tramRoutes } from './routes.ts';
 
 /** Half the distance between two rails. */
@@ -108,6 +110,24 @@ function hall(d: Draft): void {
       [-Math.sin(turn), 0, Math.cos(turn)],
     );
     if (d.lod > 0) continue;
+    const [fx, , fz] = onHall(k / (count - 1), 0);
+    d.use('iron', [0.62, 0.68, 0.66], 0.3, 0.4);
+    lathe(
+      d,
+      fx,
+      fz,
+      [
+        [0.46, -0.3],
+        [0.46, LIFT + 0.07],
+        [0.44, LIFT + 0.09],
+        [0.34, LIFT + 0.1],
+        [0.3, LIFT + 0.15],
+        [0.285, LIFT + 0.46],
+        [0.24, LIFT + 0.48],
+      ],
+      22,
+    );
+    boltRing(d, fx, LIFT + 0.09, fz, 0.39, 8, 0.024, turn);
     warmLine(d);
     d.tube(
       Array.from({ length: 13 }, (_, i) => {
@@ -195,28 +215,83 @@ function platform(d: Draft): void {
     from,
     to,
   );
-  for (const a of SEATS) {
-    boards(d);
-    const at = (r: number, turn: number, y: number): Vec3 => [
-      Math.cos(a + turn) * r,
-      y,
-      Math.sin(a + turn) * r,
-    ];
+  for (const [k, a] of SEATS.entries()) roundBench(d, 15.4, a, 1.25, PLATFORM, 1, k * 0.23);
+}
+
+/** Springs, plates and screws of a buffer at the end of a track. The track comes from the back. */
+function buffer(d: Draft): void {
+  for (const z of [-0.5, 0.5]) {
+    d.use('iron', [1.3, 1.35, 1.4], 0.15, 0.4);
     d.tube(
-      [-0.08, -0.04, 0, 0.04, 0.08].map((t) => at(15.4, t, PLATFORM + 0.43)),
-      0.22,
-      8,
-      0.26,
+      [
+        [-0.08, 0.6, z],
+        [-0.2, 0.6, z],
+        [-0.34, 0.6, z],
+      ],
+      0.05,
+      10,
     );
+    d.use('iron', [0.5, 0.55, 0.55], 0.3, 0.4);
     d.tube(
-      [-0.08, -0.04, 0, 0.04, 0.08].map((t) => at(15.72, t, PLATFORM + 0.8)),
-      0.1,
-      6,
-      1.4,
+      [
+        [-0.33, 0.6, z],
+        [-0.36, 0.6, z],
+        [-0.375, 0.6, z],
+        [-0.378, 0.6, z],
+      ],
+      (t) => (t === 1 ? 0 : t > 0.8 ? 0.12 : 0.15),
+      16,
     );
-    shell(d);
-    for (const t of [-0.055, 0.055])
-      d.tube([at(15.4, t, PLATFORM), at(15.4, t, PLATFORM + 0.4)], 0.09, 6);
+    slab(d, 0, 0, z, 0.3, 0.03, 0.14, 0, { bevel: 0.006 });
+    fine(d, () => {
+      // Coils of the spring
+      for (const x of [-0.13, -0.17, -0.21, -0.25, -0.29])
+        d.tube(hoop(x, 0.6, z, 0.062, 10, [0, 1, 0], [0, 0, 1]), 0.012, 4);
+      for (const x of [-0.24, 0.24])
+        for (const b of [-0.09, 0.09]) bolt(d, [x, 0.03, z + b], [0, 1, 0], 0.022);
+    });
+  }
+  // Slanted stripes, as a warning
+  d.use('plaster', [0.95, 0.93, 0.86], 0.15, 0.3);
+  for (const side of [-1, 1])
+    for (let k = -2; k <= 2; k++) {
+      const x = side * 0.0925;
+      const p = (z: number, y: number): Vec3 => [x, y, z];
+      const [a, b, c, e] = [
+        p(k * 0.28 - 0.11, 0.425),
+        p(k * 0.28 + 0.03, 0.425),
+        p(k * 0.28 + 0.11, 0.775),
+        p(k * 0.28 - 0.03, 0.775),
+      ];
+      if (side < 0) d.quad(a, b, c, e);
+      else d.quad(a, e, c, b);
+    }
+}
+
+/** Clips with a screw on both sides of the rails. */
+function railClips(d: Draft, points: readonly Vec3[]): void {
+  d.use('iron', [0.55, 0.6, 0.6], 0.3, 0.4);
+  let next = 0.4;
+  let run = 0;
+  for (let i = 1; i < points.length; i++) {
+    const [ax, , az] = points[i - 1]!;
+    const [bx, , bz] = points[i]!;
+    const l = Math.hypot(bx - ax, bz - az);
+    const c = (bx - ax) / l;
+    const s = (bz - az) / l;
+    for (; next < run + l; next += 0.9) {
+      const t = next - run;
+      for (const side of [-GAUGE, GAUGE])
+        for (const e of [-0.085, 0.085]) {
+          const x = ax + c * t - s * (side + e);
+          const z = az + s * t + c * (side + e);
+          fine(d, () => {
+            d.block(x, LIFT, z, 0.045, LIFT + 0.026, 0.025, Math.atan2(s, c));
+            bolt(d, [x, LIFT + 0.026, z], [0, 1, 0], 0.014);
+          });
+        }
+    }
+    run += l;
   }
 }
 
@@ -259,8 +334,9 @@ function signal(d: Draft, a: number, hanging: boolean): void {
           [0.38, LIFT + 0.12],
           [0.18, LIFT + 0.36],
         ],
-        d.by(16, 7, 4, 4),
+        d.by(22, 7, 4, 4),
       );
+    if (d.lod === 0) boltRing(d, x, LIFT + 0.12, z, 0.35, 6, 0.024, a);
   }
   if (d.lod > 1) return;
   brass(d);
@@ -278,6 +354,8 @@ function signal(d: Draft, a: number, hanging: boolean): void {
     tx,
     tz,
     [
+      // The shade is closed from below.
+      [0.05, LIFT + SIGNAL + 0.32],
       [0.52, LIFT + SIGNAL + 0.28],
       [0.4, LIFT + SIGNAL + 0.42],
       [0.05, LIFT + SIGNAL + 0.52],
@@ -288,7 +366,7 @@ function signal(d: Draft, a: number, hanging: boolean): void {
 
 export const tram: Site = {
   draw(stage) {
-    const { d, rng } = stage;
+    const { d, rng, spot } = stage;
     terrace(d, stage.reach, [PALE, SAND, PALE, DUSK, PALE], [10, 9.8, 3.2, 3]);
     if (d.lod < 2) {
       // Star in the middle, where both long tracks cross
@@ -345,11 +423,17 @@ export const tram: Site = {
         d.use('iron', [0.8, 0.84, 0.88], 0.2, 0.3);
         for (const side of [-0.5, 0.5])
           d.block(x - Math.sin(a) * side, LIFT, z + Math.cos(a) * side, 0.16, LIFT + 0.45, 0.08, a);
+        if (d.lod === 0) buffer(spot(x, z, a));
       }
+      if (d.lod === 0) for (const { points } of beds) railClips(d, points);
     }
     hall(d);
     platform(d);
-    for (const i of [0, 1, 2, 3]) signal(d, SWITCH(i), i === 0);
+    for (const i of [0, 1, 2, 3]) {
+      const a = SWITCH(i);
+      signal(d, a, i === 0);
+      stand(spot(Math.cos(a) * 12, Math.sin(a) * 12, a, LIFT + 0.02), 'track', 0.2 + i * 0.2);
+    }
     // Gate through which the line leaves for the avenue
     const c = Math.cos(EXIT);
     const s = Math.sin(EXIT);

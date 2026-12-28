@@ -19,8 +19,6 @@ import {
   arc,
   ball,
   bar,
-  bead,
-  bulb,
   curve,
   disc,
   drawLeaf,
@@ -37,6 +35,7 @@ import {
   type Path,
   type Profile,
 } from './shapes.ts';
+import { deckTable, greenhouseDoor, hive, loungerFrame, pergolaParts } from './garden.ts';
 import { ACCENTS, backrest, parasol, slats } from './small.ts';
 
 /** Part of a circle whose outer side points to the centre, for benches that embrace a place. */
@@ -1313,218 +1312,6 @@ export function canopy(d: Draft, rng: Random, seed: number): void {
   wreath(d, rng, mixture(rng), -0.55, 0.5, -2.7, 0.2, 4, 0.32);
 }
 
-/** Market stall under a cloth canopy, with crates, light bulbs and one of four trades. */
-export function stall(d: Draft, rng: Random, seed: number): void {
-  const tint = rng.pick(ACCENTS);
-  const trade = rng.int(0, 3);
-  if (d.lod === 2) {
-    boards(d);
-    d.block(0.55, -0.2, 0, 0.35, 0.92, 1.2);
-    d.use('fabric', tint, 0.15, seed);
-    d.block(0.1, 2.35, 0, 1.15, 2.65, 1.45, 0, true);
-    return;
-  }
-  // Posts lean out like the masts of a boat.
-  wood(d, seed);
-  for (const side of [-1, 1]) {
-    pole(
-      d,
-      [
-        [0.72, -0.3, side * 1.22],
-        [0.86, 1.2, side * 1.27],
-        [1.02, 2.36, side * 1.4],
-      ],
-      0.04,
-      d.by(7, 3, 3, 3),
-    );
-    pole(
-      d,
-      [
-        [-0.85, -0.3, side * 1.22],
-        [-0.9, 1.2, side * 1.27],
-        [-0.92, 2.62, side * 1.4],
-      ],
-      0.04,
-      d.by(7, 3, 3, 3),
-    );
-  }
-  // Cloth that sags between the posts, with a scalloped edge
-  const across = d.by(8, 3, 1, 1);
-  const rows = d.by(20, 4, 1, 1);
-  const cloth = (): void => void d.use('fabric', tint, 0.12, seed);
-  const height = (u: number, v: number): number =>
-    2.62 -
-    0.27 * u +
-    0.36 * Math.sin(Math.PI * (0.12 + 0.76 * u)) -
-    0.2 * Math.sin(Math.PI * v) * (1 - u * 0.4);
-  d.sheet(
-    across,
-    rows,
-    0.012,
-    (i, j, p) => {
-      const u = i / across;
-      const v = j / rows;
-      p[0] = -1.05 + u * 2.35;
-      p[1] = height(u, v);
-      p[2] = 1.52 - v * 3.04;
-      p[3] = p[2]!;
-      p[4] = u * 2.4;
-    },
-    cloth,
-    cloth,
-    'rim',
-  );
-  d.sheet(
-    d.by(40, 8, 1, 1),
-    1,
-    0.012,
-    (i, j, p) => {
-      const v = i / d.by(40, 8, 1, 1);
-      const drop = 0.16 + 0.09 * Math.abs(Math.sin(v * Math.PI * 8));
-      p[0] = 1.3 + (1 - j) * 0.04;
-      p[1] = height(1, v) - (1 - j) * drop;
-      p[2] = 1.52 - v * 3.04;
-      p[3] = p[2]!;
-      p[4] = j * 0.2;
-    },
-    cloth,
-    cloth,
-    'rim',
-  );
-  // Counter that swings forward in the middle
-  const steps = d.by(10, 3, 1, 1);
-  const path =
-    (half: number): Path =>
-    (t) => [0.5 + 0.12 * Math.sin(Math.PI * t), half - 2 * half * t];
-  if (rng.chance(0.5)) shell(d, seed);
-  else boards(d, seed);
-  sweep(d, path(1.18), steps, [
-    [0.22, -0.3],
-    [0.32, 0.86],
-    [-0.26, 0.86],
-    [-0.26, -0.3],
-  ]);
-  wood(d, seed);
-  sweep(d, path(1.26), steps, bar(-0.32, 0.4, 0.86, 0.91));
-  if (d.lod === 0) {
-    warmLine(d, seed);
-    sweep(d, path(1.24), steps, bar(0.36, 0.385, 0.836, 0.852), { caps: false });
-  }
-  const fruit: readonly Vec3[] = [
-    [0.85, 0.2, 0.1],
-    [0.95, 0.5, 0.08],
-    [0.95, 0.78, 0.2],
-    [0.42, 0.6, 0.16],
-    [0.36, 0.12, 0.26],
-  ];
-  const crate = (x: number, y: number, z: number, lean: number): void => {
-    boards(d, rng.next());
-    const hx = 0.21;
-    const hz = 0.27;
-    const p = (a: number, up: number, b: number): Vec3 => [x + a, y + up + (hx - a) * lean, z + b];
-    d.quad(p(hx, 0, hz), p(hx, 0, -hz), p(hx, 0.15, -hz), p(hx, 0.15, hz));
-    d.quad(p(-hx, 0, hz), p(hx, 0, hz), p(hx, 0.15, hz), p(-hx, 0.15, hz));
-    d.quad(p(hx, 0, -hz), p(-hx, 0, -hz), p(-hx, 0.15, -hz), p(hx, 0.15, -hz));
-    d.quad(p(-hx, 0, -hz), p(-hx, 0, hz), p(-hx, 0.15, hz), p(-hx, 0.15, -hz));
-    if (d.lod === 0) {
-      // The bottom shows behind the leaning crate, and the inside of its walls above the goods.
-      d.quad(p(hx, 0, -hz), p(hx, 0, hz), p(-hx, 0, hz), p(-hx, 0, -hz));
-      const [ix, iz] = [hx - 0.012, hz - 0.012];
-      d.quad(p(ix, 0.06, -iz), p(ix, 0.06, iz), p(hx, 0.15, hz), p(hx, 0.15, -hz));
-      d.quad(p(ix, 0.06, iz), p(-ix, 0.06, iz), p(-hx, 0.15, hz), p(hx, 0.15, hz));
-      d.quad(p(-ix, 0.06, -iz), p(ix, 0.06, -iz), p(hx, 0.15, -hz), p(-hx, 0.15, -hz));
-      d.quad(p(-ix, 0.06, iz), p(-ix, 0.06, -iz), p(-hx, 0.15, -hz), p(-hx, 0.15, hz));
-    }
-    const goods =
-      trade === 0 ? rng.pick(fruit) : trade === 2 ? ([0.8, 0.5, 0.26] as const) : rng.pick(fruit);
-    d.use('ceramic', goods, 0.1, rng.next());
-    if (d.lod > 0) {
-      d.quad(p(-hx, 0.13, hz), p(hx, 0.13, hz), p(hx, 0.13, -hz), p(-hx, 0.13, -hz));
-      return;
-    }
-    for (let i = 0; i < 3; i++)
-      for (let k = 0; k < 4; k++) {
-        const tone = rng.range(0.78, 1.15);
-        d.use('ceramic', [goods[0] * tone, goods[1] * tone, goods[2] * tone], 0.1);
-        const [px, py, pz] = p(
-          -0.135 + i * 0.135 + rng.range(-0.02, 0.02),
-          0.13 + rng.range(0, 0.03),
-          -0.2 + k * 0.133,
-        );
-        bead(d, px, py, pz, 0.068, trade === 2 ? 0.7 : 1);
-      }
-  };
-  if (trade === 0 || trade === 2) {
-    for (const z of [-0.88, -0.29, 0.29, 0.88]) crate(0.68, 0.92, z, 0.35);
-    for (const z of [-0.6, 0.6]) crate(0.28, 1.12, z, 0.35);
-  } else if (trade === 1) {
-    // Flowers in glazed pots
-    for (let k = 0; k < d.by(6, 3, 1, 1); k++) {
-      const z = -1 + (k * 2) / d.by(5, 2, 1, 1);
-      const x = k % 2 ? 0.42 : 0.72;
-      d.use('ceramic', rng.pick(ACCENTS), 0.05);
-      lathe(
-        d,
-        x,
-        z,
-        [
-          [0.08, 0.91],
-          [0.13, 1.1],
-          [0.12, 1.14],
-        ],
-        d.by(9, 5, 4, 4),
-      );
-      const kind = rng.pick(['daisy', 'poppy', 'lavender', 'hydrangea', 'broom'] as const);
-      grow(d, rng, kind, x, 1.1, z, rng.range(0.26, 0.34), 1.1);
-    }
-  } else {
-    // Bales of cloth and lamps
-    for (let k = 0; k < d.by(7, 3, 1, 1); k++) {
-      const z = -0.95 + k * d.by(0.31, 0.9, 1, 1);
-      d.use('fabric', rng.pick(ACCENTS), 0.1, rng.next());
-      const r = rng.range(0.07, 0.11);
-      d.tube(
-        [
-          [0.35, 0.92 + r, z],
-          [0.93, 0.92 + r, z],
-        ],
-        r,
-        d.by(7, 3, 3, 3),
-      );
-      if (d.lod > 0) continue;
-      for (const [x, side] of [
-        [0.35, -1],
-        [0.93, 1],
-      ] as const) {
-        const end = Array.from({ length: 7 }, (_, i): Vec3 => {
-          const a = (i / 7) * TAU;
-          return [x, 0.92 + r + Math.sin(a) * r, z + Math.cos(a) * r];
-        });
-        face(d, end, side, 0, 0);
-      }
-    }
-  }
-  // Goods in stock behind the counter
-  boards(d, seed);
-  d.block(-0.72, -0.2, -0.62, 0.24, 0.42, 0.42, 0.12);
-  d.block(-0.74, -0.2, 0.5, 0.22, 0.34, 0.34, -0.2);
-  grow(d, rng, 'lettuce', -0.72, 0.4, -0.62, 0.27, 1.2);
-  if (d.lod > 0) return;
-  // String of bulbs
-  brass(d);
-  const wire = (t: number): Vec3 => [1.0, 2.3 - 0.34 * Math.sin(Math.PI * t), 1.36 - 2.72 * t];
-  d.tube(
-    Array.from({ length: 9 }, (_, i) => wire(i / 8)),
-    0.007,
-    3,
-  );
-  glow(d);
-  for (let k = 0; k < 6; k++) {
-    const [x, y, z] = wire((k + 0.5) / 6);
-    bulb(d, x, y - 0.075, z, 0.045, 1.35);
-  }
-}
-
 /** Glass tunnel for seedlings. The door looks along x. */
 export function greenhouse(d: Draft, rng: Random, seed: number): void {
   const hx = 3.3;
@@ -1631,6 +1418,7 @@ export function greenhouse(d: Draft, rng: Random, seed: number): void {
       0.012,
       4,
     );
+    greenhouseDoor(d, hx + 0.045, seed);
   }
   const mix = mixture(rng);
   const count = d.by(7, 4, 1, 1);
@@ -1664,6 +1452,16 @@ export function beehives(d: Draft, rng: Random, seed: number): void {
     const z = -1.2 + k * 0.8;
     let y = 0.36;
     const boxes = rng.int(2, 3);
+    if (d.lod === 0) {
+      const tints = Array.from({ length: boxes }, () => {
+        const tint = rng.pick(pastel);
+        // Keeps the order of the random numbers of the other levels.
+        rng.next();
+        return tint;
+      });
+      hive(d, z, tints, (seed + k * 0.27) % 1, y);
+      continue;
+    }
     for (let j = 0; j < boxes; j++) {
       d.use('timber', rng.pick(pastel), 0.15, rng.next());
       // A hexagon, as bees would like it
@@ -1677,7 +1475,6 @@ export function beehives(d: Draft, rng: Random, seed: number): void {
           [0.25, y + 0.25],
         ],
         6,
-        { sharp: d.lod === 0 },
       );
       y += 0.255;
     }
@@ -1692,13 +1489,7 @@ export function beehives(d: Draft, rng: Random, seed: number): void {
         [0, y + 0.17],
       ],
       6,
-      { sharp: d.lod === 0 },
     );
-    if (d.lod > 0) continue;
-    d.use('iron', [0.25, 0.24, 0.22], 0.1);
-    d.block(0.236, 0.4, z, 0.004, 0.43, 0.08);
-    wood(d, seed);
-    d.block(0.29, 0.37, z, 0.07, 0.385, 0.12, 0, true);
   }
   row(d, rng, { high: 'lavender', low: 'poppy' }, -0.55, 0, 1.6, d.by(7, 4, 1, 1), 0.42);
 }
@@ -1788,6 +1579,18 @@ export function pergola(d: Draft, rng: Random, seed: number): void {
   sweep(d, line(-0.75, 1.4, -0.75, -1.4), 1, bar(-0.09, 0.09, -0.4, 0.4));
   slats(d, path, d.by(4, 1, 1, 1), -0.24, 0.26, 0.45, seed);
   if (d.lod > 0) return;
+  pergolaParts(
+    d,
+    Array.from({ length: frames }, (_, k) => -half + 0.2 + (k * (half * 2 - 0.4)) / (frames - 1)),
+    wide,
+    [
+      [0.9, 2.5],
+      [0.45, 2.7],
+      [0, 2.79],
+      [-0.45, 2.7],
+      [-0.9, 2.5],
+    ],
+  );
   for (const z of [-1.6, -0.2, 1.3]) {
     const y = 2.1 + (z === -0.2 ? 0.14 : 0);
     brass(d);
@@ -1861,8 +1664,8 @@ export function deck(d: Draft, rng: Random, seed: number): void {
         p[3] = p[2]!;
         p[4] = (j / rows) * 2;
       },
-      () => shell(d),
-      () => shell(d),
+      () => (d.lod ? shell(d) : d.use('fabric', [0.93, 0.88, 0.76], 0.1, 0.4)),
+      () => (d.lod ? shell(d) : d.use('fabric', [0.93, 0.88, 0.76], 0.1, 0.4)),
       'rim',
     );
     d.use('fabric', tint, 0.1, 0.3 + side * 0.1);
@@ -1882,6 +1685,10 @@ export function deck(d: Draft, rng: Random, seed: number): void {
       () => d.use('fabric', tint, 0.1, 0.3 + side * 0.1),
       'rim',
     );
+    if (d.lod === 0) {
+      loungerFrame(d, z, h, tint, at);
+      continue;
+    }
     shell(d);
     d.block(0.75, h, z, 0.05, h + 0.36, 0.2);
     d.block(-0.15, h, z, 0.05, h + 0.24, 0.2);
@@ -1910,4 +1717,5 @@ export function deck(d: Draft, rng: Random, seed: number): void {
   );
   wood(d);
   disc(d, 0.5, h + 0.42, 0, 0.22, d.by(12, 5, 4, 4));
+  if (d.lod === 0) deckTable(d, rng, 0.5, h + 0.421);
 }
