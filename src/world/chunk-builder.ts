@@ -4,7 +4,7 @@ import { buildBuilding, type PlantAnchor } from './architecture/building.ts';
 import { buildQuay } from './architecture/quay.ts';
 import type { CityPlan } from './plan/plan.ts';
 import { CELL } from './plan/raster.ts';
-import { splitMesh } from './split.ts';
+import { SPLIT, splitMesh } from './split.ts';
 import { buildFurniture } from './street/furniture.ts';
 import { buildLamp } from './street/lamps.ts';
 import { SurfaceBuilder, type SurfaceMesh } from './surface.ts';
@@ -26,7 +26,7 @@ export interface TerrainMesh {
 /** All static geometry of one chunk at one level of detail. */
 export interface ChunkData {
   terrain: TerrainMesh;
-  structures: SurfaceMesh;
+  structures: Omit<SurfaceMesh, 'fine'>;
   /** Parts of the structures that can be drawn on their own, see `splitMesh`. */
   parts: Float32Array;
   /** Coarser shape of the most detailed level, for shadows in the distance. */
@@ -34,9 +34,6 @@ export interface ChunkData {
   /** See `packPlants`. */
   plants: Float32Array;
 }
-
-/** Cells per side into which the structures are split, by level of detail. */
-const SPLIT = [4, 2, 1, 1] as const;
 
 type Level = 0 | 1 | 2 | 3;
 
@@ -69,6 +66,8 @@ function buildStructures(plan: CityPlan, cx: number, cz: number, level: Level): 
   gardens = gardens.filter(({ x, y, z }) =>
     landings.every((l) => Math.abs(l.y - y) > 3 || Math.hypot(l.x - x, l.z - z) > 1.7),
   );
+  // Planters and flower beds of the streets come after this and need the new list.
+  if (level < 2) out.plants = gardens;
   for (const bridge of plan.skybridges) if (here(bridge.from)) buildSkybridge(out, bridge, level);
   for (const lamp of plan.lamps) if (here(lamp)) buildLamp(out, lamp, level);
   for (const item of plan.furniture) if (here(item)) buildFurniture(out, item, level);
@@ -82,7 +81,9 @@ export function buildChunk(plan: CityPlan, key: number, lod: number): ChunkData 
   const cx = key % CHUNK_COUNT;
   const cz = Math.floor(key / CHUNK_COUNT);
   const level = lod as Level;
-  const { mesh: structures, anchors, gardens } = buildStructures(plan, cx, cz, level);
+  const { mesh, anchors, gardens } = buildStructures(plan, cx, cz, level);
+  // The marks are only needed to sort the triangles.
+  const { fine, ...structures } = mesh;
   const coarse = level === 0 ? buildStructures(plan, cx, cz, 1).mesh : undefined;
   return {
     terrain: buildTerrain(plan, cx, cz, 1 << lod),
@@ -94,6 +95,7 @@ export function buildChunk(plan: CityPlan, key: number, lod: number): ChunkData 
       chunkOrigin(cz),
       CHUNK_SIZE,
       SPLIT[level],
+      fine,
     ),
     shade: coarse && { position: coarse.position, index: coarse.index },
     plants: packPlants([

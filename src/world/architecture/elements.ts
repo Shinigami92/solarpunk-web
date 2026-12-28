@@ -2,6 +2,7 @@ import type { SurfaceName, Vec3 } from '../surface.ts';
 import {
   ALL,
   archAt,
+  BACK,
   BOTTOM,
   FRONT,
   LEFT,
@@ -130,17 +131,30 @@ export const SHAPES = {
 };
 
 /** Frames around the glass. Profile points are [away from the opening, out]. */
-const frame = (width: number, depth: number): Profile =>
-  profile([
-    [-width, 0],
-    [-width, depth],
+interface Frame {
+  face: Profile;
+  /** The edge towards the glass with a groove, which only matters nearby. */
+  edge?: Profile;
+}
+const frame = (width: number, depth: number): Frame => ({
+  face: profile([
+    [0.012 - width, depth],
     [0.02, depth],
-  ]);
+  ]),
+  edge: profile([
+    [-width, 0],
+    [-width, depth * 0.55],
+    [0.012 - width, depth * 0.62],
+    [0.012 - width, depth],
+  ]),
+});
 const FRAME = frame(0.06, 0.055);
-const FLAT_FRAME = profile([
-  [-0.07, 0.03],
-  [0.02, 0.03],
-]);
+const FLAT_FRAME: Frame = {
+  face: profile([
+    [-0.07, 0.03],
+    [0.02, 0.03],
+  ]),
+};
 const HEAVY_FRAME = frame(0.1, 0.09);
 const FLAT_RING = profile([
   [0, 0],
@@ -197,6 +211,8 @@ export interface WindowStyle {
   plain?: boolean;
   /** Thin line of light along the edge of the glass. */
   lit?: boolean;
+  /** Draws what frames the opening on the wall, instead of the swelling lip. */
+  surround?: ((placed: PlacedHole) => void) | undefined;
 }
 
 /** The opening between the inner edges of a recess. It is moved like the recess itself, so both fit. */
@@ -260,21 +276,22 @@ export function drawWindow(
     hole.outline,
     s,
     y,
-    flare(depth, style.flare, style.lip, style.coarse === true),
+    flare(depth, style.flare, style.lip && !style.surround, style.coarse === true),
     0,
     undefined,
     undefined,
     0.5,
   );
+  style.surround?.(placed);
   const line = inner.hole.outline;
   use(pen, style.frame, 0.72, seed);
-  pen.ribbon(
-    line,
-    s,
-    inner.y,
-    style.heavy ? HEAVY_FRAME : style.coarse || style.plain ? FLAT_FRAME : FRAME,
-    -depth,
-  );
+  const { face, edge } = style.heavy
+    ? HEAVY_FRAME
+    : style.coarse || style.plain
+      ? FLAT_FRAME
+      : FRAME;
+  pen.ribbon(line, s, inner.y, face, -depth);
+  if (edge) pen.detail(() => pen.ribbon(line, s, inner.y, edge, -depth));
   const r = inner.hole.width / 2;
   if (!hole.round) {
     const h = style.heavy ? 0.1 : 0.06;
@@ -355,10 +372,21 @@ export function paneWall(
   o: number,
   ao = pen.out.brush.occlusion,
 ): void {
+  const { path } = pen;
+  path.locate(s0);
+  const [ax, az] = [path.ax, path.az];
+  path.locate(s1);
+  // One normal for the whole pane, unless it runs around a corner. See `Pen.pane`.
+  const flat = ax * path.ax + az * path.az > 0.6;
+  path.locate((s0 + s1) / 2);
+  const [nx, nz] = [path.ax, path.az];
   let previous = -1;
-  for (const s of pen.path.breaks(s0, s1)) {
-    const i = pen.v(s, y0, o, 0, 0, 1, s - s0, 0, ao);
-    pen.v(s, y1, o, 0, 0, 1, s - s0, y1 - y0, ao * 0.9);
+  for (const s of path.breaks(s0, s1)) {
+    path.locate(s);
+    const [x, z] = flat ? [nx, nz] : [path.ax, path.az];
+    const [px, pz] = [path.px + path.ax * o, path.pz + path.az * o];
+    const i = pen.out.vertex(px, y0, pz, x, 0, z, s - s0, 0, ao);
+    pen.out.vertex(px, y1, pz, x, 0, z, s - s0, y1 - y0, ao * 0.9);
     if (previous >= 0) pen.face(previous, i, i + 1, previous + 1);
     previous = i;
   }
@@ -479,6 +507,8 @@ export function drawRailing(
   o = -0.06,
   /** Wider gaps for places far above the street. */
   lean = false,
+  /** Between 0 and 1, picks the pattern of the smith. */
+  pattern = 0,
 ): void {
   if (lod >= 1) {
     use(pen, kind === 'timber' ? metal : BRASS, 0.85);
@@ -497,6 +527,87 @@ export function drawRailing(
   if (kind === 'glass') {
     use(pen, paint('glass', [1, 1, 1], 0.1), 0.95);
     pen.wall(s0, s1, y + 0.05, y + height - 0.06, o + 0.004);
+    // Clamps that hold the panes.
+    use(pen, BRASS, 0.9);
+    pen.detail(() => {
+      for (let i = 1; i < count; i++) {
+        const s = s0 + (length * i) / count;
+        for (const h of [y + 0.12, y + height - 0.17]) {
+          pen.block(s - 0.045, s + 0.045, h, h + 0.05, o, o + 0.022, ALL & ~BACK);
+        }
+      }
+    });
+  } else if (!lean) {
+    pen.detail(() => drawIronwork(pen, s0, s1, y, height, kind, metal, count, o, pattern));
+  }
+}
+
+/** Curved iron between the uprights, in one of a few patterns. */
+function drawIronwork(
+  pen: Pen,
+  s0: number,
+  s1: number,
+  y: number,
+  height: number,
+  kind: RailingKind,
+  metal: Paint,
+  count: number,
+  o: number,
+  pattern: number,
+): void {
+  const gap = (s1 - s0) / count;
+  const line = (points: readonly Spot[], r = 0.007): void => pen.tube(points, r, 3);
+  use(pen, metal, 0.85, 0.5);
+  const low = y + 0.07;
+  const high = y + height - 0.13;
+  const rail = (h: number): void => {
+    const steps = Math.max(2, Math.round((s1 - s0) / 0.5));
+    line(
+      Array.from({ length: steps + 1 }, (_, i): Spot => [s0 + ((s1 - s0) * i) / steps, h, o]),
+      0.012,
+    );
+  };
+  rail(low);
+  if (kind === 'timber' || pattern < 0.25) return;
+  const width = pattern < 0.5 ? 2 : 3;
+  const curve = (from: number, points: number, at: (t: number) => Pair): void => {
+    line(
+      Array.from({ length: points + 1 }, (_, i): Spot => {
+        const [a, b] = at(i / points);
+        return [from + a, b, o + 0.012];
+      }),
+    );
+  };
+  rail(high);
+  for (let i = 0; i + width <= count; i += width) {
+    const from = s0 + gap * i;
+    const wide = gap * width;
+    if (pattern < 0.5) {
+      // Rings in a row below the hand rail.
+      const r = Math.min(0.055, wide * 0.3);
+      curve(from + wide / 2, 6, (t) => [
+        Math.cos(t * Math.PI * 2) * r,
+        (high + y + height) / 2 + Math.sin(t * Math.PI * 2) * r,
+      ]);
+    } else if (pattern < 0.75) {
+      // A whiplash line that curls in at both ends.
+      curve(from, 9, (t) => {
+        const turn = (t - 0.5) * 2;
+        const curl = Math.max(0, Math.abs(turn) - 0.55) / 0.45;
+        return [
+          wide * (0.5 + Math.sin(turn * 2.2) * 0.42 * (1 - curl * 0.55)),
+          (low + high) / 2 + (high - low) * 0.46 * turn * (1 - curl * curl * 0.42),
+        ];
+      });
+    } else {
+      // Two stems that part like reeds.
+      for (const hand of [-1, 1]) {
+        curve(from + wide / 2, 4, (t) => [
+          hand * wide * 0.42 * t * t,
+          low + (high - low) * Math.sin((t * Math.PI) / 2),
+        ]);
+      }
+    }
   }
 }
 
@@ -566,6 +677,7 @@ export function drawBalcony(
       lod,
       -0.06,
       lean,
+      (seed * 7.31) % 1,
     );
     const from = path.length * 0.24;
     const to = path.length * 0.76;
@@ -793,9 +905,41 @@ export function drawLamp(pen: Pen, s: number, y: number, o = 0, reach = 0.24): v
   }
   pen.tube(points, 0.014, 3);
   const tip = points.at(-1)!;
+  pen.detail(() => {
+    pen.block(
+      s - 0.03,
+      s + 0.03,
+      y - 0.09,
+      y + 0.09,
+      0,
+      o + 0.014,
+      FRONT | LEFT | RIGHT | TOP,
+      0.008,
+    );
+    pen.lathe(tip[0], tip[1] - 0.045, tip[2], LAMP_CAP, 10);
+    pen.lathe(tip[0], tip[1] - 0.36, tip[2], LAMP_FOOT, 10);
+  });
   use(pen, paint('emissive', [1, 0.72, 0.4], 0), 1, 0.75);
-  pen.lathe(tip[0], tip[1] - 0.32, tip[2], LAMP, 9);
+  pen.lathe(tip[0], tip[1] - 0.34, tip[2], LAMP, 14);
 }
+
+const LAMP_CAP = profile(
+  [
+    [0.085, 0],
+    [0.075, 0.03],
+    [0.022, 0.06],
+    [0.012, 0.1],
+  ],
+  1,
+);
+const LAMP_FOOT = profile(
+  [
+    [0, 0],
+    [0.024, 0.008],
+    [0.05, 0.035],
+  ],
+  1,
+);
 
 /** Solar-glass canopy over an entrance: a shell that lifts at its tip, held by thin ribs. */
 export function drawCanopy(
@@ -807,6 +951,7 @@ export function drawCanopy(
   metal: Paint,
   glass: Paint,
   lod: number,
+  lining = glass,
 ): void {
   const columns = lod === 0 ? 8 : 3;
   const point = (t: number, r: number, lift = 0): Spot => {
@@ -816,7 +961,7 @@ export function drawCanopy(
   const rows = lod === 0 ? 3 : 1;
   use(pen, glass, 0.95);
   pen.grid(rows, columns, (i, j) => point(j / columns, 1 - i / rows));
-  use(pen, glass, 0.55);
+  use(pen, lining, 0.6);
   // The underside is flat, so it has to hang lower at the wall to stay below the curved top.
   pen.grid(1, columns, (i, j) => point(j / columns, i, i ? -0.02 : -0.1), undefined, true);
   if (lod > 0) return;
@@ -831,10 +976,43 @@ export function drawCanopy(
   const rim: Spot[] = [];
   for (let i = 0; i <= 12; i++) rim.push(point(i / 12, 1, -0.01));
   pen.tube(rim, 0.03, 4);
+  // Two stems grow from the wall and carry the shell.
+  for (const hand of [-1, 1]) {
+    const [, y1, o1] = point(hand < 0 ? 0.2 : 0.8, 0.8, -0.05);
+    const s1 = point(hand < 0 ? 0.2 : 0.8, 0.8)[0];
+    const s0 = s + hand * half * 0.62;
+    const stem = [0, 0.25, 0.5, 0.75, 1].map((t): Spot => [
+      s0 + (s1 - s0) * t * t,
+      y - 0.46 + (y1 - y + 0.46) * t ** 0.62,
+      0.02 + (o1 - 0.02) * t ** 1.7,
+    ]);
+    pen.detail(() => pen.tube(stem, [0.024, 0.014], 5));
+  }
 }
 
-/** Cloth awning with stripes and a wavy edge. */
+/** Case for the rolled cloth. */
+const AWNING_BOX = profile([
+  [0, -0.03],
+  [0.085, -0.03],
+  [0.1, 0.01],
+  [0.09, 0.06],
+  [0, 0.08],
+]);
+
+/** Cloth awning with stripes and a wavy edge. It stays straight on a bent wall. */
 export function drawAwning(
+  pen: Pen,
+  s0: number,
+  s1: number,
+  y: number,
+  depth: number,
+  colors: readonly [Vec3, Vec3],
+  lod: number,
+): void {
+  pen.straight(s0, s1, 0, (gap) => drawCloth(pen, s0, s1, y, depth - gap, colors, lod));
+}
+
+function drawCloth(
   pen: Pen,
   s0: number,
   s1: number,
@@ -845,7 +1023,7 @@ export function drawAwning(
 ): void {
   const count = lod === 0 ? Math.max(4, Math.round((s1 - s0) / 0.4)) : 1;
   const e = 0.05 + depth;
-  const drop = (t: number): number => y - 0.5 * t - 0.09 * Math.sin(t * Math.PI);
+  const drop = (t: number): number => y - 0.4 * t - 0.09 * Math.sin(t * Math.PI);
   const h = drop(1);
   for (let i = 0; i < count; i++) {
     const a = s0 + ((s1 - s0) * i) / count;
@@ -860,9 +1038,11 @@ export function drawAwning(
     });
     // The edge hangs freely, so people below the awning see its back.
     const hem = [
-      [a, h - 0.12],
-      [m, h - 0.18],
-      [b, h - 0.12],
+      [a, h - 0.11],
+      [(a + m) / 2, h - 0.165],
+      [m, h - 0.185],
+      [(b + m) / 2, h - 0.165],
+      [b, h - 0.11],
       [b, h],
       [a, h],
     ] as const;
@@ -881,6 +1061,63 @@ export function drawAwning(
       return [c ? b : a, drop(t) - 0.02, 0.05 + depth * t];
     });
   }
+  if (lod > 0) return;
+  // Triangles of cloth close the sides.
+  for (const [s, hand, color] of [
+    [s0, -1, colors[0]],
+    [s1, 1, colors[(count - 1) % 2]],
+  ] as const) {
+    use(pen, paint('fabric', color!, 0.4), 0.85);
+    for (const face of [hand, -hand]) {
+      const x = s + (face === hand ? 0 : -hand * 0.004);
+      const corners = [
+        [drop(0.5), 0.05 + depth * 0.5],
+        [drop(0), 0.05],
+        [y - 0.34, 0.05],
+        [h - 0.05, e],
+        [h, e],
+      ] as const;
+      const first = pen.out.vertices;
+      for (const [v, o] of corners) pen.v(x, v, o, face, 0, 0, o, v);
+      for (let k = 1; k < corners.length - 1; k++) {
+        if (face > 0) pen.out.triangle(first, first + k + 1, first + k);
+        else pen.out.triangle(first, first + k, first + k + 1);
+      }
+    }
+  }
+  const metal = paint('iron', [0.9, 0.9, 0.9], 0.3);
+  use(pen, metal, 0.8, 0.4);
+  pen.moulding(AWNING_BOX, s0 - 0.03, s1 + 0.03, y);
+  pen.detail(() => {
+    // The bar at the front and two arms that fold. They carry the cloth.
+    const bar = h - 0.028;
+    use(pen, metal, 0.7, 0.4);
+    pen.tube(
+      Array.from({ length: 5 }, (_, i): Spot => [
+        s0 + 0.02 + ((s1 - s0 - 0.04) * i) / 4,
+        bar,
+        e - 0.05,
+      ]),
+      0.016,
+      4,
+    );
+    const bend = Math.min(0.5, (s1 - s0) * 0.22);
+    for (const [s, hand] of [
+      [s0 + 0.16, 1],
+      [s1 - 0.16, -1],
+    ] as const) {
+      pen.tube(
+        [
+          [s, y - 0.2, 0],
+          [s + hand * bend, (y - 0.2 + bar) / 2, e * 0.46],
+          [s + hand * 0.06, bar, e - 0.05],
+        ],
+        [0.022, 0.014],
+        5,
+      );
+      pen.block(s - 0.05, s + 0.05, y - 0.27, y - 0.13, 0, 0.03, ALL & ~BACK);
+    }
+  });
 }
 
 /** A long planter with a soft mound of ground cover. */
@@ -920,10 +1157,20 @@ export function drawPipe(
     6,
   );
   pen.lathe(s, y1 - 0.36, 0.1, FUNNEL, 6);
-  for (let y = y0 + 0.9; y < y1 - 0.8; y += gap) {
-    pen.block(s - 0.07, s + 0.07, y, y + 0.05, 0, 0.158, FRONT | LEFT | RIGHT | TOP);
-  }
+  pen.detail(() => {
+    // Collars where two lengths meet, held by a clamp.
+    for (let y = y0 + 0.9; y < y1 - 0.8; y += gap * 0.75) {
+      pen.lathe(s, y - 0.05, 0.1, COLLAR, 6);
+      pen.block(s - 0.055, s + 0.055, y - 0.03, y + 0.03, 0, 0.012, FRONT | LEFT | RIGHT | TOP);
+    }
+  });
 }
+
+const COLLAR = profile([
+  [0.047, 0],
+  [0.06, 0.012],
+  [0.06, 0.062],
+]);
 
 const FUNNEL = profile([
   [0.05, 0],
@@ -970,17 +1217,19 @@ export function drawVent(
   );
   use(pen, slats, 0.85, 0.4);
   const count = Math.max(3, Math.round(height / 0.11));
-  for (let i = 0; i < count; i++) {
-    const h = y + (height * (i + 0.15)) / count;
-    pen.quad(
-      [s - half, h, 0.055],
-      [s + half, h, 0.055],
-      [s + half, h + height / count, 0.012],
-      [s - half, h + height / count, 0.012],
-      0.8,
-      0.45,
-    );
-  }
+  pen.detail(() => {
+    for (let i = 0; i < count; i++) {
+      const h = y + (height * (i + 0.15)) / count;
+      pen.quad(
+        [s - half, h, 0.055],
+        [s + half, h, 0.055],
+        [s + half, h + height / count, 0.012],
+        [s - half, h + height / count, 0.012],
+        0.8,
+        0.45,
+      );
+    }
+  });
   use(pen, rim, 0.95, 0.4);
   const line = outline(
     [
@@ -1113,66 +1362,5 @@ export function drawEspalier(
   for (let i = 0; i <= rows; i++) {
     const h = y + (height * i) / rows;
     pen.block(s - half - 0.06, s + half + 0.06, h - bar, h + bar, 0.03, 0.06, FRONT | TOP | BOTTOM);
-  }
-}
-
-/** Round shop sign with a glowing leaf instead of a text. It hangs above the heads of the people. */
-export function drawSign(pen: Pen, s: number, y: number, metal: Paint, board: Paint): void {
-  const o = 0.52;
-  const r = 0.29;
-  use(pen, metal, 0.9, 0.4);
-  pen.tube(
-    [
-      [s, y + 0.42, 0],
-      [s, y + 0.44, 0.3],
-      [s, y + 0.4, o + 0.26],
-    ],
-    0.016,
-    4,
-  );
-  const sides = 12;
-  const ring = (k: number, radius: number): Pair => {
-    const angle = (Math.PI * 2 * k) / sides;
-    return [y + Math.sin(angle) * radius, o + Math.cos(angle) * radius];
-  };
-  for (const hand of [-1, 1]) {
-    use(pen, board, 0.95, 0.4);
-    const x = s + hand * 0.03;
-    const centre = pen.v(x + hand * 0.012, y, o, hand, 0, 0, 0, 0);
-    let previous = -1;
-    for (let k = 0; k <= sides; k++) {
-      const [h, d] = ring(k, r);
-      const i = pen.v(x, h, d, hand, 0, 0, d, h);
-      if (previous >= 0) {
-        if (hand > 0) pen.out.triangle(centre, i, previous);
-        else pen.out.triangle(centre, previous, i);
-      }
-      previous = i;
-    }
-    // Two halves of a leaf.
-    use(pen, LIGHT, 1, 0.5);
-    const e = s + hand * 0.046;
-    const tip: Spot = [e, y + 0.17, o + 0.12];
-    const stem: Spot = [e, y - 0.18, o - 0.11];
-    for (const [bow, gap] of [
-      [-1, 0.014],
-      [1, 0.014],
-    ] as const) {
-      const outer: Spot = [e, y + bow * 0.075, o - bow * 0.125];
-      const inner: Spot = [e, y + bow * gap, o - bow * gap];
-      const front = bow * hand > 0;
-      if (front) pen.quad(stem, inner, tip, outer);
-      else pen.quad(stem, outer, tip, inner);
-    }
-  }
-  use(pen, metal, 0.9, 0.4);
-  let previous = -1;
-  for (let k = 0; k <= sides; k++) {
-    const angle = (Math.PI * 2 * k) / sides;
-    const [h, d] = ring(k, r + 0.012);
-    const i = pen.v(s - 0.036, h, d, 0, Math.sin(angle), Math.cos(angle), k * 0.15, 0);
-    pen.v(s + 0.036, h, d, 0, Math.sin(angle), Math.cos(angle), k * 0.15, 0.07);
-    if (previous >= 0) pen.face(previous, previous + 1, i + 1, i);
-    previous = i;
   }
 }

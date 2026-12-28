@@ -266,10 +266,17 @@ export class Pen {
   path: Path;
   /** Extra darkness on walls, by position. */
   shade: ((s: number, y: number) => number) | undefined;
+  /** Shifts the boards of swept timber, so that no joint runs along a narrow piece. */
+  grain = 0;
 
   constructor(out: SurfaceBuilder, path: Path) {
     this.out = out;
     this.path = path;
+  }
+
+  /** Small parts that nobody sees from afar, see `SurfaceBuilder.detail`. */
+  detail(draw: () => void): void {
+    this.out.detail(draw);
   }
 
   /** Draws on another path for a while. */
@@ -281,6 +288,42 @@ export class Pen {
     draw();
     this.path = before;
     this.shade = shade;
+  }
+
+  /**
+   * Straight things like doors and awnings on a wall that may bend. The line keeps clear of the
+   * wall, which it touches at the depth `o`. The callback gets the width of the gap at its ends.
+   */
+  straight(s0: number, s1: number, o: number, draw: (gap: number) => void): void {
+    const { path } = this;
+    const at = (s: number): Pair => {
+      path.locate(s);
+      return [path.px + path.ax * o, path.pz + path.az * o];
+    };
+    const [x0, z0] = at(s0);
+    const [x1, z1] = at(s1);
+    const l = Math.hypot(x1 - x0, z1 - z0);
+    const [nx, nz] = [(z0 - z1) / l, (x1 - x0) / l];
+    let bulge = 0;
+    let bent = false;
+    for (let i = 1; i < 8; i++) {
+      const [x, z] = at(s0 + ((s1 - s0) * i) / 8);
+      const off = (x - x0) * nx + (z - z0) * nz;
+      bent ||= Math.abs(off) > 0.004;
+      bulge = Math.max(bulge, off);
+    }
+    if (!bent) return draw(0);
+    const d = bulge - o;
+    const line = new Path(
+      [
+        [x0 + nx * d, z0 + nz * d, nx, nz],
+        [x1 + nx * d, z1 + nz * d, nx, nz],
+      ],
+      s0,
+    );
+    // The chord is a little shorter than the wall.
+    line.at[1] = s1;
+    this.on(line, () => draw(bulge));
   }
 
   v(
@@ -337,10 +380,14 @@ export class Pen {
     // Keep the texture aligned with the world where possible.
     const u0 = Math.abs(us) > 0.7 * width ? a[0] : a[2];
     const v0 = Math.abs(wy) > 0.7 * height ? a[1] : 0;
-    const i = this.v(a[0], a[1], a[2], ns, ny, no, u0, v0, aoAB);
-    this.v(b[0], b[1], b[2], ns, ny, no, u0 + width, v0, aoAB);
-    this.v(c[0], c[1], c[2], ns, ny, no, u0 + cx, v0 + height, aoCD);
-    this.v(d[0], d[1], d[2], ns, ny, no, u0 + shift, v0 + height, aoCD);
+    // The grain of a slim bar runs along it.
+    const swap = this.out.brush.surface === TIMBER && height < 0.35 && width > 2.2 * height;
+    const put = (p: Spot, u: number, v: number, ao?: number): number =>
+      this.v(p[0], p[1], p[2], ns, ny, no, swap ? v + this.grain : u, swap ? u : v, ao);
+    const i = put(a, u0, v0, aoAB);
+    put(b, u0 + width, v0, aoAB);
+    put(c, u0 + cx, v0 + height, aoCD);
+    put(d, u0 + shift, v0 + height, aoCD);
     this.face(i, i + 1, i + 2, i + 3);
   }
 
@@ -421,14 +468,33 @@ export class Pen {
   pane(placed: PlacedHole, o: number, from = 0, to = Infinity): void {
     const { hole, s, y } = placed;
     const ao = this.out.brush.occlusion;
+    const { path } = this;
+    // Panes are flat. With the normals of a bent wall they would stretch the room like a lens.
+    path.locate(s);
+    const nx = path.ax;
+    const nz = path.az;
+    const put = (at: number, h: number, v: number): number => {
+      path.locate(s + at);
+      return this.out.vertex(
+        path.px + path.ax * o,
+        y + h,
+        path.pz + path.az * o,
+        nx,
+        0,
+        nz,
+        at + hole.width / 2,
+        v,
+        ao,
+      );
+    };
     let previous = -1;
     let open = false;
     for (let i = 0; i < hole.xs.length; i++) {
       const x = hole.xs[i]!;
       const low = Math.max(from, hole.bottom[i]!);
       const high = Math.max(low, Math.min(to, hole.top[i]!));
-      const j = this.v(s + x, y + low, o, 0, 0, 1, x + hole.width / 2, low - from, ao);
-      this.v(s + x, y + high, o, 0, 0, 1, x + hole.width / 2, high - from, ao);
+      const j = put(x, low, low - from);
+      put(x, high, high - from);
       if (previous >= 0 && (open || high > low)) this.face(previous, j, j + 1, previous + 1);
       open = high > low;
       previous = j;
@@ -464,8 +530,8 @@ export class Pen {
       const low = base * (nb0 < -0.5 ? 0.62 : 1);
       const high = base * (nb1 < -0.5 ? 0.62 : 1);
       for (const s of breaks) {
-        const c0 = v0 * scale;
-        const c1 = v1 * scale;
+        const c0 = v0 * scale + (swap ? this.grain : 0);
+        const c1 = v1 * scale + (swap ? this.grain : 0);
         const i = this.v(
           s,
           y + b0 * scale,
@@ -567,7 +633,7 @@ export class Pen {
           -ns * na0,
           -ny * na0,
           -nb0,
-          swap ? v0 : along,
+          swap ? v0 + this.grain : along,
           swap ? along : v0,
           low,
         );
@@ -578,7 +644,7 @@ export class Pen {
           -ns * na1,
           -ny * na1,
           -nb1,
-          swap ? v1 : along,
+          swap ? v1 + this.grain : along,
           swap ? along : v1,
           high,
         );

@@ -1,7 +1,17 @@
 import { lerp, smoothstep } from '../random.ts';
 import type { Lot } from '../plan/buildings.ts';
 import type { SurfaceBuilder, Vec3 } from '../surface.ts';
+import { wobble } from './craft.ts';
 import {
+  drawBarrelHood,
+  drawDoorSet,
+  drawFanlight,
+  drawSlabHood,
+  drawStep,
+  type DoorPlace,
+} from './doors.ts';
+import {
+  bulge,
   drawAwning,
   drawBalcony,
   drawCanopy,
@@ -14,7 +24,6 @@ import {
   drawRelief,
   drawSconce,
   drawShutter,
-  drawSign,
   drawTree,
   drawTrough,
   drawVent,
@@ -28,7 +37,9 @@ import {
   type Paint,
   type WindowStyle,
 } from './elements.ts';
+import { drawDrape, drawField, drawKnob, drawNumber } from './joinery.ts';
 import {
+  ALL,
   BOTTOM,
   FRONT,
   LEFT,
@@ -46,8 +57,21 @@ import {
   type Profile,
   type Spot,
 } from './pen.ts';
-import { drawRoof } from './roofs.ts';
+import { drawRoof, roofSurface } from './roofs.ts';
+import { drawHangingSign } from './signs.ts';
 import { designBuilding, type Design } from './styles.ts';
+import {
+  drawCornice,
+  drawFlowerBox,
+  drawLaundry,
+  drawPatch,
+  drawPlinth,
+  drawQuoins,
+  drawSill,
+  drawSlatShutter,
+  drawRim,
+  drawSurround,
+} from './trims.ts';
 
 export const FLOOR = 3.4;
 const FOUNDATION = 6;
@@ -288,7 +312,7 @@ function drawFoundation({ pen, d, lod, path }: Site): void {
 
 /** Part of the outer walls with its openings. Murals run across it. */
 function drawStrip(
-  { pen, d, murals }: Site,
+  { pen, d, murals, lod }: Site,
   surface: Paint,
   from: number,
   to: number,
@@ -307,6 +331,19 @@ function drawStrip(
     cursor = Math.max(cursor, end);
   };
   pen.base = d.lot.y;
+  const { shade } = pen;
+  if (lod === 0 && shade) {
+    // Rain draws its lines where the wall is baked dark: below sills and below the next floor.
+    pen.shade = (s, y) => {
+      const under = holes.some(
+        (h) =>
+          Math.abs(s - h.s) < h.hole.width / 2 + 0.02 &&
+          y > h.y - 0.05 &&
+          y < h.y + h.hole.height * 0.4,
+      );
+      return shade(s, y) * (under ? 0.55 : y === y1 ? 0.8 : 1);
+    };
+  }
   for (const mural of murals) {
     if (mural.to <= cursor || mural.from >= to) continue;
     draw(mural.from, GROUNDED + d.seed);
@@ -316,6 +353,7 @@ function drawStrip(
   }
   draw(to, GROUNDED + d.seed);
   pen.base = 0;
+  pen.shade = shade;
 }
 
 /** One skin for the whole height. Enough where floors can't be told apart. */
@@ -323,12 +361,6 @@ function drawSkin(site: Site): void {
   const { d, path } = site;
   drawStrip(site, d.wall, 0, path.length, d.lot.y, d.top);
 }
-
-/** Uneven positions from 0 to 1 that are the same on every level of detail. */
-const wobble = (seed: number, i: number): number => {
-  const t = Math.sin(seed * 917.3 + i * 78.233) * 43758.5453;
-  return t - Math.floor(t);
-};
 
 interface Openings {
   holes: PlacedHole[];
@@ -363,6 +395,7 @@ function drawCells(site: Site, [z0, z1]: Pair): void {
     lip: d.wall.name !== 'timber',
   };
   const end = path.length;
+  const { craft } = d;
   if (lod >= 2) drawFarGallery(site);
   for (let f = 0; f < lot.floors; f++) {
     const y0 = lot.y + f * FLOOR;
@@ -370,6 +403,10 @@ function drawCells(site: Site, [z0, z1]: Pair): void {
     const y1 = last ? d.top : y0 + FLOOR;
     const openings: Openings = { holes: [], styles: [] };
     const extra: (() => void)[] = [];
+    style.surround =
+      craft.trim === 'soft' || lod > 0
+        ? undefined
+        : (placed) => drawSurround(pen, placed, craft.trim, craft, f, d.seed);
     for (let b = 0; b < d.bays; b++) {
       const s = z0 + bay * (b + 0.5);
       if (f === 0) {
@@ -397,13 +434,7 @@ function drawCells(site: Site, [z0, z1]: Pair): void {
         }
         if (!(lot.floors > 3 && last)) continue;
       }
-      const door =
-        lod < 3 &&
-        (d.balconies === 'column'
-          ? b === (d.door + 1) % d.bays
-          : d.balconies === 'stagger'
-            ? (b + f) % (lot.floors > 4 ? 3 : 2) === 0
-            : d.balconies === 'row' && f === 1);
+      const door = lod < 3 && hasBalcony(d, b, f);
       const r1 = wobble(d.seed, b * 7 + f * 31);
       const r2 = wobble(d.seed, b * 13 + f * 5 + 3);
       let width = Math.min(bay - 0.5, bay * d.open);
@@ -451,6 +482,12 @@ function drawCells(site: Site, [z0, z1]: Pair): void {
             f > 2,
           );
           plant(site, s + shift, y0 + 0.3, 0.95, half * 1.3, 'trail');
+          dressBalcony(site, s + shift - half, s + shift + half, y0 + 0.02, 1.05, r1, f);
+        });
+      } else if (lod === 0) {
+        const placed = openings.holes.at(-1)!;
+        extra.push(() => {
+          dressWindow(site, placed, bay, f, shift);
         });
       }
     }
@@ -461,11 +498,21 @@ function drawCells(site: Site, [z0, z1]: Pair): void {
     for (const draw of extra) draw();
     if (f === 1 && lod === 0) {
       const flat = d.trellis < 0 ? [z0 - 0.02, end] : [0, d.trellis > 0 ? z1 + 0.02 : end];
-      use(pen, d.shell, 0.95, d.seed);
       let start = flat[0]!;
       for (const { from, to } of [...site.murals, { from: flat[1]!, to: end }]) {
         if (from - start > 0.05) {
-          pen.moulding(SHAPES.thin, start, from, y0 - 0.08, { caps: false, scale: 1.3 });
+          drawCornice(
+            pen,
+            craft.cornice,
+            start,
+            from,
+            y0,
+            craft,
+            d.shell,
+            SHAPES.thin,
+            d.seed,
+            Math.max(start, Math.min(from, z1)),
+          );
         }
         start = Math.max(start, to);
       }
@@ -475,6 +522,91 @@ function drawCells(site: Site, [z0, z1]: Pair): void {
       }
     }
   }
+}
+
+/** Whether a bay of a shell facade opens to a balcony. */
+const hasBalcony = (d: Design, b: number, f: number): boolean =>
+  d.balconies === 'column'
+    ? b === (d.door + 1) % d.bays
+    : d.balconies === 'stagger'
+      ? (b + f) % (d.lot.floors > 4 ? 3 : 2) === 0
+      : d.balconies === 'row' && f === 1;
+
+/** Shutters, flower boxes and washing around one window of the upper floors. */
+function dressWindow(
+  site: Site,
+  { hole, s, y }: PlacedHole,
+  bay: number,
+  f: number,
+  shift: number,
+): void {
+  const { pen, d } = site;
+  const { craft, lot, seed } = d;
+  const r = hole.width / 2;
+  const salt = Math.round(s * 3) + f * 41;
+  if (!hole.round) {
+    drawSill(
+      pen,
+      s - r - 0.17,
+      s + r + 0.17,
+      y,
+      craft.trim === 'soft' ? d.shell : craft.dressing,
+      seed,
+    );
+  }
+  const free = bay / 2 - Math.abs(shift) - r - 0.07;
+  if (craft.shutters && !hole.round && f < 3 && free > 0.2) {
+    const width = Math.min(free, 0.46, r);
+    const high = y + hole.spring + (hole.height - hole.spring) * 0.45;
+    for (const hand of [-1, 1] as const) {
+      const a = s + hand * (r + 0.03);
+      const b = a + hand * width;
+      drawSlatShutter(
+        pen,
+        Math.min(a, b),
+        Math.max(a, b),
+        y + 0.02,
+        high,
+        0.062,
+        craft.shutterPaint,
+        hand < 0 ? 1 : -1,
+      );
+    }
+  }
+  if (craft.boxes && f < 3 && wobble(seed, salt) < 0.7) {
+    const half = r * (hole.round ? 0.78 : 0.94);
+    const box = craft.shutters
+      ? craft.shutterPaint
+      : d.accent.name === 'mosaic'
+        ? craft.doorPaint
+        : d.accent;
+    const top = y + (hole.round ? 0.1 : -0.03);
+    drawFlowerBox(pen, s - half, s + half, top, box, d.metal, wobble(seed, salt + 1));
+    plant(site, s, top - 0.02, 0.16, half * 1.7, f === 1 ? 'bed' : 'trail');
+  } else if (craft.laundry && f > 1 && wobble(seed, salt + 2) < 0.5) {
+    const half = Math.min(bay * 0.46, 1.15);
+    drawLaundry(pen, s - half, s + half, lot.y + f * FLOOR + 0.34, d.metal, wobble(seed, salt + 3));
+  }
+}
+
+/** What people leave on their balcony: a blanket on the rail. */
+function dressBalcony(
+  { pen, lod }: Site,
+  s0: number,
+  s1: number,
+  y: number,
+  depth: number,
+  seed: number,
+  f: number,
+): void {
+  if (lod > 0 || f > 3 || (seed * 11.3) % 1 > 0.34) return;
+  const rail = bulge(pen, s0, s1, depth - 0.06, 2.6, 12);
+  pen.on(rail, () => {
+    const middle = rail.length * (0.3 + 0.4 * ((seed * 5.7) % 1));
+    const half = 0.3 + 0.2 * ((seed * 3.1) % 1);
+    const [cloth] = GLAZES[Math.floor(((seed * 17.9) % 1) * GLAZES.length)]!;
+    drawDrape(pen, middle - half, middle + half, y + 1.03, -0.02, 0.42, cloth, seed);
+  });
 }
 
 /** The glazed part of the back, or nothing where the hill covers it. */
@@ -578,33 +710,31 @@ function drawEntry(
     openings.holes.push({ hole, s, y: y + 0.05 });
     openings.styles.push({ ...style, frame: d.frame, glazing: 'plain', heavy: true, lit: true });
     extra.push(() => {
-      drawDoor(pen, s, y + 0.05, width / 2 - style.flare - 0.1, d.accent, lod);
-      use(pen, paint('limestone', [1, 0.97, 0.9], 0.6), 0.85, d.seed);
-      pen.block(
-        s - width / 2 - 0.25,
-        s + width / 2 + 0.25,
-        y - 0.5,
-        y + 0.05,
-        0,
-        0.33,
-        FRONT | TOP | LEFT | RIGHT,
-        0.03,
-      );
+      const half = width / 2 - style.flare;
       if (lod < 2) {
-        drawCanopy(
-          pen,
-          s,
-          y + 3.02,
-          Math.min(width / 2 + 0.45, bay / 2 - 0.03),
-          1.05,
-          d.metal,
-          paint('solar'),
-          lod,
-        );
+        const place = { s, y: y + 0.05, half: half - 0.1, height: 2.1, back: -0.3, front: -0.225 };
+        if (lod === 0) {
+          pen.straight(s - half, s + half, place.back, () => {
+            drawDoorSet(pen, place, d.craft, d.frame);
+          });
+          const chord = Math.sqrt(Math.max(0.01, half * half - (2.19 - hole.spring) ** 2));
+          drawFanlight(
+            pen,
+            s,
+            y + 2.24,
+            chord,
+            hole.height - style.flare - 2.19,
+            -0.287,
+            d.frame,
+            d.seed,
+          );
+        } else drawFarDoor(pen, place, d.craft.doorPaint);
       }
-      if (lod === 0) {
-        drawLamp(pen, s + (width / 2 + 0.24) * (d.trellis > 0 ? -1 : 1), y + 1.95);
-      }
+      drawThreshold(site, s, width / 2 + 0.25);
+      // A balcony or pod above the door is roof enough.
+      const covered = d.lot.floors > 1 && (hasBalcony(d, d.door, 1) || d.pod === d.door);
+      if (!covered) drawHood(site, s, y + 3.02, Math.min(width / 2 + 0.45, bay / 2 - 0.03));
+      if (lod === 0) drawAddress(site, s, width / 2 + 0.24, bay / 2);
     });
     return;
   }
@@ -617,6 +747,12 @@ function drawEntry(
     glazing: wide > 2.2 ? 'grid' : style.glazing,
     heavy: shop,
   });
+  if (lod === 0 && d.groundOpening !== 'cell' && d.groundOpening !== 'disc') {
+    const dressing = d.craft.trim === 'soft' ? d.shell : d.craft.dressing;
+    extra.push(() => {
+      drawSill(pen, s - wide / 2 - 0.2, s + wide / 2 + 0.2, y + base, dressing, d.seed);
+    });
+  }
   if (d.awnings && shop) {
     const colors = d.awnings;
     extra.push(() =>
@@ -648,46 +784,60 @@ function drawEntry(
   }
 }
 
-/** Door leaf in timber with a tall oval light and a long handle. */
-function drawDoor(pen: Pen, s: number, y: number, half: number, wood: Paint, lod: number): void {
+/** Leaves of a door for the second level of detail. */
+function drawFarDoor(pen: Pen, { s, y, half, height }: DoorPlace, wood: Paint): void {
+  use(pen, wood, 0.75, 0.3);
+  pen.block(s - half, s + half, y, y + height, -0.3, 0.04, FRONT | TOP | RIGHT | LEFT);
+}
+
+/** Step in front of a door. */
+function drawThreshold({ pen, d, lod }: Site, s: number, half: number): void {
+  const stone = paint('limestone', [1, 0.97, 0.9], 0.7);
+  const { y } = d.lot;
+  if (lod === 0) {
+    drawStep(pen, s, half, y, stone, d.seed);
+    return;
+  }
+  use(pen, stone, 0.85, d.seed);
+  pen.block(s - half, s + half, y - 0.5, y + 0.05, 0, 0.33, FRONT | TOP | LEFT | RIGHT);
+}
+
+/** The small roof above an entrance. */
+function drawHood({ pen, d, lod }: Site, s: number, y: number, half: number): void {
   if (lod > 1) return;
-  const o = lod === 0 ? -0.24 : 0.04;
-  use(pen, paint('timber', wood.name === 'timber' ? wood.color : [1.1, 0.9, 0.7], 0.25), 0.75, 0.3);
-  pen.block(
-    s - half,
-    s - 0.012,
-    y,
-    y + 2.1,
-    -0.3,
-    o,
-    FRONT | TOP | RIGHT | LEFT,
-    lod === 0 ? 0.015 : 0,
-  );
-  pen.block(
-    s + 0.012,
-    s + half,
-    y,
-    y + 2.1,
-    -0.3,
-    o,
-    FRONT | TOP | RIGHT | LEFT,
-    lod === 0 ? 0.015 : 0,
-  );
-  if (lod > 0) return;
-  use(pen, paint('window'), 0.8, 0.77);
-  for (const hand of [-1, 1]) {
-    const hole = makeHole(half * 0.42, 1.25, 'disc', 6);
-    pen.pane({ hole, s: s + hand * half * 0.52, y: y + 0.6 }, o + 0.004);
-  }
-  use(pen, paint('brass', [1, 1, 1], 0.2), 0.9, 0.3);
-  for (const hand of [-1, 1]) {
-    const line = [0, 0.33, 0.66, 1].map((t): Spot => [
-      s + hand * 0.07,
-      y + 0.85 + 0.6 * t,
-      o + 0.02 + 0.06 * Math.sin(Math.PI * t),
-    ]);
-    pen.tube(line, 0.012, 4);
-  }
+  const { hood } = d.craft;
+  const roof = d.roof.name === 'copper' || d.roof.name === 'slate' ? d.roof : COPPER;
+  if (hood === 'leaf') drawCanopy(pen, s, y, half, 1.05, d.metal, paint('solar'), lod, d.soffit);
+  else if (hood === 'barrel') {
+    drawBarrelHood(pen, s, y - 0.02, half, 0.92, roof, d.soffit, d.metal, lod);
+  } else if (hood === 'slab') drawSlabHood(pen, s, y, half, 1.0, d.metal, d.soffit, lod);
+}
+
+const COPPER = paint('copper', [1, 1, 1], 0.6);
+
+/** Lamp, number and bell beside a front door. */
+function drawAddress({ pen, d }: Site, s: number, lamp: number, plate: number): void {
+  const { y } = d.lot;
+  const hand = d.trellis > 0 ? -1 : 1;
+  drawLamp(pen, s + lamp * hand, y + 1.95);
+  const side = d.door === 0 ? 1 : d.door === d.bays - 1 ? -1 : -hand;
+  const x = s + side * plate;
+  const pale = paint('ceramic', [1, 0.97, 0.9], 0.2);
+  const [glaze] = GLAZES[Math.floor(wobble(d.seed, 181) * GLAZES.length)]!;
+  const dark = wobble(d.seed, 182) < 0.5;
+  const deep = paint('ceramic', glaze, 0.2);
+  // Both sit on a tablet that stands out further than the stones around the openings.
+  const o = 0.066;
+  pen.detail(() => {
+    use(pen, d.craft.trim === 'soft' ? d.shell : d.craft.dressing, 0.95, d.seed);
+    pen.block(x - 0.15, x + 0.15, y + 1.18, y + 1.8, 0, o, ALL & ~2, 0.012);
+    use(pen, paint('brass', [1, 1, 1], 0.25), 0.95, 0.3);
+    pen.block(x - 0.04, x + 0.04, y + 1.26, y + 1.42, o, o + 0.012, ALL & ~2, 0.005);
+  });
+  drawNumber(pen, x, y + 1.62, d.craft.number, dark ? deep : pale, dark ? pale : deep, o);
+  use(pen, paint('ceramic', [0.9, 0.88, 0.82], 0.1), 1, 0.3);
+  drawKnob(pen, x, y + 1.36, o + 0.012, 0.014, 0.008);
+  drawKnob(pen, x, y + 1.31, o + 0.012, 0.014, 0.008);
 }
 
 function plant(
@@ -796,16 +946,16 @@ function drawRibs(site: Site, [z0, z1]: Pair): void {
       const arch = widthAt(hole, low + 0.3) - 0.2;
       if (arch < 0.25) break;
       const from = low + (f ? 0.42 : 0);
-      const to = Math.min(hole.height, low + FLOOR - 0.12);
+      const to = Math.min(hole.height, low + FLOOR - 0.06);
       use(pen, paint('window'), 0.72, paneSeed(f, wobble(d.seed + f, b)));
       // The shell hides the corners of the pane.
       paneWall(pen, s - r - 0.02, s + r + 0.02, y + from, y + to, -depth + 0.02);
       if (f > 0) {
-        // Floor edge with a slim planter between the ribs.
+        // Floor edge with a slim planter. It reaches into the ribs, so that no gap stays open.
         use(pen, d.accent, 0.8, d.seed);
         pen.block(
-          s - r,
-          s + r,
+          s - r - 0.05,
+          s + r + 0.05,
           y + low - 0.12,
           y + low + 0.42,
           -depth,
@@ -816,6 +966,7 @@ function drawRibs(site: Site, [z0, z1]: Pair): void {
       }
       use(pen, d.frame, 0.75, d.seed);
       const mullions = hole.width > 2.2 ? [-0.34, 0.34] : [0];
+      const sill = f === 0 && b === d.door ? 2.34 : from;
       for (const t of mullions) {
         const x = t * r;
         const high = Math.min(low + FLOOR - 0.1, topAt(hole, x * 1.1));
@@ -823,7 +974,7 @@ function drawRibs(site: Site, [z0, z1]: Pair): void {
           pen.block(
             s + x - 0.025,
             s + x + 0.025,
-            y + from,
+            y + sill,
             y + high,
             -depth,
             -depth + 0.09,
@@ -833,23 +984,28 @@ function drawRibs(site: Site, [z0, z1]: Pair): void {
       }
       if (f === 0) {
         if (b === d.door) {
-          pen.block(s - r, s + r, y + 2.2, y + 2.27, -depth, -depth + 0.1, FRONT | TOP | BOTTOM);
-          drawDoor(pen, s, y, Math.min(0.72, r), d.accent, lod);
-          drawCanopy(pen, s, y + 2.95, hole.width / 2 + 0.05, 1.1, d.metal, paint('solar'), lod);
-          use(pen, paint('limestone', [1, 0.97, 0.9], 0.6), 0.85, d.seed);
-          pen.block(
-            s - r - 0.3,
-            s + r + 0.3,
-            y - 0.5,
-            y,
-            0,
-            0.33,
-            FRONT | TOP | LEFT | RIGHT,
-            0.03,
-          );
+          const half = Math.min(0.72, r);
+          const [back, front] = [-depth + 0.022, -depth + 0.13];
+          pen.straight(s - r, s + r, -depth, () => {
+            pen.block(s - r, s + r, y + 2.28, y + 2.36, back, front, FRONT | TOP | BOTTOM);
+            for (const hand of [-1, 1]) {
+              const x = s + hand * (half + 0.045);
+              pen.block(x - 0.04, x + 0.04, y, y + 2.28, back, front, FRONT | LEFT | RIGHT);
+            }
+            const place = { s, y, half, height: 2.2, back, front: front - 0.03 };
+            drawDoorSet(pen, place, d.craft, d.frame);
+          });
+          drawHood(site, s, y + 2.95, hole.width / 2 + 0.05);
+          drawThreshold(site, s, r + 0.3);
         } else {
           use(pen, d.accent, 0.75, d.seed);
           pen.block(s - r, s + r, y, y + 0.5, -depth, -depth + 0.18, FRONT | TOP, 0.03);
+          const fields = Math.max(2, Math.round(r / 0.45));
+          for (let k = 0; k < (d.accent.name === 'timber' ? fields : 0); k++) {
+            const w = (2 * r - 0.16) / fields;
+            const a = s - r + 0.08 + w * k;
+            drawField(pen, a + 0.03, a + w - 0.03, y + 0.1, y + 0.43, -depth + 0.18);
+          }
         }
         use(pen, d.ground, 0.6, d.seed);
         pen.quad(
@@ -885,8 +1041,17 @@ function drawRibs(site: Site, [z0, z1]: Pair): void {
         f > 2,
       );
       plant(site, s, lot.y + f * FLOOR + 0.3, 0.85, half * 1.3, 'trail');
+      dressBalcony(site, s - half, s + half, lot.y + f * FLOOR + 0.02, 0.95, wobble(d.seed, b), f);
     }
   });
+  if (lod > 0) return;
+  // Every rib stands on a stone.
+  for (let b = 0; b <= d.bays; b++) {
+    const s = z0 + bay * b;
+    const [a, e] = [b === 0 ? 0 : 0.21, b === d.bays ? 0 : 0.21];
+    use(pen, d.craft.plinth, 0.8, d.seed);
+    pen.block(s - a, s + e, lot.y - 0.2, lot.y + 0.34, 0, 0.17, FRONT | TOP | LEFT | RIGHT, 0.025);
+  }
 }
 
 /** Half the width of an opening at one height. */
@@ -907,6 +1072,10 @@ function topAt(hole: Hole, x: number): number {
   return hole.top.at(-1)!;
 }
 
+/** Number of the bay with the front door in a ground floor of glass. */
+const glassDoor = (d: Design, bays: number): number =>
+  Math.min(bays - 2, Math.max(1, Math.round((d.door / d.bays) * bays)));
+
 /** Glass front of one floor, set back behind the edge of the building. */
 function drawGlassFloor(site: Site, [z0, z1]: Pair, f: number, bays: number): void {
   const { pen, d, lod } = site;
@@ -924,11 +1093,19 @@ function drawGlassFloor(site: Site, [z0, z1]: Pair, f: number, bays: number): vo
     const a = z0 + bay * b;
     const e = a + bay;
     const solid = wobble(d.seed, b * 3 + f * 17) < (f === 0 ? 0.14 : 0.24) && b > 0 && b < bays - 1;
-    const isDoor =
-      f === 0 && b === Math.min(bays - 2, Math.max(1, Math.round((d.door / d.bays) * bays)));
+    const isDoor = f === 0 && b === glassDoor(d, bays);
     if (solid && !isDoor) {
       use(pen, d.accent, 0.72, d.seed);
       pen.wall(a, e, y0, y1, o + 0.06);
+      if (lod === 0 && f < 3 && pen.path.breaks(a, e).length === 2) {
+        const middle = y0 + (y1 - y0) * 0.36;
+        for (const [low, high] of [
+          [y0 + 0.08, middle - 0.04],
+          [middle + 0.04, y1 - 0.08],
+        ] as const) {
+          drawField(pen, a + 0.1, e - 0.1, low, high, o + 0.06);
+        }
+      }
     } else {
       use(pen, paint('window'), 0.72, paneSeed(f, wobble(d.seed + f, b)));
       paneWall(pen, a, e, y0 + (f === 0 && !isDoor ? 0.1 : 0.05), y1, o);
@@ -937,10 +1114,10 @@ function drawGlassFloor(site: Site, [z0, z1]: Pair, f: number, bays: number): vo
         pen.moulding(SILL_BAR, a, e, y0, { o, caps: false });
         if (isDoor) {
           const s = (a + e) / 2;
-          pen.on(pen.path, () => {
-            drawDoorAt(site, s, y0, Math.min(0.75, bay / 2 - 0.05), o + 0.09);
-          });
-        }
+          const half = Math.min(0.75, bay / 2 - 0.09);
+          const place = { s, y: y0, half, height: 2.24, back: o + 0.004, front: o + 0.09 };
+          pen.straight(a, e, o, () => drawDoorSet(pen, place, d.craft, d.frame));
+        } else if (f === 0) drawShopfront(site, a, e, y0, o);
       }
     }
     if (lod === 0 && b > 0) {
@@ -974,29 +1151,36 @@ const SILL_BAR = profile([
   [0, 0.09],
 ]);
 
-function drawDoorAt(site: Site, s: number, y: number, half: number, o: number): void {
-  const { pen, d } = site;
-  use(pen, d.accent.name === 'timber' ? d.accent : paint('timber', [1.1, 0.95, 0.8]), 0.75, 0.3);
-  pen.block(s - half, s - 0.012, y, y + 2.3, o - 0.09, o, FRONT | TOP | LEFT | RIGHT, 0.015);
-  pen.block(s + 0.012, s + half, y, y + 2.3, o - 0.09, o, FRONT | TOP | LEFT | RIGHT, 0.015);
-  use(pen, paint('window'), 0.8, 0.77);
-  for (const hand of [-1, 1]) {
-    const hole = makeHole(half * 0.45, 1.5, 'disc', 6);
-    pen.pane({ hole, s: s + hand * half * 0.52, y: y + 0.5 }, o + 0.004);
-  }
-  use(pen, paint('brass', [1, 1, 1], 0.2), 0.9, 0.3);
-  for (const hand of [-1, 1]) {
-    pen.tube(
-      [0, 0.5, 1].map((t): Spot => [
-        s + hand * 0.07,
-        y + 0.85 + 0.7 * t,
-        o + 0.02 + 0.06 * Math.sin(Math.PI * t),
-      ]),
-      0.012,
-      4,
-    );
+/** Lower panel and transom of a glazed bay at the street. */
+function drawShopfront({ pen, d }: Site, a: number, e: number, y: number, o: number): void {
+  use(pen, d.frame, 0.72, d.seed);
+  pen.moulding(TRANSOM_BAR, a, e, y + 2.3, { o, caps: false });
+  if (!d.craft.riser) return;
+  const straightBay = pen.path.breaks(a, e).length === 2;
+  use(pen, d.craft.doorPaint, 0.72, 0.3);
+  pen.wall(a, e, y + 0.09, y + 0.5, o + 0.03, 0.5, 0.78);
+  pen.moulding(RISER_CAP, a, e, y + 0.5, { o, caps: false });
+  if (!straightBay) return;
+  const fields = Math.max(1, Math.round((e - a) / 0.8));
+  const w = (e - a - 0.1) / fields;
+  for (let k = 0; k < fields; k++) {
+    drawField(pen, a + 0.08 + w * k, a + 0.02 + w * (k + 1), y + 0.14, y + 0.46, o + 0.03);
   }
 }
+
+const TRANSOM_BAR = profile([
+  [0, -0.03],
+  [0.09, -0.03],
+  [0.11, -0.01],
+  [0.11, 0.02],
+  [0, 0.04],
+]);
+const RISER_CAP = profile([
+  [0.03, -0.02],
+  [0.09, 0],
+  [0.1, 0.03],
+  [0, 0.05],
+]);
 
 /** Section through a planted band: distance to its front edge and height. */
 const BAND: readonly Pair[] = [
@@ -1070,7 +1254,7 @@ function drawBand(
   use(pen, paint('planter'), 0.92);
   pen.grid(lod === 0 ? 2 : 1, count, (i, k): Spot => {
     const j = first + k;
-    const front = outer[j]! - 0.15;
+    const front = outer[j]! - (lod === 0 ? 0.15 : 0.02);
     const t = lod === 0 ? i / 2 : i;
     const mound =
       lod === 0 && i === 1
@@ -1078,6 +1262,19 @@ function drawBand(
         : 0;
     return [at(j), y + (isRoof ? 0.14 : 0.2) + mound, lerp(front, inner(j), t)];
   });
+  if (isRoof) {
+    // The edge swings out further than the roof itself. Without this one could look into the house.
+    use(pen, roofSurface(d), 0.9, d.seed);
+    pen.grid(1, count, (i, k): Spot => {
+      const j = first + k;
+      return [at(j), y - 0.004, i === 0 ? Math.max(-0.2, inner(j)) + 0.02 : -0.22];
+    });
+    use(pen, d.soffit, 0.7, d.seed);
+    pen.grid(1, count, (i, k): Spot => {
+      const j = final - k;
+      return [at(j), y - 0.004 + 0.16 * i, inner(j)];
+    });
+  }
   if (lod === 1) return;
   if (!isRoof) {
     use(pen, d.deck, 0.62, d.seed);
@@ -1155,11 +1352,25 @@ function drawWaves(site: Site, zone: Pair): void {
     use(pen, paint('paving', [1, 0.97, 0.9], 0.4), 0.6);
     pen.moulding(GROUND_STRIP, z0, z1, lot.y + 0.03, { caps: false });
     const gap = (z1 - z0) / Math.max(2, Math.round((z1 - z0) / 3.6));
-    for (let s = z0 + gap / 2; s < Math.min(z1, path.length); s += gap) {
+    const door = z0 + ((z1 - z0) / bays) * (glassDoor(d, bays) + 0.5);
+    for (let at = z0 + gap / 2; at < Math.min(z1, path.length); at += gap) {
+      // Nothing stands in front of the door.
+      const s = Math.abs(at - door) < 1.25 ? door + (at < door ? -1.25 : 1.25) : at;
       drawTree(pen, s, -0.12, lot.y, () => lot.y + FLOOR - 0.28, [1.05, 0.22], d.shell, lod);
+      if (lod > 0) continue;
+      use(pen, d.metal, 0.85, 0.4);
+      pen.lathe(s, lot.y + 0.03, -0.12, TREE_FOOT, 10);
     }
   }
 }
+
+const TREE_FOOT = profile([
+  [0.23, 0],
+  [0.23, 0.025],
+  [0.17, 0.05],
+  [0.155, 0.16],
+  [0.125, 0.18],
+]);
 
 const GROUND_STRIP = profile([
   [0.02, 0],
@@ -1257,6 +1468,27 @@ function drawLattice(site: Site, zone: Pair): void {
     }
     if (points.length > 1) pen.ribbon(outline(points), 0, lot.y, lod === 0 ? beam : slim);
   }
+  if (lod === 0) {
+    // Shoes of metal keep the beams dry, bolts hold them where they cross.
+    for (let i = 0; i <= count; i++) {
+      const s = Math.min(z1 - 0.2, Math.max(z0 + 0.2, z0 + pitch * i));
+      use(pen, d.metal, 0.82, 0.4);
+      pen.block(
+        s - 0.2,
+        s + 0.2,
+        lot.y - 0.1,
+        lot.y + 0.17,
+        -0.04,
+        0.25,
+        FRONT | TOP | LEFT | RIGHT,
+        0.015,
+      );
+      for (const hand of [-1, 1]) drawKnob(pen, s + hand * 0.13, lot.y + 0.09, 0.25, 0.022, 0.014);
+      if (i === 0 || i >= count) continue;
+      drawKnob(pen, s + pitch / 2, lot.y + height * (1 - 0.5 ** 2.1), 0.225, 0.055, 0.03);
+    }
+    use(pen, wood, 0.95, d.seed);
+  }
   for (const s of [z0 + 0.07, z1 - 0.07]) {
     pen.block(
       s - 0.1,
@@ -1294,7 +1526,15 @@ function sideOpenings(site: Site, f: number): Openings {
       if (site.murals.some((mural) => s > mural.from && s < mural.to)) continue;
       const y = lot.y + f * FLOOR + (modern ? 0.95 : 0.75);
       path.locate(s);
-      if (ground(path.px + path.ax, path.pz + path.az) > y - 0.15) continue;
+      const soil = ground(path.px + path.ax, path.pz + path.az);
+      if (soil > y - 0.15) {
+        // Where the hill reaches the wall, low windows below the ceiling keep it from being blank.
+        if (f > 0 || soil > lot.y + 1.75) continue;
+        const slim = cut(lod, width * 1.15, 0.78, 'cell', 1);
+        result.holes.push({ hole: slim, s, y: lot.y + 2.12 });
+        result.styles.push({ ...style, glazing: 'plain', plain: true });
+        continue;
+      }
       const kind = modern ? 'cell' : d.opening === 'disc' ? 'round' : d.opening;
       const hole = cut(lod, modern ? width * 1.7 : width, modern ? 1.55 : 2.05, kind, f + 1);
       result.holes.push({ hole, s, y });
@@ -1595,8 +1835,34 @@ function drawDetails(site: Site, [z0, z1]: Pair): void {
         [zone[1], marks.left1],
       ]
     : [[first - 0.1, marks.left1]]) {
-    if (b! - a! > 0.3) pen.moulding(SHAPES.foot, a!, b!, y);
+    if (b! - a! > 0.3) {
+      pen.moulding(SHAPES.foot, a!, b!, y);
+      drawSkirt(site, a!, b!);
+    }
   }
+
+  if (d.kind === 'cells') drawFoot(site, [z0, z1], first - 0.1);
+  if (d.craft.quoins) {
+    const quoin = { ...d.craft.dressing, name: 'limestone' as const };
+    if (d.corners[0] < 0.3)
+      drawQuoins(pen, marks.front0 / 2, y + 0.5, d.top - 0.75, quoin, seed, path.length);
+    if (d.corners[1] < 0.3) {
+      drawQuoins(pen, (marks.front1 + marks.right0) / 2, y + 0.5, d.top - 0.75, quoin, seed);
+    }
+  }
+  sides.forEach((side, i) => {
+    if (!side || d.wall.name !== 'plaster') return;
+    // Old plaster tells of repairs, mostly between the windows of the side walls.
+    const columns = Math.max(1, Math.round((side.to - side.from) / side.gap));
+    for (let k = 0; k < Math.min(3, columns); k++) {
+      const s = side.from + ((side.to - side.from) * k) / columns + 0.75;
+      if (side.mural && s > side.mural[0] - 0.8 && s < side.mural[1] + 0.8) continue;
+      if (wobble(seed, 620 + k + i * 5) > 0.55 || !clear(s)) continue;
+      const floor = 1 + Math.floor(wobble(seed, 630 + k + i * 5) * Math.max(1, lot.floors - 1));
+      if (floor >= lot.floors) continue;
+      drawPatch(pen, s, y + floor * FLOOR + 0.55, 0.42, d.wall, wobble(seed, 640 + k + i * 5));
+    }
+  });
 
   sides.forEach((side, i) => {
     if (!side) return;
@@ -1616,6 +1882,7 @@ function drawDetails(site: Site, [z0, z1]: Pair): void {
     }
   });
 
+  drawSideTrims(site);
   drawSideShades(site);
   if (d.kind === 'waves' || d.kind === 'lattice') return;
   const bay = (z1 - z0) / d.bays;
@@ -1623,14 +1890,33 @@ function drawDetails(site: Site, [z0, z1]: Pair): void {
     const s = z0 + bay * b;
     const beside = b === d.door || b === d.door + 1;
     if (b === (d.door === 0 ? 1 : d.door) && !d.awnings && d.kind === 'cells') {
-      const [glaze] = GLAZES[Math.floor(wobble(seed, 181) * GLAZES.length)]!;
+      const [glaze, second] = GLAZES[Math.floor(wobble(seed, 181) * GLAZES.length)]!;
       if (lot.district !== 'wetlands') {
-        drawSign(pen, s, y + 2.9, d.metal, paint('ceramic', glaze, 0.2));
+        drawHangingSign(
+          pen,
+          s,
+          y + 2.9,
+          d.metal,
+          [paint('ceramic', glaze, 0.2), paint('ceramic', second, 0.2)],
+          wobble(seed, 183),
+          wobble(seed, 184),
+        );
       }
     } else if (!beside && (b + d.door) % 2 === 0) {
       drawSconce(pen, s, y + 1.95, d.metal, d.kind === 'ribs' ? 0.05 : 0);
     }
   }
+}
+
+/** The front stands on a course of stone that stops at the door. */
+function drawFoot({ pen, d }: Site, [z0, z1]: Pair, end: number): void {
+  const { lot, craft } = d;
+  const bay = (z1 - z0) / d.bays;
+  const s = z0 + bay * (d.door + 0.5);
+  const half = Math.min(1.7, bay - 0.45, 3.4) / 2 + 0.24;
+  const height = lot.district === 'wetlands' || lot.district === 'terraces' ? 0.5 : 0.262;
+  drawPlinth(pen, 0, s - half, lot.y, height, craft.plinth, d.seed);
+  drawPlinth(pen, s + half, end, lot.y, height, craft.plinth, d.seed);
 }
 
 /** One thing of about the size of a person on the wall of the ground floor. */
@@ -1666,6 +1952,55 @@ function drawItem(site: Site, s: number, room: number, kind: number, salt: numbe
     pen.pane({ hole, s, y: y + 0.72 }, 0.014);
     use(pen, paint('ceramic', [1, 0.97, 0.9], 0.2), 0.98, pick);
     pen.ribbon(hole.outline, s, y + 0.72, PANEL_RIM);
+  }
+}
+
+/** Sills and rims for the windows at the sides and the back. */
+function drawSideTrims(site: Site): void {
+  const { pen, d, marks } = site;
+  const stone = d.craft.trim === 'soft' ? d.shell : d.craft.dressing;
+  const shutters = Math.floor(wobble(d.seed, 201) * 3.6) === 0;
+  pen.detail(() => {
+    for (let f = 0; f < d.lot.floors; f++) {
+      for (const placed of sideOpenings(site, f).holes) {
+        const { hole, s, y } = placed;
+        const half = hole.width / 2 + 0.16;
+        if (!hole.round) drawSill(pen, s - half, s + half, y, stone, d.seed);
+        const back = s > marks.back0 && s < marks.back1;
+        if (f < 2 && (back || !shutters)) drawRim(pen, placed, stone, d.seed);
+      }
+    }
+  });
+}
+
+/** A course of rough stone that follows the ground where the hill rises along the walls. */
+function drawSkirt({ pen, d, path, ground }: Site, from: number, to: number): void {
+  const places: number[] = [];
+  for (const s of path.breaks(from, to)) {
+    const last = places.at(-1);
+    const parts = last === undefined ? 1 : Math.ceil((s - last) / 1.7);
+    for (let i = 1; i <= parts; i++) {
+      places.push(last === undefined ? s : lerp(last, s, i / parts));
+    }
+  }
+  const soil = places.map((s) => {
+    path.locate(s);
+    return ground(path.px + path.ax * 0.2, path.pz + path.az * 0.2);
+  });
+  use(pen, paint('limestone', [0.92, 0.88, 0.8], 0.8), 0.8, d.seed);
+  for (let i = 1; i < places.length; i++) {
+    const [a, b] = [soil[i - 1]!, soil[i]!];
+    // Elsewhere the foot of the house is visible.
+    if (Math.max(a, b) < d.lot.y + 0.12) continue;
+    const [s0, s1] = [places[i - 1]!, places[i]!];
+    const top = 0.36;
+    pen.quad([s0, a - 0.3, 0.09], [s1, b - 0.3, 0.09], [s1, b + top, 0.09], [s0, a + top, 0.09]);
+    pen.quad(
+      [s0, a + top, 0.09],
+      [s1, b + top, 0.09],
+      [s1, b + top + 0.06, 0],
+      [s0, a + top + 0.06, 0],
+    );
   }
 }
 

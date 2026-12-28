@@ -10,13 +10,33 @@ import {
 } from 'three/webgpu';
 import { FAR_SHADOW_LAYER } from '../rendering/far-shadow.ts';
 import { COARSE_SHADOW_LAYER, NEAR_LAYER } from '../rendering/layers.ts';
-import { CHUNK_COUNT, chunkDistance, chunkKey, chunkLod } from './chunks.ts';
+import {
+  CHUNK_COUNT,
+  CHUNK_SIZE,
+  chunkDistance,
+  chunkKey,
+  chunkLod,
+  chunkOrigin,
+} from './chunks.ts';
 import type { CityPlan } from './plan/plan.ts';
 import type { ChunkData } from './chunk-builder.ts';
 import type { PlantPlacement } from './vegetation/kinds.ts';
 import { unpackPlants } from './vegetation/packing.ts';
-import { PART } from './split.ts';
+import { PART, showsFine, SPLIT } from './split.ts';
 import { unpackPlan, type WorkerRequest, type WorkerResponse } from './protocol.ts';
+
+/** A part whose small details are only drawn nearby. */
+interface FinePart {
+  mesh: Mesh;
+  /** Middle of its square cell. */
+  x: number;
+  z: number;
+  start: number;
+  /** Count of all indices, and of those that are always drawn. */
+  count: number;
+  coarse: number;
+  shown: boolean;
+}
 
 interface Chunk {
   key: number;
@@ -27,6 +47,7 @@ interface Chunk {
   /** Level that is being generated, or -1. */
   pending: number;
   meshes: Mesh[];
+  fine: FinePart[];
 }
 
 export interface CityMaterials {
@@ -35,6 +56,15 @@ export interface CityMaterials {
 }
 
 const MAX_REQUESTS = 6;
+
+const cellSize = (lod: number): number => CHUNK_SIZE / SPLIT[lod as 0 | 1 | 2 | 3];
+
+/** Distance from a place to the square cell of a part. */
+function cellDistance(part: FinePart, half: number, x: number, z: number): number {
+  const dx = Math.max(0, Math.abs(x - part.x) - half);
+  const dz = Math.max(0, Math.abs(z - part.z) - half);
+  return Math.sqrt(dx * dx + dz * dz);
+}
 
 /** Meshes that share the vertices of the whole one, but each draws only its own triangles. */
 function splitIntoParts(whole: Mesh, parts: Float32Array): Mesh[] {
@@ -58,6 +88,38 @@ function splitIntoParts(whole: Mesh, parts: Float32Array): Mesh[] {
   return meshes;
 }
 
+/** The parts with small details. They start without them, until the player comes close. */
+function findFine(
+  { cx, cz }: Chunk,
+  lod: number,
+  meshes: readonly Mesh[],
+  parts: Float32Array,
+): FinePart[] {
+  const size = cellSize(lod);
+  const middle = (value: number, origin: number): number =>
+    origin +
+    (Math.min(SPLIT[lod as 0 | 1 | 2 | 3] - 1, Math.max(0, Math.floor((value - origin) / size))) +
+      0.5) *
+      size;
+  return meshes.flatMap((mesh, i): FinePart[] => {
+    const [start, count, x, , z, , coarse] = parts.subarray(i * PART, (i + 1) * PART);
+    if (coarse === count) return [];
+    mesh.geometry.setDrawRange(start!, coarse!);
+    mesh.visible = coarse! > 0;
+    return [
+      {
+        mesh,
+        x: middle(x!, chunkOrigin(cx)),
+        z: middle(z!, chunkOrigin(cz)),
+        start: start!,
+        count: count!,
+        coarse: coarse!,
+        shown: false,
+      },
+    ];
+  });
+}
+
 /** Keeps the city around the player loaded in the right level of detail. */
 export class City {
   readonly group = new Group();
@@ -77,7 +139,15 @@ export class City {
     this.plan = plan;
     for (let cz = 0; cz < CHUNK_COUNT; cz++) {
       for (let cx = 0; cx < CHUNK_COUNT; cx++) {
-        this.chunks.push({ key: chunkKey(cx, cz), cx, cz, lod: -1, pending: -1, meshes: [] });
+        this.chunks.push({
+          key: chunkKey(cx, cz),
+          cx,
+          cz,
+          lod: -1,
+          pending: -1,
+          meshes: [],
+          fine: [],
+        });
       }
     }
     worker.addEventListener('message', ({ data }: MessageEvent<WorkerResponse>) => {
@@ -131,7 +201,13 @@ export class City {
       if (!next) break;
       this.show(next.chunk, next.lod, next.data);
     }
-    while (this.requests < MAX_REQUESTS) {
+    this.request(x, z, MAX_REQUESTS);
+    this.updateFine(x, z);
+  }
+
+  /** Lets the worker generate the closest missing chunks until `limit` of them are on their way. */
+  request(x: number, z: number, limit: number): void {
+    while (this.requests < limit) {
       let best: Chunk | undefined;
       let bestScore = Infinity;
       let bestLod = 0;
@@ -158,6 +234,22 @@ export class City {
     }
   }
 
+  /** Runs every frame and must not create objects. Only a changed range is written. */
+  private updateFine(x: number, z: number): void {
+    for (const { fine, lod } of this.chunks) {
+      if (fine.length === 0) continue;
+      const half = cellSize(lod) / 2;
+      for (const part of fine) {
+        const shown = showsFine(cellDistance(part, half, x, z), part.shown);
+        if (shown === part.shown) continue;
+        part.shown = shown;
+        const count = shown ? part.count : part.coarse;
+        part.mesh.geometry.setDrawRange(part.start, count);
+        part.mesh.visible = count > 0;
+      }
+    }
+  }
+
   private show(
     chunk: Chunk,
     lod: number,
@@ -165,6 +257,7 @@ export class City {
   ): void {
     if (!this.materials) throw new Error('The city has no materials yet.');
     const meshes = [this.createMesh(terrain, this.materials.terrain)];
+    let fine: FinePart[] = [];
     if (structures.index.length > 0) {
       const whole = this.createMesh(structures, this.materials.structures);
       if (shade) {
@@ -173,7 +266,9 @@ export class City {
         whole.layers.enable(NEAR_LAYER);
         meshes.push(this.createShade(shade));
       }
-      meshes.push(...splitIntoParts(whole, parts));
+      const split = splitIntoParts(whole, parts);
+      meshes.push(...split);
+      fine = findFine(chunk, lod, split, parts);
     }
     for (const mesh of chunk.meshes) {
       this.group.remove(mesh);
@@ -182,6 +277,7 @@ export class City {
     this.group.add(...meshes);
     this.onPlants?.(chunk.key, unpackPlants(plants));
     chunk.meshes = meshes;
+    chunk.fine = fine;
     chunk.lod = lod;
     chunk.pending = -1;
   }

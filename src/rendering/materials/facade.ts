@@ -261,6 +261,84 @@ fn fcShelf(q: vec2f, pixel: f32, s: f32, wall: vec3f, day: f32, lamp: f32) -> ve
   return color * (day * 0.27 + vec3f(1.0, 0.62, 0.30) * lamp * (0.22 + 1.1 * smoothstep(0.0, 0.46, y)));
 }
 
+/**
+ * One row of goods on the stage behind the pane, as round bodies on a plane. q.y starts at the
+ * boards. The trade is the same as on the shelves. In w how much of the view they cover.
+ */
+fn fcGoods(q: vec2f, trade: f32, s: f32) -> vec4f {
+  let slot = floor(q.x / 0.46);
+  let h = fcHash(slot, 3.0, s);
+  if (h.w < 0.2 || q.y < 0.0 || q.y > 0.66) { return vec4f(0.0); }
+  let x = q.x - (slot + 0.5 + (h.z - 0.5) * 0.22) * 0.46;
+  let y = q.y;
+  var glaze = mix(vec3f(0.80, 0.74, 0.62), vec3f(0.62, 0.27, 0.15), step(0.30, h.y));
+  glaze = mix(glaze, vec3f(0.08, 0.30, 0.32), step(0.55, h.y));
+  glaze = mix(glaze, vec3f(0.72, 0.48, 0.14), step(0.80, h.y));
+  if (trade < 0.34) {
+    if (h.x < 0.45) {
+      // A pile of books. The pages show at one end.
+      let k = floor(y / 0.05);
+      if (k > 2.0 + floor(h.z * 4.0)) { return vec4f(0.0); }
+      let b = fcHash(slot, k + 5.0, s);
+      let bx = x + (b.y - 0.5) * 0.05;
+      let cover = mix(mix(vec3f(0.52, 0.16, 0.10), vec3f(0.08, 0.27, 0.29), step(0.4, b.x)), vec3f(0.66, 0.50, 0.24), step(0.7, b.x));
+      let edge = abs(fract(y / 0.05) - 0.5);
+      let page = step(edge, 0.32) * step(0.07, bx);
+      return vec4f(mix(cover, vec3f(0.80, 0.73, 0.58), page) * (0.65 + 0.35 * smoothstep(0.5, 0.36, edge)), step(abs(bx), 0.13 + 0.03 * b.z));
+    }
+    // A book that faces the street, with a frame and a round picture.
+    let tall = 0.29 + 0.07 * h.z;
+    let inner = max(abs(x) - 0.088, abs(y - tall * 0.5) - tall * 0.5 + 0.022);
+    let moon = length(vec2f(x, y - tall * 0.58)) - 0.048;
+    var cover = mix(glaze, vec3f(0.84, 0.72, 0.42), smoothstep(0.006, 0.003, abs(inner)));
+    cover = mix(cover, vec3f(0.84, 0.72, 0.42), step(moon, 0.0) * step(0.0, length(vec2f(x - 0.018, y - tall * 0.62)) - 0.036));
+    return vec4f(cover * (0.72 + 0.35 * y / tall), step(abs(x), 0.112) * step(y, tall));
+  }
+  if (trade < 0.67) {
+    // Baskets with loaves or fruit, each lit like a ball.
+    let ripe = mix(mix(vec3f(0.74, 0.45, 0.18), vec3f(0.72, 0.16, 0.07), step(0.4, h.x)), vec3f(0.42, 0.54, 0.12), step(0.72, h.x));
+    var color = vec4f(0.0);
+    for (var i = 0; i < 5; i++) {
+      let k = f32(i);
+      let c = vec2f((select(k - 3.5, k - 1.0, i < 3)) * 0.098, select(0.262, 0.178, i < 3));
+      let r = (vec2f(x, y) - c) / vec2f(0.064, 0.060);
+      let d = dot(r, r);
+      if (d < 1.0) { color = vec4f(ripe * (0.55 + 0.38 * sqrt(1.0 - d) + 0.26 * r.y - 0.10 * r.x), 1.0); }
+    }
+    let w = 0.125 + 0.32 * y;
+    if (y < 0.165 && abs(x) < w) {
+      let weave = 0.70 + 0.30 * step(0.5, fract(x / 0.052 + 0.5 * floor(y / 0.027))) * step(0.18, fract(y / 0.027));
+      color = vec4f(vec3f(0.60, 0.40, 0.20) * weave * (0.55 + 0.45 * sqrt(1.0 - x * x / (w * w))) * (1.0 + 0.25 * step(0.143, y)), 1.0);
+    }
+    return color;
+  }
+  // Vases and bowls, turned on a wheel.
+  let tall = 0.13 + 0.42 * h.x;
+  let t = y / tall;
+  if (t > 1.0) {
+    // Three twigs with leaves in some of the tall ones.
+    let u = y - tall;
+    let side = clamp(round(x / (u * 0.34 + 0.001)), -1.0, 1.0);
+    let off = x - side * u * 0.34;
+    // Slim leaves that point upwards, in turns on the left and the right.
+    let pair = floor(u / 0.034);
+    let hand = select(-1.0, 1.0, fract(pair * 0.5) < 0.25);
+    let l = vec2f(off * hand - 0.017, (fract(u / 0.034) - 0.5) * 0.034);
+    let leaf = length(vec2f((l.x - l.y * 0.6) / 0.019, (l.y + l.x * 0.35) / 0.0095));
+    let long = 0.22 - 0.05 * abs(side);
+    let has = step(0.45, h.x) * step(0.4, h.z) * step(u, long);
+    return vec4f(mix(vec3f(0.14, 0.28, 0.08), vec3f(0.34, 0.44, 0.14), h.y) * (0.75 + 0.25 * step(0.0, hand)), has * max(step(abs(off), 0.004), step(leaf, 1.0) * step(0.03, u)));
+  }
+  let w = select(tall * (0.12 + 0.19 * sin(3.1416 * pow(t, 0.62)) + 0.06 * smoothstep(0.82, 1.0, t)), 0.055 + 0.105 * sqrt(t), h.x < 0.22);
+  if (abs(x) > w) { return vec4f(0.0); }
+  let n = x / w;
+  let line = 0.28 + 0.4 * h.z;
+  var color = mix(glaze, vec3f(0.80, 0.74, 0.62), smoothstep(0.02, 0.0, abs(t - line) - 0.045) * step(0.4, h.z));
+  color = mix(color, vec3f(0.42, 0.25, 0.15), step(t, 0.10));
+  let shine = smoothstep(0.16, 0.04, abs(n + 0.42)) * step(0.10, t);
+  return vec4f(color * (0.42 + 0.62 * sqrt(1.0 - n * n) - 0.14 * n) + 0.20 * shine, 1.0);
+}
+
 fn fcShop(p: vec2f, pixel: f32, dims: vec3f, dir: vec3f, a: vec4f, b: vec4f, day: f32, lamp: f32) -> vec3f {
   let o = vec3f(p, 0.0);
   let v = select(dir, vec3f(1e-4), abs(dir) < vec3f(1e-4));
@@ -301,14 +379,51 @@ fn fcShop(p: vec2f, pixel: f32, dims: vec3f, dir: vec3f, a: vec4f, b: vec4f, day
     light = mix(wood * slat, vec3f(0.60, 0.50, 0.36), up) * (day * 0.30 + warm * lamp * (0.25 + 0.5 * hit.y));
   }
 
-  // Leaves in the window: a row of plants at the bottom, some shoots from the ceiling.
-  let z = 0.38;
+  // A stage behind the pane with goods in two rows, so that something stands within reach.
+  let show = day * 0.60 + warm * lamp * 0.52;
+  let high = 0.50;
+  let m = fcBox(o, inv, vec3f(-1.0, 0.0, 0.07), vec3f(dims.x + 1.0, high, 0.66));
+  if (m.x < t) {
+    t = m.x;
+    hit = o + v * t;
+    let wood = mix(vec3f(0.50, 0.33, 0.19), vec3f(0.62, 0.54, 0.42), step(0.5, b.y));
+    let front = step(1.5, m.y);
+    // Boards on top, panels in front.
+    let seam = mix(abs(fract(hit.z / 0.147) - 0.5), abs(fract(hit.x / 0.55) - 0.5), front);
+    let panel = max(abs(fract(hit.x / 0.55) - 0.5) * 0.55 - 0.21, abs(hit.y - 0.25) - 0.17);
+    let line = mix(smoothstep(0.5, 0.47, seam), 1.0 - 0.45 * smoothstep(0.012, 0.004, abs(panel)), front);
+    // The goods keep the light away from the boards around their feet.
+    let near = abs(fract(hit.x / 0.46) - 0.5) * 0.46;
+    let foot = smoothstep(0.20, 0.06, length(vec2f(near, (hit.z - 0.30) * 0.8))) * (1.0 - front) * step(0.2, fcHash(floor(hit.x / 0.46), 3.0, floor(a.w * 97.0)).w);
+    light = wood * (0.72 + 0.28 * line) * (1.0 - 0.45 * foot) * show * mix(0.95, 0.62 + 0.5 * hit.y, front);
+  }
+  // Leaves in the window: some plants on the stage, some shoots from the ceiling.
+  let z = 0.60;
   let q = o + v * (z * inv.z);
-  if (z * inv.z < t) {
-    let grow = 0.18 + 0.95 * pow(fcNoise(vec2f(q.x * 1.1, 1.0), floor(b.w * 61.0)), 2.0) * step(0.35, b.w);
+  if (z * inv.z < t && (b.w > 0.55 || q.y > dims.y - 1.0)) {
+    let grow = high + 0.1 + 0.85 * pow(fcNoise(vec2f(q.x * 1.1, 1.0), floor(b.w * 61.0)), 2.0) * step(0.55, b.w) * step(high, q.y);
     let hang = dims.y - 0.12 - 0.75 * pow(fcNoise(vec2f(q.x * 1.7, 9.0), floor(a.w * 31.0)), 2.0) * step(0.4, a.y);
-    let leaf = fcLeaves(q.xy, 0.15, max(smoothstep(grow + 0.12, grow - 0.12, q.y), smoothstep(hang - 0.1, hang + 0.1, q.y)), 7.0);
+    let leaf = fcLeaves(q.xy, 0.15, max(smoothstep(grow + 0.12, grow - 0.12, q.y) * step(0.55, b.w), smoothstep(hang - 0.1, hang + 0.1, q.y)), 7.0);
     light = mix(light, mix(vec3f(0.045, 0.14, 0.035), vec3f(0.20, 0.34, 0.08), leaf.z) * leaf.y * (day * 0.62 + warm * lamp * 0.42), leaf.x);
+  }
+
+  let trade = fract(floor(a.w * 97.0) * 0.381);
+  let fade = smoothstep(0.034, 0.016, pixel);
+  if (fade > 0.0) {
+    for (var row = 1; row >= 0; row--) {
+      let gz = select(0.21, 0.47, row == 1);
+      let gt = gz * inv.z;
+      if (gt > t) { continue; }
+      let gq = p + v.xy * gt;
+      // The goods at the back stand on a step.
+      let base = high + select(0.0, 0.13, row == 1);
+      if (row == 1 && gq.y > high && gq.y < base) {
+        light = mix(light, vec3f(0.56, 0.42, 0.27) * show * (0.55 + 2.6 * (gq.y - high)), fade);
+        continue;
+      }
+      let goods = fcGoods(vec2f(gq.x + f32(row) * 0.23, gq.y - base), trade, floor(a.w * 97.0) + f32(row) * 17.0);
+      light = mix(light, goods.xyz * show * select(1.05, 0.80, row == 1), goods.w * fade);
+    }
   }
 
   // Three lamps in a row.

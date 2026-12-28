@@ -1,4 +1,5 @@
 import { paintedWalls } from '../architecture/building.ts';
+import { designBuilding, type Design } from '../architecture/styles.ts';
 import { CHUNK_SIZE, chunkOrigin } from '../chunks.ts';
 import type { Lot } from '../plan/buildings.ts';
 import { HALF, START, TERRAIN_HALF, WATER_LEVEL, type DistrictId } from '../plan/layout.ts';
@@ -9,6 +10,7 @@ import { SpatialHash } from '../plan/raster.ts';
 import { CLEARINGS, districtAt } from '../plan/streets.ts';
 import { clamp, fbm2, hash, lerp, noise2, Random, smoothstep } from '../random.ts';
 import { footprint } from '../street/kinds.ts';
+import { isStation, nearPlatform, type Station } from '../life/stations.ts';
 import { buildTracks } from '../life/tram.ts';
 import type { Furniture } from '../street/furniture.ts';
 import { PLANT_SIZE, TREE_KINDS, type PlantKind, type PlantPlacement } from './kinds.ts';
@@ -18,6 +20,9 @@ const ON_WALLS: ReadonlySet<PlantKind> = new Set(['ivy', 'bougainvillea', 'trail
 
 /** Height of a facade. Must match the generator of the buildings. */
 export const facadeHeight = (floors: number): number => floors * 3.4 + 0.6;
+
+/** Half of the width that a front door needs. */
+const DOOR = 0.95;
 
 /** Space that a plant keeps to its surroundings, measured from its root in metres. */
 interface Space {
@@ -34,6 +39,7 @@ class Site {
   private readonly rails = new SpatialHash<{ x: number; z: number }>(8);
   /** Places that the player walks up to: hearts, seeds and lifts. */
   private readonly goals = new SpatialHash<{ x: number; z: number }>(8);
+  private readonly stations: readonly Station[];
 
   constructor(plan: CityPlan) {
     this.plan = plan;
@@ -41,6 +47,7 @@ class Site {
     for (const item of plan.furniture) {
       if (item.kind !== 'paving') this.objects.add(item.x, item.z, item);
     }
+    this.stations = plan.furniture.filter(isStation);
     const { hearts, seeds } = createGoals(plan);
     const low = seeds.filter(({ place }) => place === 'street' || place === 'hidden');
     const feet = createTowerLifts(plan).map(({ foot }) => foot);
@@ -53,7 +60,8 @@ class Site {
   /** Distance to the closest lot within the radius. Negative inside. */
   lotDistance(x: number, z: number, radius: number, gardens = false): number {
     let best = radius;
-    this.lots.some(x, z, radius + 20, (lot) => {
+    // The corners of the largest lots are 24 m away from their middle.
+    this.lots.some(x, z, radius + 25, (lot) => {
       if (lot.floors === 0 && !gardens) return false;
       best = Math.min(best, distanceToLot(lot, x, z));
       return false;
@@ -67,6 +75,8 @@ class Site {
     const wide = tree ? 2.6 : 1.7;
     const clear = tree ? 4.2 : PLANT_SIZE[kind].height > 0.7 ? 1.9 : 0;
     return (
+      // Crowns would grow through the glass roofs of the tram stops.
+      (tree && nearPlatform(this.stations, x, z, 2.6)) ||
       this.goals.some(x, z, clear, (g) => Math.hypot(g.x - x, g.z - z) < clear) ||
       this.rails.some(x, z, wide + 1.5, (r) => Math.hypot(r.x - x, r.z - z) < wide) ||
       this.objects.some(x, z, 14, ({ kind: object, size, angle, x: fx, z: fz }) => {
@@ -432,6 +442,50 @@ const BEDS: readonly (readonly [PlantKind, PlantKind])[] = [
   ['oleander', 'fern'],
 ];
 
+/**
+ * Place of the front door along the front, in the coordinates of `onLot`. Must match the bays of
+ * the buildings. Fronts of glass run around round corners, so their bays do as well.
+ */
+export function doorAt(d: Design): number {
+  const [left, right, back] = d.corners;
+  const glass = d.kind === 'waves' || d.kind === 'lattice';
+  const front = 2 * d.hw - left - right;
+  const quarter = Math.PI / 2;
+  const from =
+    d.trellis < 0 ? 1.95 - left : left < 0.6 ? 0.15 : glass ? 0.2 - left * quarter : -left * 0.45;
+  const beyond = right * quarter + Math.min(2.2, (2 * d.hd - right - back) * 0.35);
+  const to =
+    front + (d.trellis > 0 ? right - 1.95 : right < 0.6 ? -0.15 : glass ? beyond : right * 0.45);
+  let { bays, door } = d;
+  if (glass) {
+    bays = Math.max(3, Math.round((to - from) / (d.kind === 'waves' ? 1.75 : 1.8)));
+    door = Math.min(bays - 2, Math.max(1, Math.round((d.door / d.bays) * bays)));
+  }
+  const at = from + ((to - from) * (door + 0.5)) / bays;
+  const along =
+    at < 0
+      ? left * Math.sin(Math.max(-quarter, at / left))
+      : at > front
+        ? front + right * Math.sin(Math.min(quarter, (at - front) / right))
+        : at;
+  // Bays count from the left, seen from the street. `side` grows to the left.
+  return d.hw - left - along;
+}
+
+/** How far the edge of the roof lies behind the straight front: round corners and bends. */
+export function frontInset(d: Design, side: number): number {
+  const u = -side;
+  const [left, right] = d.corners;
+  const corner = (r: number, over: number): number =>
+    over > 0 ? r - Math.sqrt(Math.max(0, r * r - over * over)) : 0;
+  const [depth, waves] = d.bend;
+  const u0 = -d.hw + Math.max(left, d.trellis < 0 ? 2 : 0);
+  const u1 = d.hw - Math.max(right, d.trellis > 0 ? 2 : 0);
+  const t = clamp((u - u0) / (u1 - u0), 0, 1);
+  const bent = depth * (0.5 - 0.5 * Math.cos(Math.PI * 2 * waves * t));
+  return bent + corner(left, left - d.hw - u) + corner(right, u - d.hw + right);
+}
+
 /** Vines on the walls, plants that hang from flat roofs and bushes at the foot of the house. */
 function facade(s: Scatter, lot: Lot): void {
   const rng = new Random(hash(SEED + 30, lot.seed));
@@ -452,6 +506,8 @@ function facade(s: Scatter, lot: Lot): void {
     { angle: -Math.PI / 2, half: lot.width / 2, span: lot.depth / 2 },
   ];
   const painted = paintedWalls(lot);
+  const design = lot.roof === 'tower' ? undefined : designBuilding(lot);
+  const door = design ? doorAt(design) : 0;
   for (const [i, { angle, half, span }] of walls.entries()) {
     const yaw = lot.facing + angle;
     // Nothing climbs over a mural, and the bed in front of it stays low.
@@ -474,7 +530,13 @@ function facade(s: Scatter, lot: Lot): void {
       const { height, radius } = PLANT_SIZE[kind];
       const scale = rng.range(0.7, 1.05) * (i === 0 ? 0.72 : 1);
       const reach = Math.max(0, span - radius * scale * 0.95);
-      const side = i === 0 ? (rng.chance(0.5) ? reach : -reach) : rng.range(-reach, reach);
+      let side = i === 0 ? (rng.chance(0.5) ? reach : -reach) : rng.range(-reach, reach);
+      if (i === 0) {
+        // Its leaves reach 2 m to both sides. The other corner may be free if there is a door here.
+        const wide = 2 * scale + DOOR;
+        if (Math.abs(side - door) < wide) side = -side;
+        if (Math.abs(side - door) < wide) continue;
+      }
       const [x, z] = place(0.02, side);
       const [ox, oz] = place(0.9, side);
       // A wall right next to the neighbour gets no light.
@@ -487,11 +549,14 @@ function facade(s: Scatter, lot: Lot): void {
         y: Math.min(plan.height.sample(x, z), lot.y + 0.4) - 0.1,
       });
     }
-    if (lot.roof === 'terrace' && i % 2 === 0 && rng.chance(lush)) {
+    // The roof edge of a front with swinging bands carries plants of its own.
+    const edge = i === 0 && design?.kind === 'waves' ? undefined : design;
+    if (lot.roof === 'terrace' && i % 2 === 0 && rng.chance(lush) && edge) {
       for (let side = -span + 1.2; side <= span - 1.2; side += 2.1) {
         // Longer stretches with and without plants, not single gaps.
         if (noise2(lot.seed % 977, side / 3.1 + i * 7, SEED + 31) < -0.12) continue;
-        const [x, z] = place(0.04, side);
+        const inset = i === 0 ? frontInset(edge, side) : 0;
+        const [x, z] = place(0.04 - inset, side);
         s.add('trailing', x, z, rng, {
           yaw,
           y: lot.y + top + 0.02,
@@ -517,7 +582,9 @@ function facade(s: Scatter, lot: Lot): void {
       const r = radius * scale;
       const spot = side + rng.range(-0.1, 0.1);
       side += Math.max(0.5, r * 1.3);
-      if (!rng.chance(tended) || (i === 0 && Math.abs(spot) < 1.5)) continue;
+      if (!rng.chance(tended) || (i === 0 && Math.abs(spot - door) < DOOR + 0.25 + r * 0.6)) {
+        continue;
+      }
       const [x, z] = place(strip * 0.46, spot);
       if (!s.site.free(x, z, { street: 0.26, building: 0.22, water: 0.6 })) continue;
       // In front of windows nothing gets higher than about 65 cm.

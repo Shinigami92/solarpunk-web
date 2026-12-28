@@ -3,6 +3,7 @@ import { lotHeight } from '../greybox.ts';
 import type { Lot } from '../plan/buildings.ts';
 import type { DistrictId } from '../plan/layout.ts';
 import { Random } from '../random.ts';
+import { planCraft, type Craft } from './craft.ts';
 import { paint, tint, type Glazing, type Paint, type RailingKind } from './elements.ts';
 import type { ArchKind } from './pen.ts';
 
@@ -59,6 +60,7 @@ export interface Design {
   waves: readonly [amplitude: number, frequency: number, phase: number, shift: number];
   roofStyle: 'canopy' | 'sheds' | 'shell' | 'boat' | 'glass' | 'dome';
   seed: number;
+  craft: Craft;
 }
 
 const CERAMIC: readonly Vec3[] = [
@@ -261,7 +263,7 @@ export function designBuilding(lot: Lot): Design {
     paint('iron', [1, 1, 1], 0.2),
     paint('ceramic', [0.95, 0.93, 0.88], 0.2),
   ];
-  return {
+  const design: Omit<Design, 'craft'> = {
     lot,
     kind,
     top: lot.y + lotHeight(lot.floors),
@@ -321,4 +323,5 @@ export function designBuilding(lot: Lot): Design {
     roofStyle,
     seed: rng.next(),
   };
+  return { ...design, craft: planCraft(design) };
 }

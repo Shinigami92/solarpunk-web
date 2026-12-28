@@ -55,6 +55,8 @@ export interface SurfaceMesh {
    */
   surface: Float32Array;
   index: Uint32Array;
+  /** 1 for each triangle that is only drawn nearby, see `SurfaceBuilder.detail`. */
+  fine: Uint8Array | undefined;
 }
 
 export type Vec3 = readonly [x: number, y: number, z: number];
@@ -76,17 +78,32 @@ export class SurfaceBuilder {
   readonly brush: Brush = { surface: 0, color: [1, 1, 1], occlusion: 1, wear: 0.3, seed: 0 };
   vertices = 0;
   indices = 0;
+  /** Triangles that are added while this is true are only drawn within about 45 m. */
+  fine = false;
+  private fineCount = 0;
   private position = new Float32Array(3 * 8192);
   private normal = new Float32Array(3 * 8192);
   private uv = new Float32Array(2 * 8192);
   private color = new Float32Array(3 * 8192);
   private surface = new Float32Array(4 * 8192);
   private index = new Uint32Array(3 * 16384);
+  private marks = new Uint8Array(16384);
 
   use(name: SurfaceName, changes: Partial<Omit<Brush, 'surface'>> = {}): this {
     this.brush.surface = surfaceId(name);
     Object.assign(this.brush, changes);
     return this;
+  }
+
+  /**
+   * Everything that is drawn here disappears beyond about 45 m. For parts that are smaller than a
+   * few pixels there: hinges, screws, seams, slats. Whatever forms an outline has to stay outside.
+   */
+  detail(draw: () => void): void {
+    const before = this.fine;
+    this.fine = true;
+    draw();
+    this.fine = before;
   }
 
   vertex(
@@ -122,6 +139,13 @@ export class SurfaceBuilder {
       const next = new Uint32Array(this.index.length * 2);
       next.set(this.index);
       this.index = next;
+      const marks = new Uint8Array(this.marks.length * 2);
+      marks.set(this.marks);
+      this.marks = marks;
+    }
+    if (this.fine) {
+      this.marks[this.indices / 3] = 1;
+      this.fineCount++;
     }
     this.index[this.indices++] = a;
     this.index[this.indices++] = b;
@@ -169,6 +193,7 @@ export class SurfaceBuilder {
       color: this.color.slice(0, this.vertices * 3),
       surface: this.surface.slice(0, this.vertices * 4),
       index: this.index.slice(0, this.indices),
+      fine: this.fineCount > 0 ? this.marks.slice(0, this.indices / 3) : undefined,
     };
   }
 }

@@ -1,5 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { buildBuilding, type PlantAnchor } from '../src/world/architecture/building.ts';
+import { Path, Pen } from '../src/world/architecture/pen.ts';
+import { designBuilding } from '../src/world/architecture/styles.ts';
 import { lotHeight } from '../src/world/greybox.ts';
 import type { Lot } from '../src/world/plan/buildings.ts';
 import { createPlan, type CityPlan } from '../src/world/plan/plan.ts';
@@ -112,18 +114,86 @@ describe('buildings', () => {
 
   it('keep the triangle budgets', () => {
     const limits: Record<Lod, [average: number, most: number]> = {
-      // A quarter more than before the walls got their details, seen from up to 80 m.
+      // What is drawn up to 80 m away. Small details have their own budget below.
       0: [8250, 16250],
       1: [1100, 2300],
       2: [220, 420],
       3: [40, 80],
     };
+    const average = (counts: readonly number[]): number =>
+      counts.reduce((sum, count) => sum + count, 0) / counts.length;
     for (const lod of LODS) {
-      const counts = lots.map((lot) => build(lot, lod).index.length / 3);
-      const average = counts.reduce((sum, count) => sum + count, 0) / counts.length;
-      expect(average).toBeLessThan(limits[lod][0]);
+      const meshes = lots.map((lot) => build(lot, lod));
+      const fine = meshes.map((mesh) => mesh.fine?.reduce((sum, mark) => sum + mark, 0) ?? 0);
+      const counts = meshes.map((mesh, i) => mesh.index.length / 3 - fine[i]!);
+      expect(average(counts)).toBeLessThan(limits[lod][0]);
       expect(Math.max(...counts)).toBeLessThan(limits[lod][1]);
+      // Hinges, slats and mouldings, which only the houses within about 45 m show.
+      expect(average(fine)).toBeLessThan(lod === 0 ? 3600 : 1);
+      expect(Math.max(...fine)).toBeLessThan(lod === 0 ? 11500 : 1);
     }
+  });
+
+  it('have no gap between the roof and its rim', () => {
+    // The rim of some houses swings out further than the wall. One could look into the house.
+    const terraces = lots.filter(({ roof }) => roof === 'terrace');
+    const problems: string[] = [];
+    for (const lot of terraces) {
+      const top = lotHeight(lot.floors);
+      for (const lod of [0, 1] as const) {
+        const mesh = build(lot, lod);
+        // Triangles near the height of the roof, seen from above.
+        const flat: (readonly [number, number])[][] = [];
+        for (let i = 0; i < mesh.index.length; i += 3) {
+          const corners = [0, 1, 2].map((k) => local(lot, mesh, mesh.index[i + k]!));
+          if (corners.some(([, y]) => y < top - 0.12)) continue;
+          if (corners.every(([, , o]) => o < lot.depth / 2 - 3)) continue;
+          flat.push(corners.map(([s, , o]) => [s, o] as const));
+        }
+        const covered = (s: number, o: number): boolean =>
+          flat.some((points) => {
+            const sides = points.map(([a, b], k) => {
+              const [c, d] = points[(k + 1) % 3]!;
+              return (c - a) * (o - b) - (d - b) * (s - a);
+            });
+            return sides.every((x) => x >= -1e-6) || sides.every((x) => x <= 1e-6);
+          });
+        for (const t of [-0.45, -0.2, 0.05, 0.3, 0.5]) {
+          const s = (lot.width / 2) * t;
+          let open = 0;
+          for (let o = lot.depth / 2 - 2; o < lot.depth / 2 + 1.3; o += 0.07) {
+            if (!covered(s, o)) open ||= o;
+            else if (open) {
+              problems.push(
+                `lot ${lot.x} ${lot.z} level ${lod}: ${(open - lot.depth / 2).toFixed(2)}`,
+              );
+              break;
+            }
+          }
+        }
+      }
+    }
+    expect(problems).toEqual([]);
+  });
+
+  it('differ in craft from their neighbours', () => {
+    const crafts = lots.map((lot) => designBuilding(lot).craft);
+    for (const part of ['trim', 'door', 'hood', 'cornice'] as const) {
+      const kinds = new Set(crafts.map((craft) => craft[part]));
+      expect(kinds.size).toBeGreaterThanOrEqual(4);
+    }
+    const all = plan.lots.filter(({ floors, roof }) => floors > 0 && roof !== 'tower');
+    const look = (lot: Lot): string => {
+      const { trim, door, hood, cornice, doorPaint } = designBuilding(lot).craft;
+      return [trim, door, hood, cornice, ...doorPaint.color].join(' ');
+    };
+    let same = 0;
+    for (const [i, lot] of all.entries()) {
+      const next = all[i + 1];
+      if (!next || Math.hypot(next.x - lot.x, next.z - lot.z) > 40) continue;
+      if (look(lot) === look(next)) same++;
+    }
+    expect(same / all.length).toBeLessThan(0.03);
   });
 
   it('stay inside their footprint, apart from relief, balconies and awnings', () => {
@@ -204,5 +274,52 @@ describe('buildings', () => {
     for (const lot of lots.slice(0, 20)) buildBuilding(out, lot, 0, () => 0, anchors);
     expect(anchors.length).toBeGreaterThan(20);
     expect(anchors.every(({ x, y, z, length }) => Number.isFinite(x + y + z + length))).toBe(true);
+  });
+});
+
+describe('straight parts on bent walls', () => {
+  /** A quarter of a circle around the origin. The wall looks outwards, or inwards. */
+  const arc = (radius: number, hand: number): Path =>
+    new Path(
+      Array.from({ length: 25 }, (_, i) => {
+        const angle = (hand * -Math.PI * i) / 48;
+        const [x, z] = [Math.cos(angle), Math.sin(angle)];
+        return [x * radius, z * radius, x * hand, z * hand] as const;
+      }),
+    );
+
+  it.each([1, -1])('keep clear of the wall and have one direction, bend %i', (hand) => {
+    const radius = 5;
+    const pen = new Pen(new SurfaceBuilder(), arc(radius, hand));
+    const { path } = pen;
+    const gaps: number[] = [];
+    const normals = new Set<string>();
+    pen.straight(1, 3, -0.3, (gap) => {
+      expect(pen.path).not.toBe(path);
+      for (let s = 1; s <= 3.001; s += 0.25) {
+        pen.path.locate(s);
+        const { px, pz, ax, az } = pen.path;
+        gaps.push((Math.hypot(px - ax * 0.3, pz - az * 0.3) - radius) * hand + 0.3);
+        normals.add(`${ax.toFixed(6)} ${az.toFixed(6)}`);
+      }
+      // Only a wall that bulges pushes the line away.
+      expect(gap > 0.05).toBe(hand > 0);
+    });
+    expect(pen.path).toBe(path);
+    expect(normals.size).toBe(1);
+    expect(Math.min(...gaps)).toBeGreaterThan(-0.003);
+    expect(Math.min(...gaps)).toBeLessThan(0.01);
+  });
+
+  it('use the wall itself where it is straight', () => {
+    const path = new Path([
+      [0, 0, 0, 1],
+      [6, 0, 0, 1],
+    ]);
+    const pen = new Pen(new SurfaceBuilder(), path);
+    pen.straight(1, 3, 0, (gap) => {
+      expect(gap).toBe(0);
+      expect(pen.path).toBe(path);
+    });
   });
 });

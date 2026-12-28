@@ -1,6 +1,7 @@
 import { clamp, lerp } from '../random.ts';
 import type { Site } from './building.ts';
 import { straight } from './building.ts';
+import type { Design } from './styles.ts';
 import {
   drawLeaf,
   drawTree,
@@ -12,6 +13,7 @@ import {
   type Paint,
 } from './elements.ts';
 import {
+  BACK,
   FRONT,
   LEFT,
   makeHole,
@@ -19,10 +21,41 @@ import {
   Path,
   profile,
   RIGHT,
+  TOP,
   type Pair,
+  type Pen,
   type PlacedHole,
   type Spot,
 } from './pen.ts';
+
+const ALUMINIUM = paint('ceramic', [0.74, 0.76, 0.79], 0.15);
+
+/**
+ * Frames between solar modules, as thin strips on any curved area. `at` gives the place for two
+ * shares from 0 to 1 and has the same direction as the grid of the area.
+ */
+function drawModules(
+  pen: Pen,
+  [rows, columns]: Pair,
+  /** Length of the area in both directions. */
+  [long, wide]: Pair,
+  steps: Pair,
+  at: (u: number, v: number) => Spot,
+): void {
+  pen.detail(() => {
+    use(pen, ALUMINIUM, 0.95, 0.4);
+    for (let k = 0; k <= columns; k++) {
+      const v = k / columns;
+      const w = (k === 0 || k === columns ? 0.035 : 0.018) / wide;
+      pen.grid(steps[0], 1, (i, j) => at(i / steps[0], v + (2 * j - 1) * w));
+    }
+    for (let k = 0; k <= rows; k++) {
+      const u = k / rows;
+      const w = (k === 0 || k === rows ? 0.035 : 0.018) / long;
+      pen.grid(1, steps[1], (i, j) => at(u + (2 * i - 1) * w, j / steps[1]));
+    }
+  });
+}
 
 /** Radius around the middle of a terrace that stays empty for the player. */
 const FREE = 2.65;
@@ -30,14 +63,14 @@ const FREE = 2.65;
 export function drawRoof(site: Site): void {
   const { d } = site;
   if (d.lot.roof === 'terrace') {
-    drawDeck(site, toned(d.deck, d.seed));
+    drawDeck(site, roofSurface(d));
     drawFields(site);
     if (site.lod < 3) drawTerrace(site);
     return;
   }
   switch (d.roofStyle) {
     case 'canopy':
-      drawDeck(site, toned(d.deck, d.seed));
+      drawDeck(site, roofSurface(d));
       drawPenthouse(site);
       break;
     case 'sheds':
@@ -64,6 +97,9 @@ function toned(deck: Paint, seed: number): Paint {
   return { ...deck, color: [r * deep * warm, g * deep, b * deep * (2 - warm)] };
 }
 
+/** What people walk on. */
+export const roofSurface = (d: Design): Paint => toned(d.deck, d.seed);
+
 /** How high a flat inlay lies above the roof. Far away the depth buffer needs more room. */
 const LIFT = [0.012, 0.03, 0.09, 0.16] as const;
 
@@ -77,6 +113,7 @@ function drawFields({ pen, d, lod, plan }: Site): void {
   const pick = (seed * 5.31) % 1;
   const green = paint('planter', [0.8 + 0.5 * pick, 1.05, 0.7], 0.4);
   const solar = paint('solar');
+  const gravel = paint('limestone', [0.72, 0.7, 0.66], 0.6);
   const tiles = paint('terracotta', [0.92, 0.72 + 0.2 * pick, 0.6], 0.5);
   const pair =
     pick < 0.34
@@ -91,7 +128,7 @@ function drawFields({ pen, d, lod, plan }: Site): void {
     // The frame lies below the field and looks out on all sides.
     for (const [rim, up, material] of [
       [0.14, lift, d.shell],
-      [0, lift * 1.8, surface],
+      [0, lift * 1.8, lod === 0 && surface === solar ? gravel : surface],
     ] as const) {
       use(pen, material, 0.95, seed);
       const y = top + up;
@@ -101,6 +138,31 @@ function drawFields({ pen, d, lod, plan }: Site): void {
         [x1 + rim, y, o0 - rim],
         [x0 - rim, y, o0 - rim],
       );
+    }
+    if (lod > 0) return;
+    const y = top + lift * 1.8;
+    pen.detail(() => {
+      // A kerb around it.
+      use(pen, d.shell, 0.92, seed);
+      const w = 0.13;
+      const h = 0.075;
+      const sides = FRONT | BACK | TOP;
+      pen.block(x0 - w, x1 + w, top, top + h, o1, o1 + w, sides | LEFT | RIGHT);
+      pen.block(x0 - w, x1 + w, top, top + h, o0 - w, o0, sides | LEFT | RIGHT);
+      pen.block(x0 - w, x0, top, top + h, o0, o1, LEFT | RIGHT | TOP);
+      pen.block(x1, x1 + w, top, top + h, o0, o1, LEFT | RIGHT | TOP);
+    });
+    const wide = x1 - x0;
+    const long = o1 - o0;
+    if (surface === solar) {
+      drawRacks(pen, x0, x1, o0, o1, top + lift, d);
+    } else if (surface === green && wide > 1.6 && long > 4) {
+      drawStones(pen, x0, x1, o0, o1, y, seed);
+      if ((seed * 23.7 + x0) % 1 < 0.6) {
+        // Beside the path.
+        const aside = Math.min(1.9, wide / 2 - 0.8);
+        if (aside > 1.4) drawSkylight(pen, (x0 + x1) / 2 + aside, o0 + long * 0.3, y, d);
+      }
     }
   };
   pen.on(plan, () => {
@@ -124,6 +186,163 @@ function drawFields({ pen, d, lod, plan }: Site): void {
   });
 }
 
+/**
+ * Rows of modules that lean towards the street. A flat sheet of solar glass mirrors the sky like
+ * a pool.
+ */
+function drawRacks(
+  pen: Pen,
+  x0: number,
+  x1: number,
+  o0: number,
+  o1: number,
+  y: number,
+  d: Design,
+): void {
+  const rows = Math.max(1, Math.round((o1 - o0) / 1.35));
+  const pitch = (o1 - o0) / rows;
+  const [a, b] = [x0 + 0.12, x1 - 0.12];
+  const modules = Math.max(1, Math.round((b - a) / 1.05));
+  const [low, high] = [y + 0.05, y + 0.36];
+  const back = paint('iron', [1.1, 1.1, 1.15], 0.3);
+  for (let i = 0; i < rows; i++) {
+    const front = o1 - pitch * i - 0.1;
+    const rear = front - pitch * 0.76;
+    use(pen, paint('solar'), 1, d.seed);
+    pen.quad([a, low, front], [b, low, front], [b, high, rear], [a, high, rear]);
+    use(pen, back, 0.6, d.seed);
+    pen.quad([b, y, rear], [a, y, rear], [a, high, rear], [b, high, rear]);
+    pen.quad([b, low, front], [b, y, rear], [b, high, rear], [b, high, rear]);
+    pen.quad([a, y, rear], [a, low, front], [a, high, rear], [a, high, rear]);
+    drawModules(pen, [1, modules], [pitch * 0.8, b - a], [1, 1], (u, v) => [
+      lerp(a, b, v),
+      lerp(low, high, u) + 0.012,
+      lerp(front, rear, u) + 0.004,
+    ]);
+  }
+}
+
+/** Stepping stones that wander through the grass. */
+function drawStones(
+  pen: Pen,
+  x0: number,
+  x1: number,
+  o0: number,
+  o1: number,
+  y: number,
+  seed: number,
+): void {
+  use(pen, paint('limestone', [1, 0.97, 0.9], 0.7), 0.9, seed);
+  const count = Math.floor((o1 - o0 - 0.8) / 0.62);
+  const sway = Math.min(0.6, (x1 - x0) * 0.2);
+  pen.detail(() => {
+    for (let i = 0; i < count; i++) {
+      const s = (x0 + x1) / 2 + sway * Math.sin(i * 0.55 + seed * 20) + 0.13 * (i % 2 ? 1 : -1);
+      const o = o1 - 0.5 - i * 0.62;
+      const turn = i * 1.7 + seed * 9;
+      const corner = (k: number, r: number): Spot => {
+        const angle = turn + (Math.PI * 2 * k) / 7;
+        const uneven = r * (1 + 0.14 * Math.sin(k * 2.6 + i));
+        return [s + Math.sin(angle) * uneven, 0, o + Math.cos(angle) * uneven * 0.8];
+      };
+      pen.grid(2, 7, (row, k): Spot => {
+        const [a, , b] = corner(k, [0.27, 0.25, 0][row]!);
+        return [a, y + [0, 0.03, 0.034][row]!, b];
+      });
+    }
+  });
+}
+
+/** A low glass box that brings light into the stairs below. */
+function drawSkylight(pen: Pen, s: number, o: number, y: number, d: Design): void {
+  const [w, l] = [0.62, 0.95];
+  use(pen, d.shell, 0.9, d.seed);
+  pen.block(s - w, s + w, y - 0.05, y + 0.3, o - l, o + l, FRONT | BACK | LEFT | RIGHT | TOP, 0.02);
+  use(pen, paint('glass', [0.8, 1, 1], 0.1), 1, d.seed);
+  // Two panes that lean against each other like a tent.
+  const e = 0.07;
+  const high = y + 0.62;
+  const low = y + 0.31;
+  pen.quad(
+    [s - w + e, low, o + l - e],
+    [s, high, o + l - e],
+    [s, high, o - l + e],
+    [s - w + e, low, o - l + e],
+  );
+  pen.quad(
+    [s, high, o + l - e],
+    [s + w - e, low, o + l - e],
+    [s + w - e, low, o - l + e],
+    [s, high, o - l + e],
+  );
+  use(pen, d.shell, 0.85, d.seed);
+  for (const [z, hand] of [
+    [o + l - e, 1],
+    [o - l + e, -1],
+  ] as const) {
+    const tip: Spot = [s, high, z];
+    pen.quad([s - hand * (w - e), low, z], [s + hand * (w - e), low, z], tip, tip);
+  }
+  pen.detail(() => {
+    use(pen, d.frame, 0.9, d.seed);
+    const bar = (points: readonly Spot[]): void => pen.tube(points, 0.022, 4);
+    bar([
+      [s, high, o + l - e],
+      [s, high, o - l + e],
+    ]);
+    for (let i = 0; i <= 3; i++) {
+      const z = o + (l - e) * ((2 * i) / 3 - 1);
+      bar([
+        [s - w + e, low, z],
+        [s, high, z],
+        [s + w - e, low, z],
+      ]);
+    }
+  });
+}
+
+/** A chimney of bricks with copper hoods that turn with the wind. */
+function drawChimney(pen: Pen, s: number, o: number, foot: number, high: number): void {
+  const [w, l] = [0.34, 0.52];
+  use(pen, paint('brick', [1, 0.95, 0.9], 0.6), 0.9, 0.3);
+  pen.block(s - w, s + w, foot, high, o - l, o + l, FRONT | BACK | LEFT | RIGHT);
+  use(pen, paint('limestone', [1, 0.97, 0.9], 0.7), 0.95, 0.3);
+  const e = 0.07;
+  const all = 63;
+  pen.block(s - w - e, s + w + e, high, high + 0.11, o - l - e, o + l + e, all, 0.02);
+  for (const side of [-0.24, 0.24]) {
+    use(pen, paint('terracotta', [1, 0.9, 0.82], 0.5), 0.9, 0.3);
+    pen.lathe(s, high + 0.1, o + side, POT, 7);
+    use(pen, paint('copper', [1, 1, 1], 0.5), 0.95, 0.4);
+    pen.lathe(s, high + 0.52, o + side, HOOD, 8);
+  }
+  pen.detail(() => {
+    use(pen, paint('brick', [1.08, 0.98, 0.9], 0.5), 0.9, 0.7);
+    const f = 0.035;
+    pen.block(s - w - f, s + w + f, high - 0.2, high - 0.09, o - l - f, o + l + f, all, 0.01);
+    // Lead that keeps the water out where the bricks meet the roof.
+    use(pen, paint('iron', [1.3, 1.3, 1.35], 0.3), 0.8, 0.3);
+    pen.block(s - w - 0.02, s + w + 0.02, foot, foot + 0.62, o - l - 0.02, o + l + 0.02, 15);
+  });
+}
+
+const POT = profile([
+  [0.13, 0],
+  [0.1, 0.3],
+  [0.135, 0.33],
+  [0.12, 0.4],
+]);
+const HOOD = profile(
+  [
+    [0.03, -0.14],
+    [0.21, 0],
+    [0.17, 0.1],
+    [0.03, 0.2],
+    [0, 0.26],
+  ],
+  1,
+);
+
 /** The flat roof itself. */
 function drawDeck({ pen, d, lod, path, plan }: Site, surface: Paint): void {
   use(pen, surface, 0.95, d.seed);
@@ -142,8 +361,10 @@ function drawDeck({ pen, d, lod, path, plan }: Site, surface: Paint): void {
   let previous = -1;
   for (const s of path.breaks(0, path.length)) {
     path.locate(s);
-    const x = path.px - path.ax * 0.18;
-    const z = path.pz - path.az * 0.18;
+    // The simpler rim of the distant shape starts further out.
+    const inset = lod === 0 ? 0.18 : -0.08;
+    const x = path.px - path.ax * inset;
+    const z = path.pz - path.az * inset;
     const dx = x - lot.x;
     const dz = z - lot.z;
     const i = out.vertex(x, d.top, z, 0, 1, 0, dx * fz - dz * fx, dx * fx + dz * fz, 0.78);
@@ -447,6 +668,15 @@ function drawPenthouse(site: Site): void {
         const s = hw * wide * ((2 * i) / across - 1);
         return [s, height(s, b * hd) + (lod === 2 ? 0.16 : 0.07), b * hd];
       });
+      if (lod === 0 && inlay.name === 'solar') {
+        const area: Pair = [hw * 1.3, hd * 1.2];
+        const modules: Pair = [Math.round(area[0]), Math.round(area[1] / 1.7)];
+        drawModules(pen, modules, area, [8, 5], (u, v) => {
+          const b = 0.6 - 1.2 * v;
+          const s = hw * 0.72 * Math.sqrt(1 - 0.6 * b * b) * (2 * u - 1);
+          return [s, height(s, b * hd) + 0.095, b * hd];
+        });
+      }
     }
     if (lod === 0) {
       for (const [a, b] of [
@@ -541,10 +771,42 @@ function drawBoat(site: Site, glass: boolean): void {
         });
       }
     };
+    const frames = (from: number, to: number, raise: number, ends: Pair): void => {
+      const long = (ends[1] - ends[0]) * hd;
+      const wide = (from - to) * half * 1.15;
+      for (const hand of [-1, 1]) {
+        const modules: Pair = [
+          Math.max(1, Math.round(wide / 1.1)),
+          Math.max(2, Math.round(long / 1.7)),
+        ];
+        drawModules(pen, modules, [wide, long], [4, 3], (u, v) => {
+          const x = lerp(from, to, u);
+          const o = lerp(ends[0], ends[1], hand < 0 ? v : 1 - v) * (hd - 0.02);
+          return [middle + hand * x * (half + raise), top + (rise * curve(x) + raise) * lift(o), o];
+        });
+      }
+    };
     pen.on(plan, () => {
       surface(1, 0, 0, glass ? paint('glass', [1, 1, 1], 0.1) : d.roof, rows);
       if (glass || d.roof.name === 'solar') return;
       if (lod < 2) surface(0.62, 0.18, 0.05, paint('solar'), lod === 0 ? 4 : 2, [-0.8, 0.72]);
+      if (lod > 0) return;
+      frames(0.62, 0.18, 0.062, [-0.8, 0.72]);
+      // Caps along the ridge, each a little wider at the end that covers the next one.
+      const caps = Math.max(6, Math.round((2 * hd) / 0.46));
+      use(pen, d.roof.name === 'copper' ? d.roof : d.shell, 0.95, seed);
+      const ridge = (o: number): Spot => [middle, top + rise * lift(o) + 0.015, o];
+      for (let k = 0; k < caps; k++) {
+        const from = -hd + (2 * hd * k) / caps;
+        pen.tube([ridge(from - 0.04), ridge(from + (2 * hd) / caps)], [0.13, 0.1], 5);
+      }
+      if (n === 0 && (seed * 17.3) % 1 < 0.55) {
+        const x = seed < 0.5 ? 0.5 : -0.5;
+        const o = -hd * 0.55;
+        // The panels end before it.
+        const foot = top + rise * curve(x) * lift(o);
+        drawChimney(pen, middle + x * half * 1.42, o, foot - rise * 0.5, foot + 0.75);
+      }
     });
     if (glass && lod < 2) {
       pen.on(plan, () => {
@@ -561,6 +823,7 @@ function drawBoat(site: Site, glass: boolean): void {
         }
         if (lod > 0) return;
         surface(0.45, 0.05, 0.06, paint('solar'), 3, [-0.95, 0.95]);
+        frames(0.45, 0.05, 0.075, [-0.95, 0.95]);
         use(pen, paint('planter'), 0.8);
         // Rows of plants with a path between them.
         for (const side of [-0.62, 0, 0.62]) {
@@ -717,6 +980,17 @@ function drawSheds(site: Site): void {
         0.02,
       );
       if (lod < 2) sheet(0.12, 0.9, 0.05, paint('solar'), lod === 0 ? 5 : 2, 0.7);
+      if (lod === 0) {
+        const long = 2 * (hd - 0.7);
+        const modules: Pair = [
+          Math.max(1, Math.round((width * 0.9) / 1.1)),
+          Math.round(long / 1.7),
+        ];
+        drawModules(pen, modules, [width * 0.95, long], [5, 1], (u, v) => {
+          const t = lerp(0.12, 0.9, u);
+          return [x(t), top + rise * curve(t) + 0.064, (hd - 0.7) * hand * (2 * v - 1)];
+        });
+      }
       const s = x(1) - 0.002 * hand;
       const low = top + (n === count - 1 ? 0 : rise * curve(0));
       const high = top + rise;
@@ -853,6 +1127,19 @@ function drawDome(site: Site): void {
         point(lerp(a0, a1, j / around), (i / rows) * 0.97, clear ? -0.05 : 0),
       );
       if (lod > 0) continue;
+      if (clear) {
+        // Bars divide the large panes.
+        pen.detail(() => {
+          use(pen, d.frame, 0.95, seed);
+          const bar = (points: Spot[]): void => pen.tube(points, 0.028, 4);
+          const mid = (a0 + a1) / 2;
+          // It follows the rows of the glass, or it would sink into it.
+          bar(Array.from({ length: rows }, (_, i) => point(mid, (i / rows) * 0.97, -0.03)));
+          for (const t of [(2 / rows) * 0.97, (4 / rows) * 0.97]) {
+            bar(Array.from({ length: 4 }, (_, i) => point(lerp(a0, a1, i / 3), t, -0.03)));
+          }
+        });
+      }
       use(pen, d.shell, 1, seed);
       pen.tube(
         Array.from({ length: rows + 1 }, (_, i) => point(a0, (i / rows) * 0.97, 0.02)),
