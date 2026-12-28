@@ -201,3 +201,11 @@ Fixed and built in one hour while a player used the same Mac, so no frame times 
 - Warm air pulls with at most 2.4 m/s sideways. The pull is measured from the strength of the air 4 m to each side.
 - The bicycle takes the slope from the way of the player, because the height map doesn't know bridges. Streets rise and fall by up to 19 %.
 - `scripts/play.ts` passes all 14 checks. One test for speed (`furniture.test.ts`) failed once while the browser and the tests ran together, and passed alone.
+
+## 28 December, 02:00 Second night
+
+Until 08:00, free choice of what makes the game better. Same rules as in the first night (`prompt.md`): local commits only, nothing to the internet, from 07:30 nothing new. The Mac was on battery (51 %) at the start.
+
+Agents until about 04:00: residents (`life/figure`, `people`), houses (`world/architecture`), street furniture and site machines (`world/street`, `world/sites`), trams with stations and boarding (`life/tram`, `movers`). The brief for all of them is in the scratchpad (`night2/brief.md`).
+
+The lead, in this order: slopes of streets, M and Escape close the map, answers of the wind turbine, starting over without a reload, riddles that need thinking, tutorial with bicycle and glider as rewards, the own way on the map, slow first start, frame times. After that a review of the pictures by an independent agent, birds nearby, a light story.
