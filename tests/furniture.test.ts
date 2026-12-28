@@ -259,7 +259,9 @@ describe('places', () => {
       planFurniture(plan);
       fastest = Math.min(fastest, performance.now() - start);
     }
-    expect(planFurniture(plan).filter(({ kind }) => kind !== 'station')).toEqual(all);
+    const again = planFurniture(plan);
+    const inland = plan.furniture.slice(0, again.length);
+    expect(again).toEqual(inland);
     expect(fastest).toBeLessThan(90);
     // The plan travels to the worker as a message.
     expect(structuredClone(plan.furniture)).toEqual(plan.furniture);

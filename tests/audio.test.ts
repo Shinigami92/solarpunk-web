@@ -300,6 +300,7 @@ describe('AudioEngine', () => {
       height: 1.7,
       district: 'centre',
       waterDistance: 10,
+      surf: 0,
       waterX: 1,
       waterZ: 0,
       bloom: 0,

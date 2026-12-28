@@ -73,6 +73,7 @@ import type { CityPlan } from '../../world/plan/plan.ts';
 import { CELL, SIDE, stampSegment } from '../../world/plan/raster.ts';
 import { buildTracks, GAUGE, TRACK } from '../../world/life/tram.ts';
 import { floorRadius } from '../../world/street/place.ts';
+import { offShore } from '../surf.ts';
 import { fieldsAt, HEX_SIZE, hexagons, PLANTED_HEX } from '../paving.ts';
 import { distanceToLot, distanceToQuay, grassGrowth } from '../../world/vegetation/scatter.ts';
 import { sway } from '../wind.ts';
@@ -526,6 +527,12 @@ export class GrassField {
       }
       If(clear.lessThan(ragged.mul(0.3)).or(here.x.lessThan(0.35)), () => {
         Return();
+      });
+      // Lawns thin out towards the sand of the beach.
+      If(place.y.greaterThan(900), () => {
+        If(offShore(place).add(ragged.mul(12)).greaterThan(-49), () => {
+          Return();
+        });
       });
       const slope = vec2(b.x.sub(a.x).add(e.x.sub(c.x)), c.x.sub(a.x).add(e.x.sub(b.x))).div(
         2 * CELL,

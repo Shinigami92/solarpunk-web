@@ -156,7 +156,8 @@ describe('vegetation', () => {
   });
 
   it('lets reeds stand at the water and not on the walls above it', () => {
-    const reeds = all.filter(({ kind }) => kind === 'reed');
+    // On the dunes of the beach the same plant holds the sand.
+    const reeds = all.filter(({ kind, z }) => kind === 'reed' && z < 890);
     expect(reeds.filter(({ y }) => y > WATER_LEVEL + 0.1)).toEqual([]);
     // Behind the walls lies paving, and they would grow through it.
     const wet = all.filter(({ kind }) => kind === 'reed' || kind === 'lily');

@@ -46,6 +46,11 @@ export const KINDS = {
   bins: { hx: 0.26, hz: 0.74, rise: 0.18 },
   // Chalk on the paving, so the ground has to be flat.
   drawing: { hx: 0.8, hz: 1.05, rise: 0.02 },
+  sunbeds: { hx: 1.25, hz: 1.7, rise: 0.4 },
+  rowboat: { hx: 2.3, hz: 0.9, rise: 0.5 },
+  driftwood: { hx: 2.3, hz: 1, rise: 0.5 },
+  beachfire: { hx: 2.6, hz: 2.6, rise: 0.4 },
+  sandcity: { hx: 1.9, hz: 1.9, rise: 0.4 },
   // Hangs between two houses, high above the street.
   garland: { hx: 0, hz: 0, rise: 9 },
   // The terraces of the puzzles. Pieces of ground below them keep plants and people away.

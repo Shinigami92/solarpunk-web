@@ -33,6 +33,8 @@ export interface AudioState {
   district: string;
   /** Distance to the nearest water in metres, and the direction to it as a unit vector. */
   waterDistance: number;
+  /** How close the waves of the sea are, from 0 to 1. */
+  surf: number;
   waterX: number;
   waterZ: number;
   /** Bloom at the listener, from 0 (dormant) to 1 (awake). */

@@ -1,5 +1,6 @@
 import { noise4, noise4Sharp, wallPlace } from './noise-map.ts';
 import { fallenPetals, fieldsAt, HEX_SIZE, hexagons, PLANTED_HEX, streetInlay } from './paving.ts';
+import { offShore, sandColor, surfOnSand } from './surf.ts';
 import { grassGroundColor } from './plants/grass.ts';
 import { planGreenTracks } from '../world/life/greens.ts';
 import {
@@ -268,29 +269,71 @@ export function createTerrainMaterial(options: TerrainOptions): MeshStandardNode
   const onStreet = smoothstep(0.06, -0.04, street.add(wobble.mul(0.12)).sub(road.height.mul(0.05)));
   const wet = smoothstep(0.75, 0.05, positionWorld.y).mul(smoothstep(6, 1, shore));
   const dusty = mix(vec3(1.06, 0.98, 0.86), vec3(1), awake);
-  const ground = mix(
+  // The beach in the south
+  const out = offShore(place).toVar();
+  const sandy = smoothstep(-58, -48, out.add(medium.x.mul(9)).add(fine.x.mul(3))).toVar();
+  const surf = surfOnSand(out, place, noise4(place.mul(vec2(0.55, 0.8))));
+  const soaked = surf.wet.max(surf.film).mul(sandy).toVar();
+  const film = surf.film.mul(sandy).toVar();
+  const foam = surf.foam.mul(sandy).toVar();
+  const ripples = sin(
+    place.y.mul(9).add(place.x.mul(2.4)).add(medium.y.mul(9)).add(fine.y.mul(2.2)),
+  )
+    .mul(sandy)
+    .mul(soaked.oneMinus())
+    .mul(smoothstep(30, 6, positionWorld.sub(cameraPosition).length()));
+  const beach = mix(
+    sandColor(grain, medium, wide)
+      .mul(ripples.mul(0.05).add(1))
+      .mul(mix(1, 0.46, soaked)),
+    vec3(0.86, 0.9, 0.9),
+    foam,
+  );
+  const inlandGround = mix(
     turf,
     mix(second.albedo.mul(mix(vec3(1), stone, rough)), turf.mul(0.8), mossy),
     groundMix,
   );
+  const ground = mix(inlandGround, beach, sandy);
   const color = mix(ground, roadColor, onStreet)
     .mul(dusty)
     .mul(float(1).sub(wet.mul(0.45)));
 
   const hard = onStreet.mul(open.oneMinus()).toVar();
   const flatNormal = mix(mix(lawn.normal, second.normal, groundMix), road.normal, hard);
-  const relief = vec3(flatNormal.x, 0, flatNormal.y.negate());
+  const pitted = noise4(place.mul(1.7))
+    .yz.mul(0.5)
+    .add(noise4(place.mul(43)).yz.mul(0.35));
+  const relief = mix(
+    vec3(flatNormal.x, 0, flatNormal.y.negate()),
+    // Many small feet have left their hollows in dry sand.
+    vec3(
+      grain.y.mul(0.17).add(pitted.x),
+      0,
+      grain.z.mul(0.17).add(ripples.mul(0.24)).add(pitted.y),
+    ).mul(mix(1, 0.25, soaked).sub(film.mul(0.25))),
+    sandy.mul(hard.oneMinus()),
+  );
   const material = new MeshStandardNodeMaterial();
   material.colorNode = color;
   material.normalNode = transformNormalToView(normalize(normalWorldGeometry.add(relief)));
   // Evening dew lets the stones mirror the sky and the windows.
   const sheen = road.roughness.mul(worn.mul(0.34).add(mix(0.92, 0.6, dusk)));
+  const sandSheen = mix(mix(0.95, 0.5, soaked), 0.07, film).add(foam.mul(0.7));
   material.roughnessNode = mix(
-    mix(mix(lawn.roughness, second.roughness, groundMix), clamp(sheen, 0.24, 1), hard),
+    mix(
+      mix(mix(lawn.roughness, second.roughness, groundMix), sandSheen, sandy),
+      clamp(sheen, 0.24, 1),
+      hard,
+    ),
     float(0.22),
     wet.mul(0.7),
   );
-  material.aoNode = mix(mix(lawn.occlusion, second.occlusion, groundMix), road.occlusion, hard);
+  material.aoNode = mix(
+    mix(mix(lawn.occlusion, second.occlusion, groundMix), 1, sandy),
+    road.occlusion,
+    hard,
+  );
   // At night, waves of light run through the joints of the paving where the quarter is awake.
   const ripple = sin(place.x.mul(0.11).add(place.y.mul(0.07)).add(wide.x.mul(5)).sub(time));
   const wave = pow(ripple.mul(0.5).add(0.5), 9);

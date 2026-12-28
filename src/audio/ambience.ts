@@ -207,8 +207,15 @@ export class Ambience {
   private updateWater(state: AudioState, bloom: number): void {
     const distance = Math.max(1, state.waterDistance);
     const near = clamp(1 - distance / 70, 0, 1);
-    this.water.set(near * (0.12 + 0.38 * bloom), 0.85 + 0.15 * bloom);
-    if (near === 0) return;
+    // Waves of the sea come and go, in canals the water only ripples.
+    const swell =
+      Math.max(0, Math.sin(this.time * 0.78)) ** 1.5 + 0.35 * Math.sin(this.time * 0.31) ** 2;
+    const calm = near * (0.12 + 0.38 * bloom);
+    this.water.set(
+      calm * (1 - state.surf) + state.surf * (0.1 + 0.75 * swell),
+      (0.85 + 0.15 * bloom) * (1 - 0.3 * state.surf * (1 - swell * 0.4)),
+    );
+    if (near === 0 && state.surf === 0) return;
     const reach = Math.max(2, distance);
     this.waterPanner.positionX.value = state.x + state.waterX * reach;
     this.waterPanner.positionY.value = state.y - state.height - 1;

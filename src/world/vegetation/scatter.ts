@@ -3,6 +3,7 @@ import { designBuilding, type Design } from '../architecture/styles.ts';
 import type { Quay } from '../architecture/quay.ts';
 import { CHUNK_SIZE, chunkOrigin } from '../chunks.ts';
 import type { Lot } from '../plan/buildings.ts';
+import { sandAt, shoreAt } from '../plan/beach.ts';
 import { HALF, START, TERRAIN_HALF, WATER_LEVEL, type DistrictId } from '../plan/layout.ts';
 import { createGoals } from '../../gameplay/goals.ts';
 import { createTowerLifts } from '../../gameplay/towers.ts';
@@ -917,6 +918,8 @@ function farms(s: Scatter): void {
 function openTrees(s: Scatter): void {
   const { height } = s.site.plan;
   s.grid(16, 70, (x, z, rng) => {
+    // Behind the dunes, now and then a tree leaves the view to the sea open.
+    if (z > 900 && (sandAt(x, z + 9) > 0 || (z > 925 && !rng.chance(0.4)))) return;
     const district = districtAt(x, z).id;
     const biome = biomeAt(x, z, district);
     const y = height.sample(x, z);
@@ -1028,7 +1031,7 @@ function undergrowth(s: Scatter): void {
     const district = districtAt(x, z).id;
     const biome = biomeAt(x, z, district);
     const y = height.sample(x, z);
-    if (y < 0.5 || biome === 'farm') return;
+    if (y < 0.5 || biome === 'farm' || sandAt(x, z) > 0.2) return;
     const rim = Math.max(Math.abs(x), Math.abs(z)) - HALF;
     if (rim > 20) return;
     const drift = fbm2(x / 19, z / 19, SEED + 13, 2);
@@ -1117,8 +1120,23 @@ function welcome(s: Scatter): void {
   }
 }
 
+/** Tufts of beach grass hold the dunes together. */
+function dunes(s: Scatter): void {
+  const { height, streetEdge, water } = s.site.plan;
+  s.grid(38, 47, (x, z, rng) => {
+    if (z < 900 || water.edge.sample(x, z) < 9) return;
+    const up = shoreAt(x) - z;
+    if (up < 33 || up > 64 || streetEdge.sample(x, z) < 1.2) return;
+    const drift = noise2(x / 9, z / 9, SEED + 71) + smoothstep(33, 46, up) * 0.45;
+    if (drift < 0.22 || !rng.chance(0.75)) return;
+    if (s.site.lotDistance(x, z, 1) < 0.8) return;
+    s.add('reed', x, z, rng, { scale: rng.range(0.36, 0.54), y: height.sample(x, z) - 0.06 });
+  });
+}
+
 /** How high grass grows at a place: 0 is bare soil between crops, 1 is a wild meadow. */
 export function grassGrowth(x: number, z: number): number {
+  if (z > 900 && sandAt(x, z) > 0.5) return 0;
   const biome = biomeAt(x, z, districtAt(x, z).id);
   return { forest: 0.55, park: 0.32, grove: 0.62, terrace: 0.5, meadow: 1, farm: 0.12, wood: 0.5 }[
     biome
@@ -1152,6 +1170,7 @@ export function scatterChunk(
   openTrees(s);
   terraces(s);
   undergrowth(s);
+  dunes(s);
   const plants = s.plants.filter(({ kind, x, z }) => ON_WALLS.has(kind) || !site.taken(x, z, kind));
   return far ? plants.filter(({ kind }) => PLANT_SIZE[kind].height > 3) : plants;
 }

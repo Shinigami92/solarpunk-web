@@ -46,6 +46,7 @@ import {
 import { TERRAIN_HALF } from '../world/plan/layout.ts';
 import { Random } from '../world/random.ts';
 import type { Atmosphere } from './atmosphere.ts';
+import { breakers } from './surf.ts';
 import { windStrength, windTime } from './wind.ts';
 
 const SIZE = 256;
@@ -143,7 +144,12 @@ export function createWater(atmosphere: Atmosphere, { steps, depth, awake }: Wat
     (viewportSharedTexture(place) as unknown as Node<'vec4'>).rgb;
 
   material.colorNode = Fn(() => {
+    const surf = vec2(0).toVar();
+    If(positionWorld.z.greaterThan(930), () => {
+      surf.assign(breakers(positionWorld.xz));
+    });
     const slope = waves().toVar();
+    slope.y.addAssign(surf.x);
     const normal = normalize(vec3(slope.x.negate(), 1, slope.y.negate())).toVar();
     const look = normalize(positionWorld.sub(cameraPosition)).toVar();
     const facing = max(dot(look.negate(), normal), 0.02).toVar();
@@ -243,6 +249,8 @@ export function createWater(atmosphere: Atmosphere, { steps, depth, awake }: Wat
     // Soft, bright rim where the water touches stone.
     const rim = smoothstep(0.16, 0, path).mul(0.22);
     color.addAssign(light.mul(rim));
+    // Foam is lit like snow.
+    color.assign(mix(color, light.mul(1.5), surf.y.mul(0.9)));
     return color;
   })();
 

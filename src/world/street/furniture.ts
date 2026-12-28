@@ -5,6 +5,7 @@ import type { SurfaceBuilder } from '../surface.ts';
 import { buildStation, shapeStation } from '../life/station-model.ts';
 import { buildSite, LIGHT_KIND, shapeSite, SITE_KINDS } from '../sites/index.ts';
 import { Draft } from '../towers/draft.ts';
+import { beachFire, driftwood, rowboat, sandCity, sunbeds } from './beach.ts';
 import {
   amphitheatre,
   arcBench,
@@ -112,6 +113,11 @@ const BUILDERS: Record<KindName, Builder> = {
   pantry,
   bins,
   drawing,
+  sunbeds,
+  rowboat,
+  driftwood,
+  beachfire: beachFire,
+  sandcity: sandCity,
   plot: () => {},
   station: (d, rng, _seed, _size, item) => buildStation(d, rng, item),
 };
@@ -213,6 +219,18 @@ const SHAPES: Partial<Record<KindName, Shaper>> = {
     b.add(-0.74, 0.5, 0.22, 0.34, -0.2, 0.36, true);
     b.add(0.1, 0, 1.1, 1.45, 2.45, 2.62, true);
   },
+  sunbeds: (b) => {
+    for (const z of [-0.95, 0.95]) b.add(0, z, 0.9, 0.3, -0.3, 0.34, true);
+    b.add(-0.35, 0, 0.05, 0.05, 0, 2.1);
+  },
+  rowboat: (b) => b.add(0, 0, 1.9, 0.55, -0.3, 0.5, true),
+  driftwood: (b, size) => b.add(0, 0, 1.5 * size, 0.14 * size, -0.3, 0.26 * size, true),
+  beachfire: (b) => {
+    for (const a of [0.5, 2.1, 3.7, 5.3])
+      b.add(Math.cos(a) * 1.9, Math.sin(a) * 1.9, 0.17, 0.75, -0.2, 0.36, true, a);
+    b.add(0, 0, 0.35, 0.35, -0.2, 0.4);
+  },
+  sandcity: (b) => b.add(0, 0, 0.75, 0.75, -0.3, 0.7, true),
   bench: (b) => b.add(0.03, 0, 0.27, 1.02, -0.3, 0.45, true),
   planter: (b) => b.add(0, 0, 0.44, 0.44, -0.3, 0.62, true, Math.PI / 4),
   bikes: (b) => b.add(0.1, 0, 0.72, 1.25, 0, 0.9),

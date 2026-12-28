@@ -21,6 +21,7 @@ const state = (changes: Partial<AudioState> = {}): AudioState => ({
   height: 1.7,
   district: 'centre',
   waterDistance: 500,
+  surf: 0,
   waterX: 1,
   waterZ: 0,
   bloom: 0,

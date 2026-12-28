@@ -6,6 +6,7 @@ import { placeLamps, type Lamp } from '../street/lamps.ts';
 import { planSkybridges, type Skybridge } from '../towers/skybridge.ts';
 import { clamp, lerp, smoothstep } from '../random.ts';
 import { alignRoofs, buildLots, type Lot } from './buildings.ts';
+import { layBeach, planBeach } from './beach.ts';
 import { type Crossing, planCrossings } from './crossings.ts';
 import { CELL, Raster, SIDE, stampSegment } from './raster.ts';
 import { followStreets, limitSlopes, type Rising, STEEPEST_BRIDGE } from './slopes.ts';
@@ -191,6 +192,8 @@ export function createPlan(): CityPlan {
   }
 
   const lots = buildLots(streets, { height, street: streetEdge, water });
+  // Only now, so that the sand doesn't move a single house.
+  layBeach(height, { water: water.edge, street: streetEdge, lots });
   // The great vine of the garden grows from roof to roof.
   alignRoofs(
     lots,
@@ -210,7 +213,8 @@ export function createPlan(): CityPlan {
     quays: planQuays({ waters, height, streetEdge }),
     crossings: [],
   };
-  const furniture = [...planFurniture(plan), ...planSites(plan)];
+  const inland = [...planFurniture(plan), ...planSites(plan)];
+  const furniture = [...inland, ...planBeach(plan, inland)];
   // Last of all, so that they find their places between everything else.
   return { ...plan, furniture, crossings: planCrossings({ ...plan, furniture }) };
 }

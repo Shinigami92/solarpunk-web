@@ -5,6 +5,7 @@ import type { Mode, Player } from '../player/player.ts';
 import type { Vehicle } from '../rendering/life/index.ts';
 import { windStrength } from '../rendering/wind.ts';
 import { SITES } from '../world/plan/layout.ts';
+import { shoreAt } from '../world/plan/beach.ts';
 import type { CityPlan } from '../world/plan/plan.ts';
 import { districtAt } from '../world/plan/streets.ts';
 import { clamp } from '../world/random.ts';
@@ -36,6 +37,7 @@ export class Soundscape {
     height: 1.7,
     district: '',
     waterDistance: 1000,
+    surf: 0,
     waterX: 1,
     waterZ: 0,
     bloom: 0,
@@ -131,13 +133,17 @@ export class Soundscape {
     if (this.slow > SLOW_INTERVAL) {
       this.slow = 0;
       const { edge } = plan.water;
-      const distance = edge.sample(x, z);
+      const sea = shoreAt(x) - z;
+      const inland = edge.sample(x, z);
+      const distance = Math.min(inland, sea);
       const gx = edge.sample(x - 4, z) - edge.sample(x + 4, z);
       const gz = edge.sample(x, z - 4) - edge.sample(x, z + 4);
       const length = Math.hypot(gx, gz);
       state.waterDistance = Math.max(0, distance);
-      state.waterX = length > 0.01 ? gx / length : 1;
-      state.waterZ = length > 0.01 ? gz / length : 0;
+      const south = sea < inland;
+      state.waterX = south ? 0 : length > 0.01 ? gx / length : 1;
+      state.waterZ = south ? 1 : length > 0.01 ? gz / length : 0;
+      state.surf = clamp(1 - Math.max(0, sea) / 90, 0, 1);
       state.height = state.y - plan.height.sample(x, z);
       state.district = districtAt(x, z).id;
       state.bloom = director.bloom.at(x, z);
