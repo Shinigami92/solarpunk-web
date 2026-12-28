@@ -17,8 +17,11 @@ import {
   PlaneGeometry,
   Quaternion,
   RingGeometry,
+  Shape,
+  ShapeGeometry,
   SphereGeometry,
   TorusGeometry,
+  Vector2,
   Vector3,
   type Material,
   type Node,
@@ -133,6 +136,8 @@ export class SiteView {
   private readonly wheels: InstancedMesh;
   private readonly rolls = [0, 0];
   private readonly head = new Object3D();
+  /** Shows on the ground where the head of the turbine looks to, because it is far above. */
+  private readonly compass = new Object3D();
   private readonly rotor = new Object3D();
   private readonly waterPlace: Vector3;
   private spin = 0;
@@ -740,6 +745,29 @@ export class SiteView {
       ),
     );
     this.group.add(this.head);
+
+    const { compass } = this;
+    compass.position.set(place.x, place.y + LIFT + 0.07, place.z);
+    const light = glowing(0xff7a2e, 1.3);
+    light.side = DoubleSide;
+    const flat = (geometry: BufferGeometry): Mesh => {
+      const mesh = new Mesh(geometry.rotateX(-Math.PI / 2), light);
+      mesh.renderOrder = 6;
+      return mesh;
+    };
+    // An arrow head, and an arc behind it that stays readable from the side.
+    const arrow = new Shape([
+      new Vector2(4.55, 0),
+      new Vector2(3.72, 0.62),
+      new Vector2(3.9, 0),
+      new Vector2(3.72, -0.62),
+    ]);
+    compass.add(
+      flat(new ShapeGeometry(arrow)),
+      flat(new RingGeometry(3.45, 3.62, 40, 1, -0.5, 1)),
+      flat(new RingGeometry(3.45, 3.52, 72)),
+    );
+    this.group.add(compass);
   }
 
   /** Long pennants on poles. All of them point with the wind. */
@@ -912,6 +940,8 @@ export class SiteView {
     water.gates.forEach((gate, i) => (valves.list[i]!.goal = (gate * Math.PI) / 2));
     this.ease(valves.list, share, (item, i) => tilt(valves.mesh, item, i));
     wind.clamps.forEach((open, i) => (levers.list[i]!.goal = open ? 0.8 : -0.8));
+    // The handle of the head swings with every turn.
+    levers.list[3]!.goal = wind.free ? (wind.heading % 2 === 0 ? 0.7 : -0.7) : 0;
     tram.points.forEach((point, i) => (levers.list[4 + i]!.goal = point === 1 ? 0.6 : -0.6));
     this.ease(levers.list, share, (item, i) => tilt(levers.mesh, item, i));
 
@@ -936,8 +966,13 @@ export class SiteView {
     rotation.y +=
       Math.atan2(Math.sin(goal - rotation.y), Math.cos(goal - rotation.y)) *
       (1 - Math.exp(-2 * delta));
-    this.spin +=
-      ((progress.sites.has('wind') ? 1.5 : 0) - this.spin) * (1 - Math.exp(-0.6 * delta));
+    this.compass.rotation.y = rotation.y;
+    this.compass.visible = wind.free && !progress.sites.has('wind');
+    // The blades catch a little wind as soon as the head looks roughly the right way.
+    const off = ((wind.heading - wind.wind) / 8) * Math.PI * 2;
+    const caught = wind.free ? 0.12 + 0.6 * Math.max(0, Math.cos(off)) : 0;
+    const speed = progress.sites.has('wind') ? 1.5 : caught;
+    this.spin += (speed - this.spin) * (1 - Math.exp(-0.9 * delta));
     this.rotor.rotation.x += this.spin * delta;
   }
 }

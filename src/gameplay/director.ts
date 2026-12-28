@@ -10,6 +10,7 @@ import { LightChain, Sluices, Switches, VineTrail, WindHead } from './puzzles.ts
 import { objective, type Objective } from './guide.ts';
 import { createDrops, type Drop } from './drops.ts';
 import { createRings, RINGS_PER_TRAIL, passes, type Ring } from './rings.ts';
+import { directionName } from './talk.ts';
 import { createTowerLifts, type TowerLift } from './towers.ts';
 import { ABILITY_OF, Progress, type Ability, type Storage } from './state.ts';
 
@@ -486,7 +487,9 @@ export class Director {
     if (site === 'tram') return 'Throw the switch';
     if (site !== 'wind') return '';
     if (index < 3) return this.wind.clamps[index] ? '' : 'Release the clamp';
-    return this.wind.free ? 'Turn the head into the wind' : 'Three clamps still hold the head';
+    if (!this.wind.free) return 'Three clamps still hold the head';
+    const angle = (this.wind.heading / WindHead.STEPS) * Math.PI * 2;
+    return `Turn the head. It faces ${directionName(Math.cos(angle), Math.sin(angle))}`;
   }
 
   private use(): void {

@@ -92,6 +92,15 @@ function openMap(stops: Destination[]): void {
   phase.value = 'map';
 }
 
+// The key that opens the map also closes it. The game itself ignores all keys while it rests.
+useEventListener(window, 'keydown', (event) => {
+  if (event.repeat || phase.value !== 'map') return;
+  if (event.code !== 'KeyM' && event.code !== 'Escape') return;
+  // Otherwise the game, which listens again from now on, would open the map with the same key.
+  event.stopImmediatePropagation();
+  play();
+});
+
 const veiled = ref(false);
 
 /** A short veil of light instead of a hard cut. */

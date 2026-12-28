@@ -29,7 +29,7 @@ const PUZZLES: Record<SiteId, Objective> = {
   },
   wind: {
     title: 'Wind turbine',
-    text: 'Release the three clamps, then turn the head until it faces the wind.',
+    text: 'Release the three clamps, then turn the head until the arrow on the ground meets the golden wind line.',
   },
   garden: {
     title: 'Rooftop garden',
