@@ -71,7 +71,7 @@ Crystals buy **skills** in three rows of three: Wind (long wings, tight turns, s
 
 ## The old cistern
 
-When the water channel runs, a glass lift next to it leads 45 m down into a hall that is older than the city. Six **singing stones** stand around a closed bud. A touched stone rings as long as it is tall, and every touch takes one ring from all others. A stone only answers when the last one is its neighbour along a channel in the floor. All six have to ring at once: ten touches at best, with exactly one shortest way. No state is a dead end, and the hints in the corner grow with the number of touches. The hall gives three seeds and a letter.
+When the water channel runs, a glass lift next to it leads 45 m down into a hall that is older than the city. Six **singing stones** stand around a closed bud. A touched stone glows as long as it is tall, and every touch takes one gold band from all others. A stone only answers when the last one is its neighbour along a channel in the floor. All six have to glow at once: ten touches at best, with exactly one shortest way. No state is a dead end, and the hints in the corner grow with the number of touches. The hall gives three seeds and a letter.
 
 ## Story
 

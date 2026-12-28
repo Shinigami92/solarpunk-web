@@ -545,7 +545,10 @@ export async function createGame(
     0.3,
   );
   view.shunting.onRoll = (place, seconds) => sound.audio.wagonRolls(place, seconds);
-  view.shunting.onStop = (place, touches) => sound.audio.wagonStops(place, touches ? 0.5 : 0.22);
+  view.shunting.onStop = (place, touches, right) => {
+    sound.audio.wagonStops(place, touches ? 0.5 : 0.22);
+    if (right) sound.audio.seed(director.tram.coupled * 2, place);
+  };
   const movers = new Movers(physics, [...life.vehicles, ...view.shunting.bodies]);
   const ride = new Ride(
     life.trams,
@@ -596,13 +599,17 @@ export async function createGame(
         if (down && !cistern.choir.solved && cistern.choir.tries === 0)
           toast('The old cistern', 'It is older than the city above it.', true);
       },
-      touch: (stone, result) => {
+      touch: (stone, result, dark) => {
         const { midi, rings } = STONES[stone]!;
         const place = cistern.placeOf(stone);
         hall?.strike(stone, result === 'sings');
         if (result === 'sings') sound.audio.cave?.stone(midi, rings, place);
         else sound.audio.cave?.mute(midi, place);
         if (result === 'sings') director.keepCistern(cistern.save(), input.yaw);
+        for (const i of dark) {
+          window.setTimeout(() => sound.audio.cave?.mute(STONES[i]!.midi, cistern.placeOf(i)), 700);
+          toast(`The ${STONES[i]!.name} stone has gone dark`);
+        }
       },
       hush: () => {
         sound.audio.cave?.hush();
@@ -611,7 +618,7 @@ export async function createGame(
       solved: () => {
         hall?.wake();
         sound.audio.cave?.chord(STONES.map(({ midi }) => midi));
-        toast('All six ring at once', 'The hall remembers its song.', true);
+        toast('All six glow at once', 'The hall remembers its song.', true);
         // The letter waits until the seeds have arrived.
         for (const letter of letters) letter.wait += LETTER_WAIT;
       },

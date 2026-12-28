@@ -17,7 +17,7 @@ import { Shunting } from '../gameplay/puzzles.ts';
 import type { Moving } from '../player/movers.ts';
 import { clamp, smoothstep } from '../world/random.ts';
 import { LIFT } from '../world/sites/common.ts';
-import { DESKS, PLAN, slotAt, TRACK, YARD } from '../world/sites/routes.ts';
+import { DESKS, LEVER, PLAN, slotAt, TRACK, YARD } from '../world/sites/routes.ts';
 import { BOARD } from '../world/sites/tram.ts';
 import { NEAR_LAYER } from './layers.ts';
 import {
@@ -78,7 +78,8 @@ export class ShuntingView {
   readonly bodies: Moving[];
   /** For the sounds: a wagon begins to roll for some seconds, or it stops. */
   onRoll: (place: Vector3, seconds: number) => void = () => {};
-  onStop: (place: Vector3, touches: boolean) => void = () => {};
+  /** `right` is true for a wagon that has come to the place where the train needs it. */
+  onStop: (place: Vector3, touches: boolean, right: boolean) => void = () => {};
   private readonly yard: Shunting;
   private readonly place: Vector3;
   private readonly cars: Car[];
@@ -141,6 +142,12 @@ export class ShuntingView {
           const r = slotAt(Shunting.EXIT, i);
           const [c, s] = [Math.cos(exit), Math.sin(exit)];
           return { x: c * r + s * 1.62, z: s * r - c * 1.62, outward: exit };
+        }),
+        // From each lever to its own track
+        DESKS.map((_, i) => {
+          const angle = TRACK(i) + 0.285;
+          const [c, s] = [Math.cos(angle), Math.sin(angle)];
+          return { x: c * LEVER, z: s * LEVER, toward: [s, -c] as const };
         }),
       ),
       material,
@@ -259,7 +266,7 @@ export class ShuntingView {
     car.r = r;
     car.track = track;
     if (t < 1) return;
-    this.onStop(this.whereIs(wagon), !pull);
+    this.onStop(this.whereIs(wagon), !pull, !pull && this.exit[wagon] === wagon);
     if (pull) car.track = undefined;
     this.queue.shift();
   }
@@ -323,11 +330,12 @@ export class ShuntingView {
 
   private light(): void {
     // The lamps follow the picture that the player sees, not the wagon that still rolls.
-    const { power, exit, queue, lamps, yard } = this;
-    const waits = queue.some(({ pull, track }) => !pull && track === Shunting.EXIT) ? 1 : 0;
-    const right = Math.min(yard.coupled, exit.length - waits);
-    for (let k = 0; k <= ENGINE; k++)
-      power.set(k <= right ? [0.08, 0.78, 0.65] : [0.05, 0.035, 0.02], k * 3);
+    const { power, exit, queue, lamps } = this;
+    for (let k = 0; k <= ENGINE; k++) {
+      const wagon = k - 1;
+      const right = k === 0 || (exit[wagon] === wagon && !queue.some((m) => m.wagon === wagon));
+      power.set(right ? [0.08, 0.78, 0.65] : [0.05, 0.035, 0.02], k * 3);
+    }
     lamps.geometry.getAttribute('power').needsUpdate = true;
   }
 }

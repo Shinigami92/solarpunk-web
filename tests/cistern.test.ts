@@ -528,19 +528,19 @@ describe('a visit to the cistern', () => {
     const { cistern } = world;
     cistern.visit(-12, 0);
     const help = (): string => `${cistern.objective!.title}. ${cistern.objective!.text}`;
-    expect(help()).toMatch(/opens when all six ring at once/);
+    expect(help()).toMatch(/opens when all six glow at once/);
     world.touch(1);
     expect(cistern.prompt).toMatch(/can sing again/);
     const seen: string[] = [];
     for (let tries = 1; tries <= 120; tries++) {
       cistern.choir.tries = tries;
       // Goal and both rules never leave, and the screen cuts off what is longer.
-      expect(help()).toMatch(/All six must ring at once.*dims all others.*channel/);
+      expect(help()).toMatch(/All six must glow at once.*costs all others.*channel/);
       expect(cistern.objective!.text.length).toBeLessThan(176);
       const hint = cistern.objective!.text.split('answer next.')[1]!.trim();
       if (hint !== (seen.at(-1)?.split(': ')[1] ?? '')) seen.push(`${tries}: ${hint}`);
     }
-    expect(seen.map((line) => Number(line.split(':')[0]))).toEqual([15, 25, 40, 60, 90]);
+    expect(seen.map((line) => Number(line.split(':')[0]))).toEqual([15, 25, 35, 45, 60, 90]);
     expect(seen[0]).toMatch(/more than once/);
   });
 

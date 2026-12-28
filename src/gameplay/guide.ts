@@ -52,7 +52,7 @@ const PUZZLES: Record<SiteId, Objective> = {
   },
   tram: {
     title: 'Tram stop',
-    text: 'Form the train on the board. A lever pulls the front wagon of its track onto the turntable, or pushes the one there onto a track with room.',
+    text: 'Line up the wagons behind the tram, as on the board. A lever pulls the front wagon of its track onto the turntable, or pushes the one there onto a track with room.',
   },
 };
 
@@ -78,12 +78,12 @@ const WIND_HELP: readonly Objective[] = [
 ];
 const TRAM_HELP: readonly Objective[] = [
   {
-    title: 'The exit is a siding too',
-    text: 'The sun wagon has to be the first one on an empty exit track. Until then, wagons may wait there, even in the wrong order.',
+    title: 'The track of the tram is a siding too',
+    text: 'The sun wagon has to be the first one behind the tram. Until then, other wagons may wait there, even in the wrong order.',
   },
   {
     title: 'Halfway there',
-    text: 'Try to get here: sun and wave each alone on a short siding, blossom on the long one with leaf in front of it. Now the exit track is empty.',
+    text: 'Try to get here: sun and wave each alone on a short siding, blossom on the long one with leaf in front of it. Now the track of the tram is empty.',
   },
 ];
 const MIRROR_HELP: Objective = {

@@ -25,7 +25,10 @@ const models: Record<string, BufferGeometry> = {
   table: tableGeometry(2.05, 0.45),
   board: boardGeometry(2.7, 1.3),
   desk: deskGeometry(),
-  paving: pavingGeometry([0, 1, 2, 3].map((x) => ({ x, z: 0, outward: 1 }))),
+  paving: pavingGeometry(
+    [0, 1, 2, 3].map((x) => ({ x, z: 0, outward: 1 })),
+    [{ x: 5, z: 0, toward: [0.6, -0.8] }],
+  ),
 };
 
 describe('models of the little train', () => {

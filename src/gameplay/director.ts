@@ -694,11 +694,18 @@ export class Director {
   private describeWagon(track: number): string {
     const { tram } = this;
     const wagon = tram.next(track);
-    if (wagon === undefined) return 'No wagon stands on this track';
+    const exit = track === Shunting.EXIT;
+    const size = Shunting.SIZES[track]!;
+    const room = size - tram.tracks[track]!.length;
+    if (wagon === undefined) {
+      if (exit) return 'Only the tram stands here. The train belongs behind it';
+      return `An empty siding with room for ${size === 1 ? 'one wagon' : `${size} wagons`}`;
+    }
     const name = `the ${Shunting.NAMES[wagon]} wagon`;
     if (tram.table === undefined) return `Pull ${name} onto the turntable`;
-    if (!tram.usable(track)) return `This siding is full. Find another place for ${name}`;
-    return `Push ${name} onto ${track === Shunting.EXIT ? 'the exit track' : 'this siding'}`;
+    if (exit) return `Push ${name} onto the track of the tram`;
+    if (room === 0) return `Full. This siding only has room for ${size === 1 ? 'one' : size}`;
+    return `Push ${name} onto this siding, which has room for ${room === 1 ? 'one' : room}`;
   }
 
   /** False when the prompt of a control only explains why nothing happens. */

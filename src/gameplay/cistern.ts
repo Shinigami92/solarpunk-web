@@ -21,7 +21,8 @@ export interface CisternEvents {
   lift(down: boolean): void;
   /** The player steps out of the lift for the first time or returns to the city. */
   arrive(down: boolean): void;
-  touch(stone: number, result: Touch): void;
+  /** `dark` are the stones that have lost their last light by this touch. */
+  touch(stone: number, result: Touch, dark: readonly number[]): void;
   /** All stones fall silent. */
   hush(): void;
   solved(): void;
@@ -54,18 +55,19 @@ type Place = 'above' | 'down' | 'below' | 'up';
 /** The corner of the screen shows a heading and four lines of about 45 letters, and cuts the rest. */
 const GOAL = {
   title: 'The singing stones',
-  text: 'Six stones, one closed bud. It opens when all six ring at once.',
+  text: 'Six stones, one closed bud. It opens when all six glow at once.',
 };
 /** Goal and rules stay in view from the first touch until the end. */
 const RULES = {
-  title: 'All six must ring at once',
-  text: 'Each touch dims all others by one ring. Only stones joined to it by a channel answer next.',
+  title: 'All six must glow at once',
+  text: 'Each touch costs all others one gold band. Only stones joined to it by a channel answer next.',
 };
 /** One more sentence of help. The first number is how many touches it takes until it appears. */
 const HINTS: readonly (readonly [number, string])[] = [
   [15, 'A stone may sing more than once.'],
-  [25, 'Tall stones ring long, so they can begin. Small ones must wait.'],
-  [40, 'White rings for two touches only, but it is the bridge. You will cross it twice.'],
+  [25, 'Tall stones glow long, so they can begin. Small ones must wait.'],
+  [35, 'Think backwards. White lasts for two touches only, so it comes near the end.'],
+  [45, 'But white is the only bridge too. You will need it three times.'],
   [60, 'Begin with blue, green, white, rose. Then go back over white and green to violet.'],
   [90, 'Blue, green, white, rose, white, green, violet, green, white, turquoise.'],
 ];
@@ -416,8 +418,10 @@ export class Cistern {
       this.events.hush?.();
       return;
     }
+    const before = [...choir.left];
     const result = choir.touch(aim);
-    this.events.touch?.(aim, result);
+    const dark = before.flatMap((left, i) => (left > 0 && choir.left[i] === 0 ? [i] : []));
+    this.events.touch?.(aim, result, dark);
     if (choir.solved) this.events.solved?.();
   }
 

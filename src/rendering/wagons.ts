@@ -1544,11 +1544,27 @@ export function deskGeometry(): BufferGeometry {
   return mergeGeometries([top, geometryOf(post)]);
 }
 
-/** The same signs as plates in the paving beside the exit track. `places` are x and z. */
+const ARROW: readonly Point[] = [
+  [-0.07, -0.34],
+  [0.07, -0.34],
+  [0.07, 0.04],
+  [0.22, 0.04],
+  [0, 0.34],
+  [-0.22, 0.04],
+  [-0.07, 0.04],
+];
+
+/** The same signs as plates in the paving beside the exit track, and arrows. All have x and z. */
 export function pavingGeometry(
   places: readonly { x: number; z: number; outward: number }[],
+  arrows: readonly { x: number; z: number; toward: readonly [number, number] }[],
 ): BufferGeometry {
   const kit = new Kit();
+  kit.use(PART.shell, tint(0x17606a));
+  for (const { x, z, toward } of arrows) {
+    const up: P3 = [toward[0], 0, toward[1]];
+    flat(kit, ARROW, [x, 0.012, z], cross(up, Y), up);
+  }
   places.forEach(({ x, z, outward }, sign) =>
     plate(kit, sign, [x, 0, z], Y, 0.44, [Math.cos(outward), 0, Math.sin(outward)]),
   );
