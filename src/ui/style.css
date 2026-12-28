@@ -675,6 +675,429 @@ kbd {
   opacity: 0;
   transform: translateX(-0.8rem);
 }
+.letter {
+  padding: 1rem 1.3rem;
+  border-radius: 0.35rem 1.1rem 0.35rem 1.1rem;
+  color: #33413a;
+  text-align: left;
+  text-shadow: none;
+  background: linear-gradient(135deg, #fffaf0, #f1e5c9);
+  box-shadow: 0 0.6rem 1.8rem rgb(var(--night) / 40%);
+}
+.letter p {
+  margin: 0.35rem 0 0;
+  font-family:
+    Iowan Old Style,
+    Palatino,
+    'Book Antiqua',
+    Georgia,
+    serif;
+  font-size: 1.08rem;
+  font-style: italic;
+  line-height: 1.5;
+}
+.letter small {
+  display: block;
+  margin-top: 0.5rem;
+  opacity: 0.7;
+}
+aside.letter {
+  position: absolute;
+  top: 24%;
+  left: 2.4rem;
+  width: min(24rem, 38vw);
+  rotate: -1.2deg;
+}
+.letter-enter-active,
+.letter-leave-active {
+  transition:
+    opacity 0.6s,
+    translate 0.6s;
+}
+.letter-enter-from,
+.letter-leave-to {
+  opacity: 0;
+  translate: -2rem 1rem;
+}
+.letters {
+  width: min(60rem, 92vw);
+  text-align: left;
+}
+.letters summary {
+  font-size: 1.15rem;
+  font-weight: 600;
+  text-align: center;
+  cursor: pointer;
+}
+.letters > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr));
+  gap: 0.8rem;
+  margin-top: 0.8rem;
+}
+.letters article:not(.letter) {
+  display: grid;
+  place-items: center;
+  min-height: 5rem;
+  padding: 0.8rem 1.2rem;
+  border: 1px dashed var(--line);
+  border-radius: 0.8rem;
+  text-align: center;
+  opacity: 0.75;
+}
+.letters article:not(.letter) p {
+  margin: 0;
+}
+.way {
+  display: flex;
+  gap: 0.6rem;
+  align-items: start;
+  font-size: 0.9rem;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+}
+.way i {
+  color: #ffe9b8;
+  font-style: normal;
+  font-weight: 600;
+}
+.way .way--ride {
+  color: #ffb35c;
+}
+.way .way--glide {
+  color: #ff9ad5;
+}
+.way .way--swim {
+  color: #7fd8ff;
+}
+.lesson {
+  position: absolute;
+  bottom: 6.4rem;
+  left: 50%;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 0.35rem 1.3rem;
+  align-items: center;
+  width: max-content;
+  max-width: min(44rem, 90vw);
+  overflow: hidden;
+  padding: 1rem 1.5rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 1.3rem;
+  background: rgb(var(--night) / 72%);
+  translate: -50% 0;
+}
+.lesson__keys {
+  display: flex;
+  gap: 0.7rem;
+}
+.lesson__group {
+  display: flex;
+  gap: 0.25rem;
+}
+.lesson kbd {
+  min-width: 2.3rem;
+  padding: 0.45rem 0.7rem;
+  border-radius: 0.55rem;
+  color: rgb(var(--night));
+  font-size: 1.15rem;
+  font-weight: 700;
+  text-align: center;
+  text-shadow: none;
+  background: var(--cream);
+  box-shadow: 0 0.2rem 0 rgb(214 200 170);
+}
+.lesson__text {
+  display: grid;
+  gap: 0.15rem;
+  max-width: 25rem;
+}
+.lesson__text strong {
+  font-size: 1.3rem;
+}
+.lesson__check {
+  width: 2.1rem;
+  fill: none;
+  stroke: var(--mint);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  transition: stroke-dashoffset 0.35s;
+}
+.lesson--done .lesson__check {
+  stroke-dashoffset: 0;
+}
+.lesson--done {
+  border-color: var(--mint);
+}
+.lesson__bar {
+  grid-column: 1 / -1;
+  height: 0.28rem;
+  margin-top: 0.3rem;
+  border-radius: 1rem;
+  background: linear-gradient(90deg, var(--leaf), var(--mint));
+  transform-origin: left;
+  transition: scale 0.18s linear;
+}
+.lesson small {
+  grid-column: 1 / -1;
+  font-size: 0.78rem;
+  opacity: 0.65;
+}
+.lesson-enter-active,
+.lesson-leave-active {
+  transition:
+    opacity 0.3s,
+    transform 0.3s;
+}
+.lesson-enter-from,
+.lesson-leave-to {
+  opacity: 0;
+  transform: translateY(1rem);
+}
+.marker {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  justify-items: center;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.marker[hidden] {
+  display: none;
+}
+.marker svg {
+  width: 2rem;
+  fill: rgb(255 200 107 / 88%);
+  stroke: rgb(var(--night) / 80%);
+  stroke-width: 1.4;
+  filter: drop-shadow(0 0 0.5rem rgb(255 200 107 / 70%));
+}
+.marker--away svg {
+  clip-path: polygon(0 0, 100% 0, 100% 50%, 0 50%);
+  rotate: var(--turn);
+}
+.plan {
+  position: absolute;
+  top: 50%;
+  right: 1.8rem;
+  display: grid;
+  gap: 0.6rem;
+  width: min(19rem, 30vw);
+  padding: 0.9rem 1rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 1.1rem;
+  background: rgb(var(--night) / 66%);
+  translate: 0 -54%;
+}
+.plan header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.plan__levels {
+  display: flex;
+  gap: 0.35rem;
+}
+.plan__levels i {
+  width: 0.55rem;
+  height: 0.55rem;
+  border: 1px solid var(--mint);
+  rotate: 45deg;
+}
+.plan__levels .done {
+  background: var(--mint);
+}
+.plan__floor {
+  fill: rgb(214 246 230 / 7%);
+  stroke: rgb(214 246 230 / 35%);
+}
+.plan__grid {
+  stroke: rgb(214 246 230 / 12%);
+  stroke-width: 0.6;
+}
+.plan__ray {
+  stroke-width: 2.4;
+  stroke-linecap: round;
+}
+.plan__mirror line {
+  stroke: #fff;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  transition: rotate 0.25s;
+}
+.plan__target {
+  fill: rgb(255 200 107 / 30%);
+  stroke: var(--amber);
+  stroke-width: 1.2;
+}
+.plan__hinted {
+  fill: none;
+  stroke: var(--amber);
+  stroke-width: 2.4;
+  animation: hinted 0.9s ease-in-out infinite alternate;
+}
+@keyframes hinted {
+  to {
+    opacity: 0.25;
+  }
+}
+.plan__help {
+  margin: 0;
+  color: var(--amber);
+  font-size: 0.9rem;
+}
+.plan__sign {
+  fill: none;
+  stroke-width: 1.5;
+}
+.plan__glass {
+  fill: rgb(190 236 255 / 55%);
+  stroke: #dff6ff;
+}
+.plan__filter {
+  stroke: #fff;
+  stroke-width: 0.8;
+  opacity: 0.8;
+}
+.plan__gate {
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.plan__flower {
+  fill-opacity: 0;
+  stroke-width: 1.8;
+  transition: fill-opacity 0.3s;
+}
+.plan__flower.lit {
+  fill-opacity: 1;
+}
+.plan text {
+  fill: var(--cream);
+  font-size: 9px;
+  font-weight: 700;
+  text-anchor: middle;
+}
+.plan text.lit {
+  fill: rgb(var(--night));
+}
+.plan__player {
+  fill: #fff;
+  stroke: rgb(var(--night));
+  stroke-width: 0.8;
+}
+.plan__hint {
+  margin: 0;
+  font-size: 0.92rem;
+  line-height: 1.4;
+}
+.plan__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.9rem;
+  margin: 0;
+  padding: 0;
+  font-size: 0.82rem;
+  list-style: none;
+  opacity: 0.85;
+}
+.plan__legend li {
+  display: flex;
+  gap: 0.35rem;
+  align-items: center;
+}
+.plan__legend svg {
+  width: 1.1rem;
+}
+.plan--solved {
+  border-color: var(--mint);
+  box-shadow: 0 0 2.4rem rgb(157 240 204 / 35%);
+}
+.plan-enter-active,
+.plan-leave-active {
+  transition:
+    opacity 0.4s,
+    transform 0.4s;
+}
+.plan-enter-from,
+.plan-leave-to {
+  opacity: 0;
+  transform: translateX(1.5rem);
+}
+.skills {
+  display: grid;
+  gap: 0.6rem;
+  width: min(60rem, 92vw);
+  text-align: left;
+}
+.skills header {
+  display: flex;
+  gap: 0.8rem;
+  align-items: center;
+}
+.skills h2,
+.skills h3,
+.skills p {
+  margin: 0;
+}
+.skills h2 {
+  font-size: 1.3rem;
+}
+.skills h3 {
+  font-size: 1rem;
+  opacity: 0.8;
+}
+.skills__count {
+  padding: 0.05rem 0.7rem;
+  border-radius: 1rem;
+  color: rgb(var(--night));
+  font-weight: 700;
+  background: var(--mint);
+}
+.skills__branches {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+  gap: 0.8rem;
+}
+.skills__branches > div {
+  display: grid;
+  gap: 0.45rem;
+  align-content: start;
+}
+.skill {
+  display: grid;
+  gap: 0.1rem;
+  padding: 0.6rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: 0.8rem;
+  color: inherit;
+  font-size: 0.95rem;
+  text-align: left;
+  background: rgb(var(--night) / 45%);
+}
+.skill span {
+  font-size: 0.85rem;
+  font-weight: 400;
+  opacity: 0.85;
+}
+.skill small {
+  color: var(--mint);
+}
+.skill--free {
+  border-color: var(--mint);
+  background: rgb(79 196 143 / 26%);
+}
+.skill--taken {
+  border-color: rgb(157 240 204 / 50%);
+}
+.skill--costly,
+.skill--locked {
+  opacity: 0.55;
+}
 .debug {
   position: fixed;
   top: 0.75rem;

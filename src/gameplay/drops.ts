@@ -18,6 +18,8 @@ export interface Drop {
 
 /** Drops that grow into a new seed. */
 export const DROPS_PER_SEED = 40;
+/** With the skill of quick seeds. */
+export const QUICK_DROPS = 28;
 const PER_CHAIN = 7;
 const GAP = 2.4;
 const ABOVE = 1.05;

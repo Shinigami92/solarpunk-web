@@ -405,6 +405,16 @@ export class SkyLife {
     this.lanterns.visible = true;
   }
 
+  /** The sky of a new game. */
+  reset(): void {
+    this.flashes.fill(0);
+    for (let i = 0; i < this.flashes.length; i++) this.ringState.setY(i, 0);
+    this.released.value = -1;
+    this.lanterns.visible = false;
+    this.power.value = 0;
+    this.refresh();
+  }
+
   /** Call after every change of the progress. */
   refresh(): void {
     const { progress, rings, goals } = this.director;

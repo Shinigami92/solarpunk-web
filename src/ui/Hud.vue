@@ -1,13 +1,18 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue';
 import { useEventListener } from '@vueuse/core';
-import type { GameHandle, HudState } from '../core/bridge.ts';
+import type { GameHandle, GoalMark, HudState } from '../core/bridge.ts';
 import GameIcon from './GameIcon.vue';
+import GardenPlan from './GardenPlan.vue';
+import { keysOf } from './keys.ts';
+import LessonCard from './LessonCard.vue';
+import LetterCard from './LetterCard.vue';
 
 const props = defineProps<{ game: GameHandle; state: HudState | undefined }>();
 
 const compass = useTemplateRef<HTMLElement>('compass');
 const caption = useTemplateRef<HTMLElement>('caption');
+const marker = useTemplateRef<HTMLElement>('marker');
 const NAMES = {
   seed: 'Glowing seed',
   heart: 'Sleeping stone flower',
@@ -17,6 +22,8 @@ const NAMES = {
   garden: 'Rooftop garden',
   water: 'Water channel',
   tram: 'Tram stop',
+  riddle: 'Light garden',
+  goal: 'Your next step',
 };
 const KINDS = Object.keys(NAMES) as (keyof typeof NAMES)[];
 /** Half of the horizontal angle that the compass shows. */
@@ -40,7 +47,20 @@ onMounted(() => {
     element.style.transform = `translate(${share * 47}cqw, ${row * 2.35}rem) translateX(-50%)`;
     element.style.opacity = String(Math.abs(share) === 1 ? 0.35 : 1 - Math.abs(share) * 0.4);
   };
-  stop = props.game.on('compass', ({ yaw, marks: goals }) => {
+  const point = (goal: GoalMark | undefined): void => {
+    const element = marker.value;
+    if (!element) return;
+    element.hidden = !goal || (goal.visible && goal.distance < 4);
+    if (!goal) return;
+    element.style.transform = `translate(${goal.x * 50}vw, ${-goal.y * 50}vh) translate(-50%, -50%)`;
+    element.classList.toggle('marker--away', !goal.visible);
+    element.style.setProperty('--turn', `${Math.atan2(goal.x, goal.y)}rad`);
+    const text = `${Math.round(goal.distance)} m`;
+    const label = element.lastElementChild!;
+    if (label.textContent !== text) label.textContent = text;
+  };
+  stop = props.game.on('compass', ({ yaw, marks: goals, goal }) => {
+    point(goal);
     for (const { name, bearing } of POINTS) {
       const element = marks.get(name)!;
       const angle = Math.atan2(Math.sin(bearing + yaw), Math.cos(bearing + yaw));
@@ -130,6 +150,9 @@ const bloom = computed(() =>
       <span v-if="state.rings > 0" title="Sky rings">
         <GameIcon name="ring" /> {{ state.rings }}<i>/{{ state.ringTotal }}</i>
       </span>
+      <span v-if="state.crystals > 0" title="Light crystals to spend">
+        <GameIcon name="riddle" /> {{ state.crystals }}
+      </span>
       <span title="Seeds you carry" class="bag__seeds">
         <svg viewBox="0 0 40 40" aria-hidden="true">
           <circle cx="20" cy="20" r="17" />
@@ -163,9 +186,25 @@ const bloom = computed(() =>
         <span>{{ state.climbed }} m</span>
       </div>
     </Transition>
+    <LetterCard :game="game" />
+    <div ref="marker" class="marker" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 9-8 9-8-9z" /></svg>
+      <small />
+    </div>
+    <Transition name="lesson" mode="out-in">
+      <LessonCard
+        v-if="state?.lesson"
+        :key="state.lesson.id"
+        :lesson="state.lesson"
+        :device="state.device"
+      />
+    </Transition>
+    <Transition name="plan">
+      <GardenPlan v-if="state?.riddle" :plan="state.riddle" :device="state.device" />
+    </Transition>
     <div class="reticle" />
     <p v-if="state?.prompt" class="prompt" aria-live="polite">
-      <kbd v-if="state.usable">E</kbd>
+      <kbd v-if="state.usable">{{ keysOf(state.device, 'use')[0] }}</kbd>
       {{ state.prompt }}
     </p>
   </div>

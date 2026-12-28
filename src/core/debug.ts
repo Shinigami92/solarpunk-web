@@ -1,6 +1,10 @@
+import type { Scene } from 'three/webgpu';
+import type { Bird } from '../world/life/birds.ts';
 import type { SiteId } from '../world/plan/layout.ts';
 import type { Vehicle } from '../rendering/life/index.ts';
 import type { AudioEngine } from '../audio/engine.ts';
+import type { Ride } from '../gameplay/ride.ts';
+import { planStations } from '../world/life/stations.ts';
 import type { Input } from '../player/input.ts';
 import type { Director } from '../gameplay/director.ts';
 import type { Player } from '../player/player.ts';
@@ -41,6 +45,7 @@ export interface DebugHost {
   input: Input;
   player: Player;
   director: Director;
+  ride: Ride;
   start(): void;
   ground(x: number, z: number): number;
   stats(): FrameStats;
@@ -51,7 +56,12 @@ export interface DebugHost {
   release(): void;
   vehicles: readonly Vehicle[];
   people(): { x: number; y: number; z: number; yaw: number; scale: number }[];
+  birds(): readonly Bird[];
   audio: AudioEngine;
+  /** For measurements of single parts of the picture. */
+  scene: Scene;
+  /** Triangles of the last frame, with all shadows and passes. */
+  triangles(): number;
 }
 
 export type DebugApi = ReturnType<typeof createDebugApi>;
@@ -63,6 +73,8 @@ const wait = (milliseconds: number): Promise<void> =>
 export function createDebugApi(host: DebugHost) {
   const { input, player, director } = host;
   const api = {
+    scene: host.scene,
+    triangles: () => host.triangles(),
     start: () => host.start(),
     teleport(x: number, z: number, up = 0): void {
       player.teleport(x, host.ground(x, z) + up + 0.05, z);
@@ -123,6 +135,15 @@ export function createDebugApi(host: DebugHost) {
     /** Trams, airships, boats and bicycles. */
     vehicles: () => host.vehicles,
     people: () => host.people(),
+    birds: () => host.birds().map(({ x, y, z, species, fold }) => ({ x, y, z, species, fold })),
+    ride: () => host.ride,
+    lessons: () => ({
+      current: director.lessons.current?.id,
+      progress: director.lessons.progress,
+      goal: director.lessonGoal,
+    }),
+    skipLessons: () => director.skipLessons(),
+    stations: () => planStations(director.plan),
     /** Restores a site without its puzzle. */
     solve: (site: SiteId) => director.finish(site),
     /** Puts a seed into a heart from anywhere. */

@@ -32,6 +32,7 @@ function setup() {
   const director = new Director(plan, createGoals(plan), player, undefined, {
     ring: (ring, first) => first && flown.push(ring),
   });
+  director.progress.gear.add('glider');
   return { player, director, flown };
 }
 
@@ -49,8 +50,7 @@ describe('sky rings', () => {
   it('can be flown from the roof to the last ring on every trail', () => {
     const missed: string[] = [];
     const { director: all } = setup();
-    // The last trail starts at the first heart and has its own test.
-    for (let trail = 0; trail < all.rings.length / RINGS_PER_TRAIL - 1; trail++) {
+    for (let trail = 0; trail < all.rings.length / RINGS_PER_TRAIL; trail++) {
       const { player, director, flown } = setup();
       const rings = director.rings.filter((ring) => ring.trail === trail);
       const [first] = rings;
@@ -77,14 +77,23 @@ describe('sky rings', () => {
     expect(missed).toEqual([]);
   });
 
-  it('leads the first flight from the meadow to a skyscraper', () => {
-    const { player, director, flown } = setup();
+  it('leads the first flight from the roof of the school to the towers of the centre', () => {
+    const { director } = setup();
+    const { roof, foot } = director.school.tower;
     const rings = director.rings.slice(-RINGS_PER_TRAIL);
-    const start = (p: { x: number; z: number }): number => Math.hypot(p.x - START.x, p.z - START.z);
-    const heart = director.goals.hearts.reduce((a, b) => (start(a) < start(b) ? a : b));
-    // Players stand next to the heart, on the side of the meadow.
-    player.teleport(heart.x, plan.height.sample(heart.x, heart.z) + 0.1, heart.z);
-    player.awake = () => 1;
+    expect(Math.hypot(rings[0]!.x - roof.x, rings[0]!.z - roof.z)).toBeLessThan(35);
+    expect(Math.hypot(foot.x - START.x, foot.z - START.z)).toBeLessThan(400);
+    const { x, z } = rings.at(-1)!;
+    expect(Math.hypot(x, z)).toBeLessThan(Math.hypot(foot.x, foot.z) - 100);
+    const tower = Math.min(...director.towers.map((t) => Math.hypot(t.foot.x - x, t.foot.z - z)));
+    expect(tower).toBeLessThan(120);
+  });
+
+  it('sets a record for a whole trail in one flight', () => {
+    const { player, director, flown } = setup();
+    const { roof } = director.school.tower;
+    const rings = director.rings.slice(-RINGS_PER_TRAIL);
+    player.teleport(roof.x, roof.y + 0.05, roof.z);
     let next = 0;
     let time = 0;
     for (; time < 40 && next < rings.length; time += STEP) {
@@ -92,23 +101,17 @@ describe('sky rings', () => {
       const { x, y, z } = player.position;
       const yaw = Math.atan2(x - goal.x, z - goal.z);
       const pitch = Math.atan2(goal.y - y + 0.6, Math.hypot(goal.x - x, goal.z - z)) + 0.05;
-      const jump = [0.4, 0.75].some((at) => Math.abs(time - at) < STEP / 2);
+      const over = !player.grounded && player.mode === 'walk' && player.position.y < roof.y + 1.3;
+      const jump = Math.abs(time - 0.6) < STEP / 2 || (over && time > 0.8);
       player.step(STEP, { ...IDLE, moveZ: 1, sprint: true, jump, jumpHeld: true }, yaw, pitch);
       director.step(STEP, false, false, yaw);
       while (next < rings.length && flown.includes(rings[next]!)) next++;
     }
     expect(next).toBe(RINGS_PER_TRAIL);
-    expect(time).toBeLessThan(25);
-    // The whole trail in one flight sets a record.
     const best = director.progress.best.get(rings[0]!.trail)!;
     expect(best).toBeGreaterThan(5);
     expect(best).toBeLessThan(time);
     expect(director.run).toBeUndefined();
-    const { x, z } = rings.at(-1)!;
-    const tower = Math.min(
-      ...director.towers.map(({ foot }) => Math.hypot(foot.x - x, foot.z - z)),
-    );
-    expect(tower).toBeLessThan(120);
   });
 });
 
@@ -123,7 +126,10 @@ describe('guide', () => {
     rings: 0,
     sites: new Set(),
     finale: false,
+    riddles: 0,
+    crystals: 0,
     liftReady: false,
+    puzzled: false,
     site: undefined,
   };
 
@@ -137,6 +143,8 @@ describe('guide', () => {
       { ...state, seeds: 4, hearts: 1, glided: 5, carried: 3 },
       { ...state, seeds: 1, hearts: 1, glided: 5, lifts: 1 },
       { ...state, seeds: 1, hearts: 1, glided: 5, lifts: 1, rings: 5 },
+      { ...state, seeds: 1, hearts: 1, glided: 5, lifts: 1, rings: 5, riddles: 2, crystals: 2 },
+      { ...state, seeds: 1, hearts: 1, glided: 5, lifts: 1, rings: 5, riddles: 2 },
     ].map((s) => objective(s)?.title);
     expect(new Set(titles).size).toBe(titles.length);
     expect(titles).not.toContain(undefined);

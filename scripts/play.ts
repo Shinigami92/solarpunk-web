@@ -6,6 +6,10 @@
  */
 import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright-core';
+import { LIGHT_LEVELS } from '../src/gameplay/gardens.ts';
+import { analyse } from '../src/gameplay/light.ts';
+import { LIGHT_GARDENS } from '../src/world/plan/layout.ts';
+import { SPACING } from '../src/world/sites/light.ts';
 
 const port = process.argv.find((arg) => arg.startsWith('--port='))?.slice(7) ?? '47920';
 const url = `http://127.0.0.1:${port}/solarpunk-web/?debug`;
@@ -84,10 +88,50 @@ await page.keyboard.press('KeyM');
 await page.waitForTimeout(700);
 await shot('3-map');
 check('opening the map', await page.getByRole('img', { name: 'Map of the city' }).isVisible());
-await page.getByRole('button', { name: 'Back to the city' }).click();
+await page.keyboard.press('KeyM');
+check('closing the map with the same key', await page.locator('.hud').isVisible());
 
-for (const [mirror, turns] of [2, 5, 5, 2].entries())
-  for (let i = 0; i < turns; i++) await use(`solar-${mirror}`);
+// The first level of the first light garden, with the shortest solution
+const [garden] = LIGHT_GARDENS;
+const level = LIGHT_LEVELS[0]!.levels[0]!;
+const [wanted] = analyse(level).solutions;
+const mirrors = level.pieces.filter((piece) => piece.kind === 'mirror');
+const positions = mirrors.map(({ turn }) => turn);
+for (const [i, { x, z, link }] of mirrors.entries()) {
+  if (positions[i] === wanted![i]) continue;
+  mirrors.forEach((other, j) => {
+    if (j === i || (link !== undefined && other.link === link)) positions[j] = 1 - positions[j]!;
+  });
+  const middle = (level.size - 1) / 2;
+  const spot = [garden.x + (x - middle) * SPACING, garden.z + (z - middle) * SPACING + 1.2];
+  await page.evaluate(([px, pz]) => {
+    window.debugGame!.teleport(px!, pz!, 0.5);
+    window.debugGame!.look(0);
+  }, spot);
+  await frames(6);
+  await page.keyboard.press('KeyE', { delay: 30 });
+  await frames(6);
+}
+await shot('3b-light-garden');
+await page.keyboard.press('Escape');
+await page
+  .getByRole('button', { name: /Wider wings|◆/ })
+  .first()
+  .click();
+check(
+  'a light garden gives a crystal, and it buys a skill',
+  (await page.locator('.skill--taken').count()) === 1,
+);
+await page.getByRole('button', { name: 'Continue' }).click();
+
+// Each mirror also turns the one before it, so the last one comes first.
+for (const [mirror, turns] of [
+  [3, 2],
+  [2, 3],
+  [1, 2],
+  [0, 3],
+])
+  for (let i = 0; i < turns!; i++) await use(`solar-${mirror}`);
 await shot('4-solar');
 check('solar array', (await progress()).sites.includes('solar'));
 for (const id of ['wind-0', 'wind-1', 'wind-2', 'wind-3', 'wind-3', 'wind-3', 'wind-3'])
@@ -122,6 +166,19 @@ check(
   'the start screen offers to continue',
   await page.getByRole('button', { name: 'Continue' }).isVisible(),
 );
+
+await page.getByRole('button', { name: 'Continue' }).click();
+await page.keyboard.press('Escape');
+await page.getByRole('button', { name: 'Start over' }).click();
+await page.evaluate(() => (document.title = 'the same page'));
+await page.getByRole('button', { name: 'Yes, start over' }).click();
+await page.locator('.lesson').waitFor();
+const again = await progress();
+const things = [again.seeds, again.hearts, again.sites, again.drops].flat().length;
+check('starting over leaves nothing behind', things === 0 && !again.finale);
+check('starting over does not load the page', (await page.title()) === 'the same page');
+await page.waitForTimeout(2900);
+await shot('7-start-over');
 check('no console problems', problems.length === 0);
 if (problems.length > 0) console.log([...new Set(problems)].slice(0, 6));
 await browser.close();

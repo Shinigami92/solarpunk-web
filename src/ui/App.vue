@@ -104,15 +104,18 @@ useEventListener(window, 'keydown', (event) => {
 const veiled = ref(false);
 
 /** A short veil of light instead of a hard cut. */
-function travel(id: string): void {
+function behindVeil(change: () => void): void {
   if (veiled.value) return;
   veiled.value = true;
   window.setTimeout(() => {
-    game.value?.travelTo(id);
+    change();
     play();
     window.setTimeout(() => (veiled.value = false), 200);
   }, 240);
 }
+
+const travel = (id: string): void => behindVeil(() => game.value?.travelTo(id));
+const startOver = (): void => behindVeil(() => game.value?.startOver());
 
 useGamepadMenu(
   computed(() => ['start', 'paused', 'map', 'failed'].includes(phase.value)),
@@ -120,11 +123,6 @@ useGamepadMenu(
     if (phase.value === 'paused' || phase.value === 'map') play();
   },
 );
-
-function startOver(): void {
-  game.value?.resetSave();
-  location.reload();
-}
 
 function reload(): void {
   location.reload();
@@ -135,7 +133,12 @@ function reload(): void {
   <LoadingScreen v-if="phase === 'loading'" :value="progress.value" :label="progress.label" />
   <UnsupportedScreen v-else-if="phase === 'unsupported'" :support="support" />
   <StartScreen v-else-if="phase === 'start'" :saved="game?.hasSave() ?? false" @start="play" />
-  <PauseMenu v-else-if="phase === 'paused'" @resume="play" @reset="startOver" />
+  <PauseMenu
+    v-else-if="phase === 'paused' && game"
+    :game="game"
+    @resume="play"
+    @reset="startOver"
+  />
   <MapScreen
     v-else-if="phase === 'map' && game"
     :game="game"

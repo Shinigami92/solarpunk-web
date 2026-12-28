@@ -24,6 +24,8 @@ const DEFAULTS: Settings = {
   },
   autoResolution: true,
   showFps: false,
+  time: 'story',
+  showWay: true,
   reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches,
 };
 

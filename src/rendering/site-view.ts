@@ -97,9 +97,9 @@ type Turner = { x: number; y: number; z: number; angle: number; goal: number };
  * Mirror of many small hexagons in golden joints, like those of a solar tower. Each is tilted a
  * little and rather upwards, so that they show different parts of the sky and hardly any ground.
  */
-function mirrorMaterial(): MeshStandardNodeMaterial {
+export function mirrorMaterial(middle = BEAM, size = 0.17): MeshStandardNodeMaterial {
   const material = new MeshStandardNodeMaterial({ metalness: 1 });
-  const facet = hexagons(positionGeometry.zy.sub(vec2(0, BEAM)), 0.17);
+  const facet = hexagons(positionGeometry.zy.sub(vec2(0, middle)), size);
   const chance = (salt: number): Node<'float'> =>
     fract(facet.random.mul(salt)) as unknown as Node<'float'>;
   const joint = smoothstep(0.011, 0.007, facet.joint);

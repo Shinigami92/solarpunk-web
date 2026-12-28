@@ -1,7 +1,16 @@
 import { CONFIG } from '../config.ts';
+import type { Gear } from '../gameplay/lessons.ts';
+import type { SkillId } from '../gameplay/skills.ts';
 import { clamp, lerp } from '../world/random.ts';
 import type { Intent } from './input.ts';
 import { BODY, type Physics } from './physics.ts';
+
+/** Something that moves the player while they are inside of it, for example a tram. */
+export interface Cabin {
+  readonly inside: boolean;
+  /** One step of the simulation. True if it has moved the player, so that nothing else may. */
+  step(delta: number, intent: Intent, yaw: number): boolean;
+}
 
 export type Mode = 'walk' | 'ride' | 'glide' | 'climb' | 'lift' | 'swim';
 
@@ -16,6 +25,8 @@ export interface PlayerEvents {
   rescue(): void;
   gust(): void;
   mode(mode: Mode): void;
+  /** The player wants to use something that they don't have yet. */
+  missing(gear: Gear): void;
 }
 
 const { walk, ride, glide, swim } = CONFIG;
@@ -50,6 +61,12 @@ export class Player {
   /** Sideways tilt from cycling or gliding, for the camera and the bicycle. */
   lean = 0;
   heading = 0;
+  cabin: Cabin | undefined;
+  /** Gifts of the light gardens. */
+  skills: ReadonlySet<SkillId> = new Set();
+  gear: ReadonlySet<Gear> = new Set<Gear>(['bicycle', 'glider']);
+  /** Jumps so far. */
+  jumps = 0;
   /** How strongly rising air carries the glider, 0 to 1. */
   carried = 0;
   /** Metres climbed in the rising air of this place. */
@@ -168,6 +185,11 @@ export class Player {
     return Math.hypot(this.velocity.x, this.velocity.z);
   }
 
+  /** Multiplies a value once the player has a skill. */
+  private gift(skill: SkillId, factor: number): number {
+    return this.skills.has(skill) ? factor : 1;
+  }
+
   private isClimbing(): boolean {
     return this.mode === 'climb';
   }
@@ -185,6 +207,7 @@ export class Player {
     previous.z = position.z;
     this.sinceJump = intent.jump ? 0 : this.sinceJump + delta;
     if (this.mode !== 'glide') this.carried = this.climbed = 0;
+    if (this.cabin?.step(delta, intent, yaw)) return;
 
     if (this.mode === 'climb') {
       this.stepClimb(delta);
@@ -279,6 +302,7 @@ export class Player {
     this.sinceJump = Infinity;
     this.sinceGround = Infinity;
     this.grounded = false;
+    this.jumps++;
     this.events.jump?.();
     return true;
   }
@@ -318,15 +342,15 @@ export class Player {
       wet ||
       (intent.moveZ !== 0 && this.ladder(x, y, z, yaw) && !(this.grounded && intent.moveZ < 0))
     ) {
-      velocity.y = intent.moveZ * (intent.sprint ? 4.6 : 3.4);
+      velocity.y = intent.moveZ * (intent.sprint ? 4.6 : 3.4) * this.gift('strokes', 1.45);
       velocity.x *= 0.4;
       velocity.z *= 0.4;
       this.sinceGround = 0;
-      if (this.jump(walk.jump)) return;
+      if (this.jump(walk.jump * this.gift('spring', 1.25))) return;
       if (intent.moveZ > 0) this.tryClimb(yaw);
       return;
     }
-    if (this.jump(walk.jump)) return;
+    if (this.jump(walk.jump * this.gift('spring', 1.25))) return;
     if (intent.jump && this.airTime > 0.16) {
       this.startGlide(yaw);
       return;
@@ -360,7 +384,7 @@ export class Player {
       return;
     }
     this.swimTime += delta;
-    const speed = intent.sprint ? swim.sprint : swim.speed;
+    const speed = (intent.sprint ? swim.sprint : swim.speed) * this.gift('strokes', 1.45);
     const sin = Math.sin(yaw);
     const cos = Math.cos(yaw);
     let wantX = (intent.moveX * cos - intent.moveZ * sin) * speed;
@@ -453,6 +477,11 @@ export class Player {
   }
 
   private startGlide(yaw: number): void {
+    if (!this.gear.has('glider')) {
+      this.sinceJump = Infinity;
+      this.events.missing?.('glider');
+      return;
+    }
     const { velocity } = this;
     this.heading = yaw;
     this.speed = clamp(Math.max(this.groundSpeed, glide.launch), glide.min, glide.max);
@@ -477,11 +506,12 @@ export class Player {
     const { velocity, position } = this;
     const dive = clamp(pitch + 0.06, -1.05, 0.62);
     const turn = Math.atan2(Math.sin(yaw - this.heading), Math.cos(yaw - this.heading));
-    const rate = clamp(turn * 3.2, -glide.turn, glide.turn);
+    const agile = this.gift('turns', 1.5);
+    const rate = clamp(turn * 3.2 * agile, -glide.turn * agile, glide.turn * agile);
     this.heading += rate * delta;
     this.lean = lerp(this.lean, rate * 0.24, 1 - Math.exp(-5 * delta));
     this.speed -= Math.sin(dive) * glide.lift * delta;
-    this.speed -= this.speed * this.speed * glide.drag * delta;
+    this.speed -= this.speed * this.speed * glide.drag * this.gift('wings', 0.8) * delta;
     if (intent.moveZ > 0) this.speed += 1.4 * delta * intent.moveZ;
     if (intent.moveZ < 0) this.speed += 7 * delta * intent.moveZ;
     this.sinceBoost += delta;
@@ -494,13 +524,21 @@ export class Player {
     // Too little speed means that the wing no longer carries.
     const stall = clamp((glide.min + 2 - this.speed) / 4, 0, 1) * (1 - carried);
     const flat = Math.cos(dive) * this.speed;
-    const rise = Math.sin(dive) * this.speed * (1 - stall) - glide.sink - stall * 6 + air;
+    const rise =
+      Math.sin(dive) * this.speed * (1 - stall) -
+      glide.sink * this.gift('wings', 0.45) -
+      stall * 6 +
+      air;
     const response = 1 - Math.exp(-6 * delta);
     const [pullX, pullZ] = this.pull(air);
     velocity.x = lerp(velocity.x, -Math.sin(this.heading) * flat + pullX, response);
     velocity.z = lerp(velocity.z, -Math.cos(this.heading) * flat + pullZ, response);
     this.gustTime = Math.max(0, this.gustTime - delta);
-    velocity.y = lerp(velocity.y, this.gustTime > 0 ? glide.gust.rise : rise, response);
+    velocity.y = lerp(
+      velocity.y,
+      this.gustTime > 0 ? glide.gust.rise * this.gift('gust', 1.4) : rise,
+      response,
+    );
 
     this.carried = lerp(this.carried, clamp(air / 7, 0, 1), 1 - Math.exp(-3 * delta));
     this.sinceWarm = air > 1 ? 0 : this.sinceWarm + delta;
@@ -525,6 +563,8 @@ export class Player {
   private toggleBicycle(yaw: number): void {
     if (this.mode === 'ride') {
       this.setMode('walk');
+    } else if (!this.gear.has('bicycle')) {
+      this.events.missing?.('bicycle');
     } else if (this.mode === 'walk' && this.grounded) {
       this.heading = yaw;
       this.speed = this.groundSpeed;
@@ -534,9 +574,14 @@ export class Player {
 
   private stepRide(delta: number, intent: Intent, yaw: number): void {
     const { velocity } = this;
-    const top = intent.sprint ? ride.sprint : ride.speed;
+    const top = (intent.sprint ? ride.sprint : ride.speed) * this.gift('wheels', 1.33);
     if (intent.moveZ > 0 && this.speed < top) {
-      this.speed += ride.acceleration * intent.moveZ * (1 - (this.speed / top) ** 2 * 0.8) * delta;
+      this.speed +=
+        ride.acceleration *
+        this.gift('wheels', 1.2) *
+        intent.moveZ *
+        (1 - (this.speed / top) ** 2 * 0.8) *
+        delta;
     } else if (intent.moveZ < 0) {
       this.speed = Math.max(-2, this.speed + ride.brake * intent.moveZ * delta);
     } else {
@@ -559,7 +604,7 @@ export class Player {
     );
     velocity.x = -Math.sin(this.heading) * this.speed;
     velocity.z = -Math.cos(this.heading) * this.speed;
-    if (this.jump(ride.hop)) return;
+    if (this.jump(ride.hop * this.gift('spring', 1.2))) return;
     if (intent.jump && this.airTime > 0.2) {
       this.startGlide(yaw);
       return;

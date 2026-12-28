@@ -1,40 +1,57 @@
 import { clamp, smoothstep } from '../world/random.ts';
+import type { Settings } from './bridge.ts';
 
 const SUNSET = 28;
 const NIGHT = 240;
 const SUNRISE = 60;
 const DAY = 300;
+const CYCLE = SUNSET + NIGHT + SUNRISE + DAY;
+/** Seconds of a whole change when the player chooses another time of day. */
+const TURN = 9;
+
+/** Sunset, night, sunrise and day, in this order. */
+function phase(seconds: number): number {
+  const t = seconds % CYCLE;
+  return smoothstep(0, SUNSET, t) * (1 - smoothstep(SUNSET + NIGHT, SUNSET + NIGHT + SUNRISE, t));
+}
 
 /**
- * Time of day from 0 (golden afternoon) to 1 (blue hour). Every restored site brings the evening
- * a little closer. The finale lets dusk fall, and afterwards day and night take turns.
+ * Time of day from 0 (golden afternoon) to 1 (blue hour). In the story every restored site brings
+ * the evening a little closer. The finale lets dusk fall, and afterwards day and night take turns.
  */
 export class DayCycle {
   /** Seconds since the finale, or undefined before it. */
   private since: number | undefined;
+  /** For day and night from the beginning. It starts in the middle of the day. */
+  private clock = CYCLE - DAY * 0.6;
   private value = 0;
 
   /** Starts the finale. After loading a finished game the evening is there at once. */
   finish(now = false): void {
     this.since = now ? SUNSET : 0;
+    this.clock = this.since;
     if (now) this.value = 1;
   }
 
-  update(delta: number, sites: number): number {
-    if (this.since === undefined) {
-      const goal = sites * 0.055;
-      this.value += clamp(goal - this.value, -delta * 0.01, delta * 0.01);
-      return this.value;
-    }
-    this.since += delta;
-    const cycle = SUNSET + NIGHT + SUNRISE + DAY;
-    const t = this.since % cycle;
-    const start = this.since < cycle ? this.value : 0;
-    if (t < SUNSET) {
-      const goal = smoothstep(0, SUNSET, t);
-      return Math.max(start, goal);
-    }
+  /** Back to the afternoon at which every game begins. */
+  reset(): void {
+    this.since = undefined;
+    this.clock = CYCLE - DAY * 0.6;
     this.value = 0;
-    return 1 - smoothstep(SUNSET + NIGHT, SUNSET + NIGHT + SUNRISE, t);
+  }
+
+  update(delta: number, sites: number, time: Settings['time'] = 'story'): number {
+    this.clock += delta;
+    if (this.since !== undefined) this.since += delta;
+    const to = (goal: number, seconds: number): number => {
+      this.value += clamp(goal - this.value, -delta / seconds, delta / seconds);
+      return this.value;
+    };
+    if (time === 'day' || time === 'evening') return to(time === 'day' ? 0 : 1, TURN);
+    if (time === 'cycle') return to(phase(this.clock), TURN);
+    // Early sites move the light so slowly that nobody sees it happen.
+    if (this.since === undefined) return to(sites * 0.055, this.value > 0.3 ? TURN : 100);
+    const falling = this.since < SUNSET ? Math.max(this.value, phase(this.since)) : 0;
+    return to(falling || phase(this.since), TURN);
   }
 }

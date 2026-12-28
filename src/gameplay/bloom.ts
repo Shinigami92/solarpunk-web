@@ -29,6 +29,13 @@ export class BloomField {
     else this.paint(wave, 1);
   }
 
+  /** Everything sleeps again. */
+  clear(): void {
+    this.data.fill(0);
+    this.waves = [];
+    this.version++;
+  }
+
   get active(): boolean {
     return this.waves.length > 0;
   }

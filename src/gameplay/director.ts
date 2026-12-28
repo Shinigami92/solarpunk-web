@@ -3,13 +3,17 @@ import { DISTRICTS, SITES, START, type SiteId } from '../world/plan/layout.ts';
 import type { CityPlan } from '../world/plan/plan.ts';
 import { SpatialHash } from '../world/plan/raster.ts';
 import { districtAt } from '../world/plan/streets.ts';
+import { LETTERS, type Letter, type StoryState } from './story.ts';
 import { DOWNWIND } from '../world/sites/wind.ts';
 import { BloomField } from './bloom.ts';
-import { ladderTest, wallTest, type Goals, type Heart, type Seed } from './goals.ts';
+import { BLOOM_RADIUS, ladderTest, wallTest, type Goals, type Heart, type Seed } from './goals.ts';
 import { LightChain, Sluices, Switches, VineTrail, WindHead } from './puzzles.ts';
 import { objective, type Objective } from './guide.ts';
 import { createDrops, type Drop } from './drops.ts';
 import { createRings, RINGS_PER_TRAIL, passes, type Ring } from './rings.ts';
+import { GIFTS, Lessons, NOTHING, type Gear, type LessonId } from './lessons.ts';
+import { LightGardens, type Garden } from './riddles.ts';
+import { isSkill, type SkillId } from './skills.ts';
 import { directionName } from './talk.ts';
 import { createTowerLifts, type TowerLift } from './towers.ts';
 import { ABILITY_OF, Progress, type Ability, type Storage } from './state.ts';
@@ -19,7 +23,7 @@ const START_BLOOM = 24;
 
 export interface Control {
   id: string;
-  site: SiteId | 'stop' | 'tower';
+  site: SiteId | 'stop' | 'tower' | 'riddle';
   index: number;
   x: number;
   y: number;
@@ -27,7 +31,7 @@ export interface Control {
 }
 
 export interface Hint {
-  kind: 'seed' | 'heart' | 'lift' | SiteId;
+  kind: 'seed' | 'heart' | 'lift' | 'riddle' | SiteId;
   x: number;
   z: number;
   distance: number;
@@ -52,6 +56,17 @@ export interface DirectorEvents {
   ring(ring: Ring, first: boolean, complete: boolean): void;
   /** A whole trail in one flight. `best` is the old record, if there was one. */
   trail(seconds: number, best: number | undefined): void;
+  /** A mirror of a light garden was turned. `solved` ends the level. */
+  mirror(garden: Garden, place: { x: number; z: number }, solved: boolean): void;
+  /** A light garden shows a mirror that has to turn. */
+  helped(garden: Garden, mirror: number | undefined): void;
+  /** The next level of a light garden has appeared. */
+  rearranged(garden: Garden): void;
+  learned(skill: SkillId): void;
+  /** A lesson is over. `last` ends all of them. */
+  lesson(id: LessonId, last: boolean): void;
+  gear(gear: Gear): void;
+  letter(letter: Letter): void;
   finale(): void;
 }
 
@@ -64,8 +79,38 @@ const RING_BLOOM = 48;
 const SAVE_INTERVAL = 10;
 const SITE_BLOOM = 150;
 const GARDEN_BLOOM = 340;
+/** Ground that wakes around a light garden with every solved level. */
+const RIDDLE_BLOOM = 38;
+const WIDE_BLOOM = 1.35;
 
 const siteOf = (id: SiteId): (typeof SITES)[number] => SITES.find((site) => site.id === id)!;
+
+interface Spot {
+  x: number;
+  y: number;
+  z: number;
+}
+
+/** Close to the start stands a skyscraper with a stone flower at its foot. */
+function schoolOf(
+  goals: Goals,
+  towers: readonly TowerLift[],
+  fromStart: (place: Spot) => number,
+): Director['school'] {
+  let best: Director['school'] | undefined;
+  towers.forEach((tower, index) => {
+    if (tower.roof.y - tower.foot.y < 55) return;
+    if (best && fromStart(best.tower.foot) < fromStart(tower.foot)) return;
+    const heart = goals.hearts.find(
+      ({ x, z }) => Math.hypot(x - tower.foot.x, z - tower.foot.z) < BLOOM_RADIUS * 0.55,
+    );
+    if (heart) best = { tower, index, heart };
+  });
+  return best!;
+}
+
+/** Turns of the big mirrors after which the guide gives away where to begin. */
+const MIRROR_PATIENCE = 22;
 
 /** Connects the player's actions with goals, puzzles, abilities and saving. */
 export class Director {
@@ -78,6 +123,12 @@ export class Director {
   readonly water = new Sluices();
   readonly tram = new Switches();
   readonly vine: VineTrail;
+  readonly gardens: LightGardens;
+  readonly lessons = new Lessons();
+  /** Letters that were found, by their names. */
+  private readonly letters = new Set<string>();
+  /** The skyscraper of the first flight, with the stone flower at its foot. */
+  readonly school: { tower: TowerLift; index: number; heart: Heart };
   /** Columns of rising water at the canals, once the water runs. */
   readonly lifts: { x: number; y: number; z: number; top: number }[] = [];
   /** Glass lifts of the skyscrapers. They run where the city is awake. */
@@ -92,7 +143,7 @@ export class Director {
   readonly plan: CityPlan;
   /** Height of the ground at the wind turbine. */
   private readonly windGround: number;
-  private readonly player: Player;
+  readonly player: Player;
   private readonly storage: Storage | undefined;
   private readonly events: Partial<DirectorEvents>;
   private readonly seedCells = new SpatialHash<Seed>(16);
@@ -122,13 +173,15 @@ export class Director {
     this.events = events;
     this.progress = new Progress(goals);
     this.vine = new VineTrail(goals.vine.length);
+    this.gardens = new LightGardens((x, z) => plan.height.sample(x, z));
+    player.skills = this.progress.skills;
+    player.gear = this.progress.gear;
     for (const seed of goals.seeds) this.seedCells.add(seed.x, seed.z, seed);
     for (const heart of goals.hearts) this.heartCells.add(heart.x, heart.z, heart);
     this.towers = createTowerLifts(plan);
-    const fromStart = ({ x, z }: { x: number; z: number }): number =>
-      Math.hypot(x - START.x, z - START.z);
-    const first = goals.hearts.reduce((a, b) => (fromStart(a) < fromStart(b) ? a : b));
-    this.rings = createRings(plan, this.towers, first);
+    const fromStart = ({ x, z }: Spot): number => Math.hypot(x - START.x, z - START.z);
+    this.school = schoolOf(goals, this.towers, fromStart);
+    this.rings = createRings(plan, this.towers, this.school.tower);
     for (const ring of this.rings) this.ringCells.add(ring.x, ring.z, ring);
     this.drops = createDrops(plan, goals, this.towers);
     for (const drop of this.drops) this.dropCells.add(drop.x, drop.z, drop);
@@ -151,8 +204,11 @@ export class Director {
     if (!this.storage || !this.progress.load(this.storage)) return false;
     for (const id of this.progress.hearts) {
       const heart = this.goals.hearts[id]!;
-      this.bloom.add(heart.x, heart.z, undefined, 0);
+      this.bloom.add(heart.x, heart.z, this.bloomRadius, 0);
     }
+    this.gardens.restore(this.progress.gardens);
+    this.lessons.load(this.progress.lessons);
+    for (const garden of this.gardens.list) this.wakeGarden(garden, 0);
     this.resumePuzzles();
     for (const id of this.progress.sites) {
       const { x, z } = siteOf(id);
@@ -164,8 +220,70 @@ export class Director {
       if (ring) this.bloom.add(ring.x, ring.z, RING_BLOOM, 0);
     }
     if (this.progress.finale) this.bloom.add(0, 0, 2600, 0);
+    this.findLetters();
     const { seeds, sites, drops, rings } = this.progress;
-    return seeds.size + sites.size + drops.size + rings.size > 0;
+    const { crystals } = this.gardens;
+    return seeds.size + sites.size + drops.size + rings.size + crystals > 0;
+  }
+
+  /** Puts the whole city back to sleep, like in a new game. */
+  reset(): void {
+    if (this.storage) Progress.clear(this.storage);
+    this.progress.clear();
+    for (const puzzle of [this.solar, this.wind, this.water, this.tram]) puzzle.reset();
+    this.vine.reached = 0;
+    this.gardens.reset();
+    this.lessons.restart(NOTHING);
+    this.bloom.clear();
+    this.bloom.add(START.x, START.z, START_BLOOM, 0);
+    this.letters.clear();
+    this.run = this.target = undefined;
+    this.prompt = this.district = '';
+    this.streak = this.walked = this.saveTimer = this.senseTimer = this.yaw = 0;
+    this.sinceDrop = Infinity;
+  }
+
+  /** Returns the letters that are new. */
+  private findLetters(): Letter[] {
+    const { progress, gardens, goals } = this;
+    const state: StoryState = {
+      hearts: progress.hearts.size,
+      heartTotal: goals.hearts.length,
+      gear: progress.gear,
+      sites: progress.sites,
+      riddles: Object.fromEntries(gardens.list.map(({ id, solved }) => [id, solved])),
+      finale: progress.finale,
+    };
+    const fresh = LETTERS.filter((letter) => !this.letters.has(letter.id) && letter.found(state));
+    for (const { id } of fresh) this.letters.add(id);
+    return fresh;
+  }
+
+  hasLetter(id: string): boolean {
+    return this.letters.has(id);
+  }
+
+  /** Radius that a stone flower wakes. */
+  get bloomRadius(): number {
+    return BLOOM_RADIUS * (this.progress.skills.has('bloom') ? WIDE_BLOOM : 1);
+  }
+
+  private wakeGarden({ spec: { x, z }, crystals }: Garden, duration: number): void {
+    if (crystals > 0) this.bloom.add(x, z, 24 + crystals * RIDDLE_BLOOM, duration);
+  }
+
+  /** Spends light crystals on a skill. */
+  learn(id: string): boolean {
+    if (!isSkill(id) || !this.progress.learn(id)) return false;
+    if (id === 'bloom') {
+      for (const heart of this.progress.hearts) {
+        const { x, z } = this.goals.hearts[heart]!;
+        this.bloom.add(x, z, this.bloomRadius, 6);
+      }
+    }
+    this.events.learned?.(id);
+    this.save(this.progress.position?.[3] ?? 0);
+    return true;
   }
 
   /** Puts puzzles that were begun back to where the player left them. */
@@ -282,26 +400,35 @@ export class Director {
 
   step(delta: number, use: boolean, sense: boolean, yaw: number): void {
     const { x, y, z } = this.player.position;
+    this.teach(delta, yaw);
+    this.progress.journey.add(x, z, this.player.mode);
     this.bloom.update(delta);
     this.collectSeeds(x, y, z);
     this.collectDrops(delta, x, y, z);
     this.followVine(x, y, z);
     this.flyRings(delta);
+    for (const garden of this.gardens.update(delta)) this.events.rearranged?.(garden);
     if (this.player.mode === 'glide') this.progress.learned.glided += delta;
     else this.walked += this.player.groundSpeed * delta;
     if (this.player.mode === 'lift') {
       this.target = undefined;
       this.prompt = '';
     } else {
-      this.findTarget(x, y, z);
+      this.findTarget(x, y, z, yaw);
       if (use) this.use();
     }
+    for (const letter of this.findLetters()) this.events.letter?.(letter);
     this.senseTimer = Math.max(0, this.senseTimer - delta);
-    if (sense && this.progress.has('sense') && this.senseTimer === 0) {
+    const garden = this.gardens.at(x, z, 1.5);
+    garden?.think(delta);
+    if (sense && garden && !garden.over && garden.rest <= 0) {
+      garden.help();
+      this.events.helped?.(garden, garden.hinted);
+    } else if (sense && this.progress.has('sense') && this.senseTimer === 0) {
       this.senseTimer = 4;
+      const reach = SENSE_RADIUS * (this.progress.skills.has('sense') ? 2 : 1);
       const found = this.goals.seeds.filter(
-        (seed) =>
-          !this.progress.seeds.has(seed.id) && Math.hypot(seed.x - x, seed.z - z) < SENSE_RADIUS,
+        (seed) => !this.progress.seeds.has(seed.id) && Math.hypot(seed.x - x, seed.z - z) < reach,
       );
       this.events.sense?.(found);
     }
@@ -326,6 +453,8 @@ export class Director {
       tram: [...this.tram.points],
       vine: this.vine.reached,
     };
+    this.progress.gardens = this.gardens.save();
+    this.progress.lessons = this.lessons.save();
     if (this.storage) this.progress.save(this.storage);
   }
 
@@ -398,7 +527,7 @@ export class Director {
   }
 
   /** Feet of the skyscrapers whose lifts have power. */
-  private awakeLifts(): { x: number; z: number }[] {
+  private awakeLifts(): Spot[] {
     return this.towers.filter((_, index) => this.liftRuns(index)).map(({ foot }) => foot);
   }
 
@@ -427,7 +556,10 @@ export class Director {
       rings: progress.rings.size,
       sites: progress.sites,
       finale: progress.finale,
+      riddles: this.gardens.crystals,
+      crystals: progress.crystals,
       site: site?.id ?? (onVine ? 'garden' : undefined),
+      puzzled: this.solar.turns > MIRROR_PATIENCE,
       liftReady: this.awakeLifts().length > 0,
     });
   }
@@ -445,7 +577,7 @@ export class Director {
     else this.save(this.progress.position?.[3] ?? 0);
   }
 
-  private findTarget(x: number, y: number, z: number): void {
+  private findTarget(x: number, y: number, z: number, yaw: number): void {
     this.target = undefined;
     this.prompt = '';
     let best = USE_RADIUS;
@@ -457,6 +589,19 @@ export class Director {
       best = distance;
       this.target = control;
       this.prompt = prompt;
+    }
+    const garden = this.gardens.at(x, z);
+    const mirror = garden && Math.abs(garden.y - y) < 2 ? garden.mirrorAt(x, z, yaw) : undefined;
+    if (garden && mirror !== undefined && garden.rest <= 0 && !garden.over) {
+      const { link, ...cell } = garden.riddle.mirrors[mirror]!;
+      this.target = {
+        id: `riddle-${garden.id}-${mirror}`,
+        site: 'riddle',
+        index: mirror,
+        ...garden.place(cell),
+        y: garden.y,
+      };
+      this.prompt = link === undefined ? 'Turn the mirror' : 'Turn the linked mirrors';
     }
     this.heartCells.some(x, z, USE_RADIUS, (heart) => {
       const distance = Math.hypot(heart.x - x, heart.z - z);
@@ -481,8 +626,11 @@ export class Director {
       return this.liftRuns(index) ? 'Take the lift to the sky garden' : 'The lift sleeps';
     }
     if (site === 'stop') return this.progress.has('tram') ? 'Take the tram' : '';
+    if (site === 'riddle') return '';
     if (this.progress.sites.has(site)) return '';
-    if (site === 'solar') return 'Turn the mirror';
+    if (site === 'solar') {
+      return index === 0 ? 'Turn the mirror' : 'Turn this mirror and the one before it';
+    }
     if (site === 'water') return 'Turn the sluice';
     if (site === 'tram') return 'Throw the switch';
     if (site !== 'wind') return '';
@@ -512,6 +660,10 @@ export class Director {
       this.events.lift?.(target);
       return;
     }
+    if (site === 'riddle') {
+      this.turnMirror(target);
+      return;
+    }
     if (site === 'solar') this.solar.turn(index);
     else if (site === 'water') this.water.turn(index);
     else if (site === 'tram') this.tram.turn(index);
@@ -522,6 +674,15 @@ export class Director {
     this.events.control?.(target);
     if (this.isSolved(site)) this.finish(site);
     else this.save(this.progress.position?.[3] ?? 0);
+  }
+
+  private turnMirror({ index, x, z }: Control): void {
+    const garden = this.gardens.at(x, z)!;
+    const solved = garden.turn(index);
+    this.progress.gardens = this.gardens.save();
+    if (solved) this.wakeGarden(garden, 6);
+    this.events.mirror?.(garden, { x, z }, solved);
+    this.save(this.progress.position?.[3] ?? 0);
   }
 
   private isSolved(site: SiteId): boolean {
@@ -537,7 +698,7 @@ export class Director {
       this.events.needSeed?.();
       return;
     }
-    this.bloom.add(heart.x, heart.z);
+    this.bloom.add(heart.x, heart.z, this.bloomRadius);
     this.events.heart?.(heart);
     if (this.progress.bloom(heart.district) === 1) this.events.districtBloomed?.(heart.district);
     this.save(this.progress.position?.[3] ?? 0);
@@ -555,6 +716,132 @@ export class Director {
       this.events.finale?.();
     }
     this.save(this.progress.position?.[3] ?? 0);
+  }
+
+  private yaw = 0;
+  private lowest = 0;
+
+  /** Watches what the player does and goes on to the next lesson. */
+  private teach(delta: number, yaw: number): void {
+    const { lessons, player, progress } = this;
+    const turn = Math.abs(Math.atan2(Math.sin(yaw - this.yaw), Math.cos(yaw - this.yaw)));
+    this.yaw = yaw;
+    if (lessons.finished) return;
+    const { practice, since } = lessons;
+    if (delta > 0 && turn < 1) practice.turned += turn;
+    const moved = player.groundSpeed * delta;
+    if (player.mode === 'walk') {
+      practice.walked += moved;
+      if (player.groundSpeed > 5.4) practice.ran += moved;
+    } else if (player.mode === 'ride') practice.ridden += moved;
+    if (player.mode === 'glide') {
+      const { y } = player.position;
+      practice.glided += delta;
+      const { id } = lessons.current!;
+      const speed = Math.hypot(player.groundSpeed, player.velocity.y);
+      if (id === 'dive') practice.speed = Math.max(practice.speed, speed);
+      this.lowest = id === 'climb' ? Math.min(this.lowest, y) : y;
+      if (id === 'climb') practice.rose = Math.max(practice.rose, y - this.lowest);
+    }
+    practice.jumps = player.jumps - this.jumpsBefore;
+    practice.seeds = progress.seeds.size - since.seeds;
+    practice.hearts = progress.hearts.size - since.hearts;
+    practice.lifts = progress.learned.lifts - since.lifts;
+    practice.rings = progress.rings.size - since.rings;
+    practice.carried = progress.carried;
+    if (lessons.current!.id === 'next' || lessons.current!.id === 'tower') {
+      practice.awake = this.awakeLifts().length > 0;
+    }
+    // The wing lies at the end of the lift.
+    if (lessons.current!.id === 'lift' && player.mode === 'lift') return;
+    const over = lessons.update(delta, player.mode === 'glide');
+    if (!over) return;
+    const gift = lessons.current && GIFTS[lessons.current.id];
+    if (gift) this.give(gift);
+    this.events.lesson?.(over.id, lessons.finished);
+    this.save(yaw);
+  }
+
+  private jumpsBefore = 0;
+
+  give(gear: Gear): void {
+    if (this.progress.gear.has(gear)) return;
+    this.progress.gear.add(gear);
+    this.events.gear?.(gear);
+  }
+
+  /** Ends the lessons. Whoever does that knows how to ride and to fly. */
+  skipLessons(): void {
+    this.lessons.skip();
+    this.progress.gear.add('bicycle').add('glider');
+    // The letter next to the wing is in the menu, but it doesn't interrupt anybody in a hurry.
+    this.findLetters();
+    this.save(this.progress.position?.[3] ?? 0);
+  }
+
+  repeatLessons(): void {
+    const { seeds, hearts, rings, learned } = this.progress;
+    this.jumpsBefore = this.player.jumps;
+    this.lessons.restart({
+      seeds: seeds.size,
+      hearts: hearts.size,
+      lifts: learned.lifts,
+      rings: rings.size,
+    });
+  }
+
+  /** The place that the current lesson is about. */
+  get lessonGoal(): { x: number; y: number; z: number } | undefined {
+    const { lessons, progress, goals, school } = this;
+    const { x, y, z } = this.player.position;
+    const nearest = <T extends { x: number; y: number; z: number }>(
+      items: readonly T[],
+      from: { x: number; z: number } = { x, z },
+    ): T | undefined => {
+      const far = (item: T): number => Math.hypot(item.x - from.x, item.z - from.z);
+      return items.length > 0 ? items.reduce((a, b) => (far(a) < far(b) ? a : b)) : undefined;
+    };
+    const seeds = goals.seeds.filter(({ id }) => !progress.seeds.has(id));
+    const hearts = goals.hearts.filter(({ id }) => !progress.hearts.has(id));
+    switch (lessons.current?.id) {
+      case 'walk':
+      case 'run':
+      case 'seed':
+      case 'plant': {
+        // The first seed and flower lie at the start, even if somebody runs far away from there.
+        const items = progress.carried > 0 ? hearts : seeds;
+        return nearest(items, progress.hearts.size === 0 ? START : undefined);
+      }
+      case 'ride':
+      case 'next': {
+        // Only seeds on the ground, because the wing comes later.
+        const low = seeds.filter((seed) => seed.y - this.plan.height.sample(seed.x, seed.z) < 1);
+        return nearest(low, school.heart);
+      }
+      case 'tower': {
+        if (progress.carried === 0) return nearest(seeds);
+        return progress.hearts.has(school.heart.id) ? undefined : school.heart;
+      }
+      case 'lift': {
+        return nearest(this.awakeLifts());
+      }
+      case 'fly':
+      case 'dive':
+      case 'climb':
+      case 'ring': {
+        const flying = this.player.mode === 'glide';
+        const ahead = this.rings.filter(
+          (ring) =>
+            !progress.rings.has(ring.id) && ring.y < y + (flying ? 3 : 8) && ring.y > y - 60,
+        );
+        // On the ground, the lift is the way back up.
+        const high = flying || y - this.plan.height.sample(x, z) > 20;
+        return high ? nearest(ahead) : nearest(this.awakeLifts());
+      }
+      default: {
+        return undefined;
+      }
+    }
   }
 
   /** What the map needs to know. */
@@ -591,6 +878,13 @@ export class Director {
       // The first ride to a sky garden is worth a hint.
       ...(progress.learned.lifts === 0 && progress.hearts.size > 0
         ? nearest('lift', this.awakeLifts())
+        : []),
+      // Riddles come later, so that they don't compete with the first steps.
+      ...(progress.hearts.size > 1
+        ? nearest(
+            'riddle',
+            this.gardens.list.filter(({ done }) => !done).map(({ spec }) => spec),
+          )
         : []),
       ...SITES.filter(({ id }) => !progress.sites.has(id)).map((site) => {
         const place = (site.id === 'garden' && this.nextBlossom) || site;

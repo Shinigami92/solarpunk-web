@@ -37,6 +37,7 @@ const ASLEEP = [
   'It has been so quiet here since the city fell asleep.',
   'I still remember how the vines used to bloom on these walls.',
   'They say one seed is enough to wake a whole block.',
+  'Juna was our last gardener. There must be letters all over the city.',
 ];
 const AWAKE = [
   'Listen, the water runs again! Thank you.',
@@ -57,6 +58,8 @@ const PLACES: Partial<Record<Hint['kind'], string>> = {
   wind: 'The old wind turbine is still held by its clamps.',
   garden: 'The great vine on the roofs waits for somebody to lead it.',
   water: 'The basins at the water channel are dry. It must be the sluices.',
+  riddle:
+    'In the light gardens you have to bring light to every flower. My head still hurts from the last one.',
   tram: 'No tram has come for ages. The switches at the tram stop are set wrong.',
 };
 

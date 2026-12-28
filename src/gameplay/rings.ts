@@ -27,7 +27,7 @@ export interface Ring {
 
 export const RING_RADIUS = 5.2;
 export const RINGS_PER_TRAIL = 5;
-/** Trails between the towers. One more leads from the first heart into the city. */
+/** Trails between the towers. One more belongs to the first flight. */
 const TRAILS = 11;
 const GAP = 46;
 const DROP = 0.3;
@@ -97,48 +97,64 @@ class Air {
 
 type Path = Omit<Ring, 'id' | 'trail' | 'index'>[];
 
-/** Leads the very first flight from the meadow towards the nearest skyscraper. */
-function firstTrail(air: Air, from: Spot, lifts: readonly TowerLift[]): Path | undefined {
+/** Leads the very first flight from its roof between the skyscrapers of the centre. */
+function firstTrail(air: Air, { roof }: TowerLift): Path | undefined {
   let best: Path | undefined;
   let bestScore = Infinity;
-  const centre = Math.atan2(from.x, from.z);
-  for (let i = -14; i <= 14; i++) {
-    for (const bend of [-0.1, -0.05, 0, 0.05, 0.1]) {
-      for (const drop of [0.02, 0.05, 0.08, 0.11]) {
-        let yaw = centre + i * 0.05;
-        let { x, z } = from;
-        let y = from.y + 14;
-        const path: Path = [];
-        let clear = true;
-        for (let index = 0; index < RINGS_PER_TRAIL && clear; index++) {
-          const length = index === 0 ? 50 : 60;
-          yaw += index === 0 ? 0 : bend;
-          for (let t = 0; t < length && clear; t += 4) {
-            x -= Math.sin(yaw) * 4;
-            z -= Math.cos(yaw) * 4;
-            if (index > 0) y -= drop * 4;
-            if (index > 0 || t > 24) clear = air.free(x, y, z, RING_RADIUS + 1.5);
-          }
-          path.push({ x, y, z, yaw: yaw + bend / 2, pitch: index === 0 ? 0 : -drop });
-        }
-        if (!clear) continue;
-        const end = Math.min(...lifts.map(({ foot }) => Math.hypot(foot.x - x, foot.z - z)));
-        const score = end - drop * 200;
-        if (score < bestScore) {
-          bestScore = score;
-          best = path;
-        }
-      }
+  for (let i = 0; i < 72; i++) {
+    for (const bend of [-0.2, -0.12, -0.05, 0, 0.05, 0.12, 0.2]) {
+      const path = trailFrom(air, roof, (i / 72) * Math.PI * 2, bend, 0.24);
+      if (!path) continue;
+      const { x, z } = path.at(-1)!;
+      const score = Math.hypot(x, z) + Math.abs(bend) * 200;
+      if (score >= bestScore) continue;
+      bestScore = score;
+      best = path;
     }
   }
   return best;
 }
 
+/** Five rings that sink from a roof, or nothing if a tower is in the way. */
+function trailFrom(
+  air: Air,
+  roof: Spot,
+  way: number,
+  bend: number,
+  drop: number,
+): Path | undefined {
+  let yaw = way;
+  let { x, y, z } = roof;
+  const path: Path = [];
+  for (let i = 0; i < RINGS_PER_TRAIL; i++) {
+    yaw += i === 0 ? 0 : bend;
+    const length = i === 0 ? 34 : GAP;
+    for (let t = 2; t <= length; t += 2) {
+      const px = x - Math.sin(yaw) * t;
+      const pz = z - Math.cos(yaw) * t;
+      const py = y + 2 - t * (i === 0 ? 0.1 : drop);
+      // The first metres lead over the edge of the roof. Crowns and domes leave only some ways.
+      const clear =
+        i > 0 || t > 14 ? air.free(px, py, pz, RING_RADIUS + 1.2) : air.open(px, y + 1.4, pz, 0.7);
+      if (!clear) return undefined;
+    }
+    x -= Math.sin(yaw) * length;
+    z -= Math.cos(yaw) * length;
+    y -= length * (i === 0 ? 0.1 : drop) - (i === 0 ? 2 : 0);
+    path.push({ x, y, z, yaw: yaw + bend / 2, pitch: -drop });
+  }
+  return path;
+}
+
 /**
  * Trails of rings that start at tall roofs and wind down between the towers.
- * The last trail starts at the first heart.
+ * The last trail belongs to the first flight and starts at `school`.
  */
-export function createRings(plan: CityPlan, lifts: readonly TowerLift[], first: Spot): Ring[] {
+export function createRings(
+  plan: CityPlan,
+  lifts: readonly TowerLift[],
+  school: TowerLift,
+): Ring[] {
   const air = new Air(plan);
   const rng = new Random(771);
   const rings: Ring[] = [];
@@ -159,29 +175,11 @@ export function createRings(plan: CityPlan, lifts: readonly TowerLift[], first: 
     let best: Path | undefined;
     let bestScore = -Infinity;
     for (let attempt = 0; attempt < 48; attempt++) {
-      let yaw = (attempt / 48) * Math.PI * 2;
+      const yaw = (attempt / 48) * Math.PI * 2;
       const bend = rng.range(-0.4, 0.4);
-      let { x, y, z } = lift.roof;
-      const path: Path = [];
-      let clear = true;
-      for (let i = 0; i < RINGS_PER_TRAIL && clear; i++) {
-        yaw += i === 0 ? 0 : bend;
-        const length = i === 0 ? 34 : GAP;
-        for (let t = 2; t <= length && clear; t += 2) {
-          const px = x - Math.sin(yaw) * t;
-          const pz = z - Math.cos(yaw) * t;
-          const py = y + 2 - t * (i === 0 ? 0.1 : DROP);
-          // The first metres lead over the edge of the roof.
-          if (i > 0 || t > 14) clear = air.free(px, py, pz, RING_RADIUS + 1.2);
-          // Crowns and domes leave only some ways to the edge.
-          else clear = air.open(px, y + 1.4, pz, 0.7);
-        }
-        x -= Math.sin(yaw) * length;
-        z -= Math.cos(yaw) * length;
-        y -= length * (i === 0 ? 0.1 : DROP) - (i === 0 ? 2 : 0);
-        path.push({ x, y, z, yaw: yaw + bend / 2, pitch: -DROP });
-      }
-      if (!clear) continue;
+      const path = trailFrom(air, lift.roof, yaw, bend, DROP);
+      if (!path) continue;
+      const { x, z } = path.at(-1)!;
       // Curves between the towers are more exciting than a straight way out of the city.
       const score = Math.abs(bend) * 2 - Math.hypot(x, z) / 900;
       if (score > bestScore) {
@@ -193,7 +191,7 @@ export function createRings(plan: CityPlan, lifts: readonly TowerLift[], first: 
     starts.push(lift);
     add(best);
   }
-  const welcome = firstTrail(air, first, lifts);
+  const welcome = firstTrail(air, school);
   if (welcome) add(welcome);
   return rings;
 }

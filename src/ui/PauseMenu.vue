@@ -1,15 +1,31 @@
 <script setup lang="ts">
 import { storeToRefs } from 'pinia';
 import { ref } from 'vue';
+import type { GameHandle } from '../core/bridge.ts';
 import ControlsList from './ControlsList.vue';
 import FullscreenButton from './FullscreenButton.vue';
 import GraphicsPanel from './GraphicsPanel.vue';
+import LetterPanel from './LetterPanel.vue';
 import RepoLink from './RepoLink.vue';
 import { useSettings } from './settings.ts';
 import SettingsPanel from './SettingsPanel.vue';
+import SkillPanel from './SkillPanel.vue';
 
-defineEmits<{ resume: []; reset: [] }>();
+const props = defineProps<{ game: GameHandle }>();
+const emit = defineEmits<{ resume: []; reset: [] }>();
+const learning = props.game.learning();
+function skip(): void {
+  props.game.skipLessons();
+  emit('resume');
+}
+function repeat(): void {
+  props.game.repeatLessons();
+  emit('resume');
+}
 const confirming = ref(false);
+/** Nobody sees the skills before the first crystal, so that the menu stays short. */
+const { crystals, taken } = props.game.skills();
+const hasCrystals = crystals + taken.length > 0;
 const { values } = storeToRefs(useSettings());
 </script>
 
@@ -19,15 +35,23 @@ const { values } = storeToRefs(useSettings());
     <div class="actions">
       <button type="button" autofocus @click="$emit('resume')">Continue</button>
       <FullscreenButton />
+      <button v-if="learning" type="button" class="button--ghost" @click="skip">
+        Skip the lessons
+      </button>
     </div>
+    <SkillPanel v-if="hasCrystals" :game="game" />
+    <LetterPanel :game="game" />
     <div class="columns">
       <SettingsPanel />
       <GraphicsPanel v-if="values.quality === 'custom'" />
       <ControlsList />
     </div>
-    <button v-if="!confirming" type="button" class="button--quiet" @click="confirming = true">
-      Start over
-    </button>
+    <div v-if="!confirming" class="actions">
+      <button v-if="!learning" type="button" class="button--quiet" @click="repeat">
+        Repeat the lessons
+      </button>
+      <button type="button" class="button--quiet" @click="confirming = true">Start over</button>
+    </div>
     <p v-else>
       This puts the whole city back to sleep.
       <button type="button" class="button--quiet" @click="$emit('reset')">Yes, start over</button>

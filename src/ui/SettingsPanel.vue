@@ -25,6 +25,15 @@ const reload = computed(() => needsReload(loaded, qualityOf(values.value)));
       Shadows, textures, residents and light effects follow when you reload the page.
     </p>
     <label>
+      Time of day
+      <select v-model="values.time">
+        <option value="story">Follows the story</option>
+        <option value="cycle">Day and night</option>
+        <option value="day">Always afternoon</option>
+        <option value="evening">Always evening</option>
+      </select>
+    </label>
+    <label>
       Mouse sensitivity
       <input v-model.number="values.sensitivity" type="range" min="0.2" max="3" step="0.05" />
     </label>

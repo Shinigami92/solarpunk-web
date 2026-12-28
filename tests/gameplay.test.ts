@@ -9,6 +9,7 @@ import {
 } from '../src/gameplay/goals.ts';
 import { createTowerLifts } from '../src/gameplay/towers.ts';
 import { LightChain, Sluices, Switches, VineTrail, WindHead } from '../src/gameplay/puzzles.ts';
+import { FIRST_CITY, follow, pointsOf } from '../src/gameplay/moved.ts';
 import { Progress, type Storage } from '../src/gameplay/state.ts';
 import { Physics } from '../src/player/physics.ts';
 import { Player } from '../src/player/player.ts';
@@ -210,6 +211,43 @@ describe('progress', () => {
     expect(next.position).toEqual([1, 2, 3, 0.5]);
   });
 
+  it('carries a save of the first city over', () => {
+    const storage = memory();
+    const seeds = [0, 5, 9, 20, 41, 65];
+    const hearts = [0, 3, 17, 59];
+    const old = {
+      version: 1,
+      seeds,
+      hearts,
+      sites: ['wind'],
+      finale: false,
+      position: [1, 2, 3, 0],
+    };
+    storage.data.set('solarpunk-city', JSON.stringify(old));
+    const progress = new Progress(goals);
+    expect(progress.load(storage)).toBe(true);
+    expect([progress.seeds.size, progress.hearts.size, progress.sites.size]).toEqual([6, 4, 1]);
+    // Whoever has played before keeps bicycle and glider. A house may stand at the old position.
+    expect([...progress.gear]).toEqual(['bicycle', 'glider']);
+    expect(progress.position).toBeNull();
+    const [x, z] = FIRST_CITY.hearts.slice(17 * 2, 17 * 2 + 2) as [number, number];
+    const near = [...progress.hearts].map((id) => goals.hearts[id]!);
+    expect(Math.min(...near.map((heart) => Math.hypot(heart.x - x, heart.z - z)))).toBeLessThan(90);
+    // From now on the places are stored.
+    progress.save(storage);
+    const next = new Progress(goals);
+    next.load(storage);
+    expect(next.seeds).toEqual(progress.seeds);
+    expect(next.hearts).toEqual(progress.hearts);
+  });
+
+  it('gives every old place exactly one new one', () => {
+    for (const kind of ['seeds', 'hearts'] as const) {
+      const ids = follow(pointsOf(FIRST_CITY[kind]), goals[kind]);
+      expect(new Set(ids).size).toBe(Math.min(FIRST_CITY[kind].length / 2, goals[kind].length));
+    }
+  });
+
   it('ignores broken saves', () => {
     const storage = memory();
     for (const broken of [
@@ -217,6 +255,7 @@ describe('progress', () => {
       '[]',
       '{"version":99}',
       '{"version":1,"seeds":"x","hearts":[-1,1e9]}',
+      '{"version":2,"places":{"seeds":[1],"hearts":[null,3]}}',
       '{"version":1,"puzzles":{"solar":[9,0,0,0],"clamps":"x","vine":-1}}',
     ]) {
       storage.data.set('solarpunk-city', broken);

@@ -13,6 +13,11 @@ export interface GuideState {
   finale: boolean;
   /** Site whose place the player is on, if it still waits. */
   site: SiteId | undefined;
+  /** True once the player has turned the mirrors for a while without success. */
+  puzzled: boolean;
+  /** Light crystals that were earned, and those that can be spent. */
+  riddles: number;
+  crystals: number;
   /** Whether a skyscraper stands in an awake block. */
   liftReady: boolean;
 }
@@ -25,7 +30,7 @@ export interface Objective {
 const PUZZLES: Record<SiteId, Objective> = {
   solar: {
     title: 'Solar array',
-    text: 'Turn the mirrors until the light runs from one to the next and reaches the tower.',
+    text: 'Turn the mirrors until the light runs from one to the next and reaches the tower. Each one also turns the mirror before it.',
   },
   wind: {
     title: 'Wind turbine',
@@ -45,8 +50,14 @@ const PUZZLES: Record<SiteId, Objective> = {
   },
 };
 
+const MIRROR_HELP: Objective = {
+  title: 'Think backwards',
+  text: 'Whoever follows the light undoes their own work. Set the mirror next to the tower first, and go back from there.',
+};
+
 /** The next thing worth doing. It suggests and never forces. */
 export function objective(state: GuideState): Objective | undefined {
+  if (state.site === 'solar' && state.puzzled) return MIRROR_HELP;
   if (state.site) return PUZZLES[state.site];
   if (state.finale) return undefined;
   if (state.walked < 5 && state.seeds === 0) {
@@ -85,6 +96,18 @@ export function objective(state: GuideState): Objective | undefined {
     return {
       title: 'Ride the light rings',
       text: 'Jump from the roof and glide through the rings. Each one wakes the streets below.',
+    };
+  }
+  if (state.crystals >= 2) {
+    return {
+      title: 'Crystals to spend',
+      text: 'Open the pause menu and choose what your wing, your bicycle or your garden learns.',
+    };
+  }
+  if (state.riddles === 0) {
+    return {
+      title: 'Riddles of light',
+      text: 'Three light gardens wait in the city, blue on the map. Each solved riddle gives you a crystal.',
     };
   }
   const left = 5 - state.sites.size;

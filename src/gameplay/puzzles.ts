@@ -14,22 +14,34 @@ const STEPS = [
 
 /**
  * Light chain: mirrors on a grid pass the sunbeam on. The value of a mirror is the direction in
- * which it sends the light.
+ * which it sends the light. Each mirror also turns the one before it. So whoever follows the light
+ * destroys what they have just set, and has to find out that the chain is solved from its end.
  */
 export class LightChain {
   static readonly SIZE = 7;
   readonly source = { x: 0, z: 3, direction: 0 };
   readonly target = { x: 6, z: 1 };
+  private static readonly START = [5, 3, 1, 5] as const;
   readonly mirrors = [
-    { x: 2, z: 3, turn: 0 },
+    { x: 2, z: 3, turn: 5 },
     { x: 2, z: 6, turn: 3 },
     { x: 5, z: 6, turn: 1 },
     { x: 5, z: 2, turn: 5 },
   ];
+  /** Turns since the player began. */
+  turns = 0;
 
   turn(index: number): void {
-    const mirror = this.mirrors[index];
-    if (mirror) mirror.turn = (mirror.turn + 1) % 8;
+    if (!(index in this.mirrors)) return;
+    this.turns++;
+    for (const mirror of this.mirrors.slice(Math.max(0, index - 1), index + 1)) {
+      mirror.turn = (mirror.turn + 1) % 8;
+    }
+  }
+
+  reset(): void {
+    this.turns = 0;
+    LightChain.START.forEach((turn, i) => (this.mirrors[i]!.turn = turn));
   }
 
   /** Cells that the beam passes, from the source to where it leaves the grid or hits the target. */
@@ -62,6 +74,11 @@ export class WindHead {
   readonly wind = 5;
   readonly clamps = [false, false, false];
   heading = 1;
+
+  reset(): void {
+    this.clamps.fill(false);
+    this.heading = 1;
+  }
 
   open(index: number): void {
     if (index in this.clamps) this.clamps[index] = true;
@@ -104,6 +121,10 @@ export class Sluices {
   ] as const;
   readonly gates = [0, 0, 0, 0];
 
+  reset(): void {
+    this.gates.fill(0);
+  }
+
   turn(index: number): void {
     if (index in this.gates) this.gates[index] = 1 - this.gates[index]!;
   }
@@ -140,6 +161,10 @@ export class Switches {
     ['end', 'stop'],
   ] as const;
   readonly points = [0, 0, 0, 0];
+
+  reset(): void {
+    this.points.fill(0);
+  }
 
   turn(index: number): void {
     if (index in this.points) this.points[index] = 1 - this.points[index]!;

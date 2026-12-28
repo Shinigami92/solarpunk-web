@@ -20,6 +20,7 @@ import {
 import { furnitureVolumes } from '../world/street/furniture.ts';
 import type { Quay } from '../world/architecture/quay.ts';
 import { forEachDeck, lotHeight } from '../world/greybox.ts';
+import { isStation, platformSlabs } from '../world/life/stations.ts';
 import { landmarkVolumes } from '../world/towers/landmark.ts';
 import { skybridgeVolumes } from '../world/towers/skybridge.ts';
 import { towerVolumes, type Volume } from '../world/towers/volumes.ts';
@@ -112,6 +113,7 @@ export class Physics {
   private readonly chunks = new Map<number, Collider[]>();
   private readonly trunks = new Map<number, readonly Trunk[]>();
   private readonly planted = new Map<number, Collider[]>();
+  private readonly posts = new Map<string, Collider[]>();
   private readonly plan: CityPlan;
   private readonly wish = { x: 0, y: 0, z: 0 };
   private readonly target = { x: 0, y: 0, z: 0 };
@@ -136,6 +138,18 @@ export class Physics {
   static async create(plan: CityPlan): Promise<Physics> {
     await init();
     return new Physics(plan);
+  }
+
+  /** Round posts of something that changes its shape, for example a light garden. */
+  setPosts(id: string, posts: readonly { x: number; y: number; z: number }[], radius: number) {
+    for (const collider of this.posts.get(id) ?? []) this.world.removeCollider(collider, false);
+    this.posts.set(
+      id,
+      posts.map(({ x, y, z }) =>
+        this.world.createCollider(ColliderDesc.cylinder(1, radius).setTranslation(x, y + 1, z)),
+      ),
+    );
+    this.world.step();
   }
 
   /** Loads and removes collision around a position. */
@@ -198,6 +212,7 @@ export class Physics {
     for (const item of plan.furniture) {
       if (chunkIndex(item.x) !== cx || chunkIndex(item.z) !== cz) continue;
       result.push(...furnitureVolumes(item).map(cuboid));
+      if (isStation(item)) result.push(...platformSlabs(item).map((strip) => slab(strip, 0.45)));
     }
     for (const lot of plan.lots) {
       if (lot.floors === 0 || chunkIndex(lot.x) !== cx || chunkIndex(lot.z) !== cz) continue;

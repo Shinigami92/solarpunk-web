@@ -1,4 +1,5 @@
-import { renderGroup, uniform } from 'three/tsl';
+import type { Ability } from '../gameplay/state.ts';
+import { float, renderGroup, uniform } from 'three/tsl';
 import { GPUTimer, PerspectiveCamera, Scene, WebGPURenderer } from 'three/webgpu';
 import { CONFIG } from '../config.ts';
 import { CameraRig } from '../player/camera.ts';
@@ -8,10 +9,14 @@ import { Player } from '../player/player.ts';
 import { City } from '../world/city.ts';
 import { Director } from '../gameplay/director.ts';
 import { BLOOM_RADIUS, createGoals } from '../gameplay/goals.ts';
-import { Progress, type Ability } from '../gameplay/state.ts';
 import { answer } from '../gameplay/talk.ts';
+import { LETTERS, readingTime, type Letter } from '../gameplay/story.ts';
+import { LESSONS } from '../gameplay/lessons.ts';
+import { Ride } from '../gameplay/ride.ts';
+import { POST } from '../gameplay/riddles.ts';
 import { arrivalAt } from '../gameplay/travel.ts';
 import type { Resident } from '../world/life/crowd.ts';
+import { planStations } from '../world/life/stations.ts';
 import { Atmosphere } from '../rendering/atmosphere.ts';
 import { BloomTexture } from '../rendering/bloom-texture.ts';
 import { Gear } from '../rendering/gear.ts';
@@ -22,7 +27,6 @@ import { Motion } from '../rendering/motion.ts';
 import { refreshStill, useStillObjects } from '../rendering/still.ts';
 import { CityLife } from '../rendering/life/index.ts';
 import { Movers } from '../player/movers.ts';
-import { DROPS_PER_SEED } from '../gameplay/drops.ts';
 import { DropView } from '../rendering/drops.ts';
 import { createPrepass, Pipeline } from '../rendering/pipeline.ts';
 import { Effects } from '../rendering/effects.ts';
@@ -48,6 +52,10 @@ import type { CompassMark, FrameStats, GameEvents, GameHandle, Settings } from '
 import { DayCycle } from './day.ts';
 import { createDebugApi, type DebugApi } from './debug.ts';
 import { createMapPainter } from './map.ts';
+import { goalMark } from './goal-mark.ts';
+import { riddlePlan } from './riddle-plan.ts';
+import { Beacon } from '../rendering/beacon.ts';
+import { RiddleView } from '../rendering/riddle-view.ts';
 import { BlossomSigns } from '../rendering/blossom-sign.ts';
 import { Emitter } from './events.ts';
 import { Soundscape } from './soundscape.ts';
@@ -92,6 +100,8 @@ const CALLED: Record<Resident['role'], string> = {
 const FLOWER = 'flower-';
 /** The same for restored sites. */
 const SITE = 'site-';
+/** Seconds between a restored site and the letter that lies there. */
+const LETTER_WAIT = 7;
 
 export interface GameOptions {
   debug: boolean;
@@ -127,6 +137,16 @@ export async function createGame(
   useStillObjects();
 
   onProgress({ value: 0.15, label: 'Laying out streets and canals' });
+  // A worker plans the city. In the meantime this thread paints stone, leaves and trees.
+  const painted = (async () => {
+    const surfaces = await createMaterialLibrary(renderer, {
+      size: preset.textureSize,
+      anisotropy: 8,
+    });
+    return { surfaces, growing: await createPlantLibrary(renderer, { awake: float(1) }) };
+  })();
+  // An error shows up below, where the result is needed.
+  painted.catch(() => {});
   const city = await City.create();
   onProgress({ value: 0.45, label: 'Building the ground to walk on' });
   const physics = await Physics.create(city.plan);
@@ -158,7 +178,17 @@ export async function createGame(
     },
     step: () => sound.step(player),
     mode: (mode) => sound.changeMode(mode),
+    missing: (gear) => {
+      const now = performance.now();
+      if (now - missedAt < 20000) return;
+      missedAt = now;
+      if (gear === 'bicycle') toast('No bicycle yet', 'Wake the first stone flower.');
+      else toast('No wing yet', 'It waits in the sky garden of the first skyscraper.');
+    },
   });
+  let missedAt = -Infinity;
+  /** Letters wait until the messages about the same event are gone. */
+  const letters: { letter: Letter; wait: number }[] = [];
   player.teleport(START.x, city.plan.height.sample(START.x, START.z) + 0.1, START.z);
   input.yaw = START.yaw;
   input.pitch = -0.06;
@@ -181,7 +211,7 @@ export async function createGame(
       drops.take(id);
       sound.audio.drop(streak);
       if (director.progress.drops.size === 1) {
-        toast('Sun drop', `${DROPS_PER_SEED} of them grow into a seed.`);
+        toast('Sun drop', `${director.progress.dropsPerSeed} of them grow into a seed.`);
       }
     },
     grown: () => {
@@ -197,10 +227,10 @@ export async function createGame(
     heart: ({ x, y, z }) => {
       view.refresh();
       sky.refresh();
-      effects.burst(x, y, z, BLOOM_RADIUS);
+      effects.burst(x, y, z, director.bloomRadius);
       sound.audio.plant({ x, y, z });
-      atmosphere.pulse.send(x, z, 0x7dffb8, BLOOM_RADIUS * 1.25, 2.8, 0.5);
-      life.crowd.celebrate(x, z, BLOOM_RADIUS, 38);
+      atmosphere.pulse.send(x, z, 0x7dffb8, director.bloomRadius * 1.25, 2.8, 0.5);
+      life.crowd.celebrate(x, z, director.bloomRadius, 38);
       toast('The block wakes up');
     },
     control: (control) => {
@@ -277,7 +307,49 @@ export async function createGame(
       sound.audio.finale();
       toast('The city is awake', 'Stay as long as you like.', true);
     },
+    mirror: (garden, { x, z }, solved) => {
+      riddles.update(0, x, z);
+      sound.audio.control('mirror', garden.traced.open.size, { x, y: garden.y + 1.5, z });
+      if (!solved) return;
+      const { spec, done, extra, over } = garden;
+      sound.audio.bloomFull();
+      atmosphere.pulse.send(spec.x, spec.z, 0x9fe8ff, done ? 420 : 160, done ? 6 : 3.5, 0.9);
+      effects.burst(spec.x, garden.y, spec.z, 40);
+      life.crowd.celebrate(spec.x, spec.z, 90, 40);
+      const { crystals } = director.progress;
+      if (over) toast('Nothing left to solve', `The ${spec.name} bows to you.`, true);
+      else if (extra > 0) toast('Solved', 'The garden thanks you with a seed.');
+      else if (done) toast(`${spec.name} shines`, 'Harder riddles follow, if you like.', true);
+      else toast('Light crystal', `You have ${crystals}. Open the pause menu to spend them.`);
+    },
+    helped: (garden, mirror) => {
+      if (mirror === undefined) {
+        toast('Take your time', 'The garden shows you a mirror when you have tried for a while.');
+        return;
+      }
+      const { x, z } = garden.place(garden.riddle.mirrors[mirror]!);
+      motion.spark(x, garden.y + 1.7, z, 0xffd27a, 1.4);
+      sound.audio.seed(2);
+    },
+    rearranged: ({ id, spec: { x, z } }) => {
+      setPosts(id);
+      sound.audio.control('turbine', 0, { x, y: player.position.y, z });
+    },
+    learned: () => sound.audio.seed(3),
+    lesson: (_, last) => {
+      sound.audio.seed(last ? 6 : 2);
+      if (last)
+        toast('The city is yours', 'Five sites wait for you. The compass shows the way.', true);
+    },
+    gear: (gear) => {
+      sound.audio.bloomFull();
+      const { x, y, z } = player.position;
+      motion.spark(x, y + 1.2, z, 0xffd27a, 1.6);
+      if (gear === 'bicycle') toast('A bicycle for you', 'A thankful neighbour lends you theirs.');
+      else toast('Your wing', 'It has waited up here for somebody who dares.');
+    },
     lift: () => sound.audio.tramBell(),
+    letter: (letter) => letters.push({ letter, wait: LETTER_WAIT }),
     travel: ({ x, z }) => {
       const here = DISTRICTS.find((d) => Math.hypot(d.x - x, d.z - z) < d.square * 1.5)?.id;
       events.emit(
@@ -286,7 +358,23 @@ export async function createGame(
       );
     },
   });
+  /** Pieces of a light garden stop the player. Nobody may stand where a new one grows. */
+  const setPosts = (id: string): void => {
+    const garden = director.gardens.list.find((other) => other.id === id)!;
+    const posts = garden.posts();
+    physics.setPosts(id, posts, POST);
+    const { x, y, z } = player.position;
+    for (const post of posts) {
+      const dx = x - post.x;
+      const dz = z - post.z;
+      const distance = Math.hypot(dx, dz);
+      if (distance > 0.9 || Math.abs(y - post.y) > 2) continue;
+      const share = distance > 0.01 ? 0.95 / distance - 1 : 0;
+      player.shift(distance > 0.01 ? dx * share : 0.95, 0, dz * share);
+    }
+  };
   const day = new DayCycle();
+  let { time } = options.settings;
   const saved = director.restore();
   const sound = new Soundscape(city.plan, director);
   if (director.progress.finale) day.finish(true);
@@ -298,13 +386,12 @@ export async function createGame(
   const bloom = new BloomTexture(director.bloom);
   // Even the sleeping city is green. Its bloom adds flowers, growth and light.
   const awake = bloom.node().mul(0.52).add(0.48);
-  onProgress({ value: 0.48, label: 'Weaving stone, glass and moss' });
+  onProgress({ value: 0.48, label: 'Weaving stone, leaves and moss' });
+  city.request(player.position.x, player.position.z, START_CHUNKS);
   /** The light lines of all towers glow by day once the solar array runs. */
   const gridPower = uniform(director.progress.sites.has('solar') ? 1 : 0).setGroup(renderGroup);
-  const surfaces = await createMaterialLibrary(renderer, {
-    size: preset.textureSize,
-    anisotropy: 8,
-  });
+  const { surfaces, growing } = await painted;
+  const library = { ...growing, awake };
   const fields = createFieldTexture(city.plan);
   const greens = createGreenTexture(city.plan);
   city.setMaterials({
@@ -317,8 +404,6 @@ export async function createGame(
     }),
     structures: surfaces.createSurfaceMaterial({ awake, dusk: atmosphere.dusk, power: gridPower }),
   });
-  onProgress({ value: 0.52, label: 'Growing trees and meadows' });
-  const library = await createPlantLibrary(renderer, { awake });
   const plants = new PlantField(library, { detail: preset.plants });
   const grass = new GrassField(renderer, city.plan, {
     awake,
@@ -337,6 +422,8 @@ export async function createGame(
   const view = new GoalView(director);
   const effects = new Effects(fields, (place) => bloom.at(place), atmosphere.dusk, goals.seeds);
   for (const id of director.progress.seeds) effects.hideSeed(id);
+  const riddles = new RiddleView(director.gardens);
+  for (const { id } of director.gardens.list) setPosts(id);
   const sky = new SkyLife(director, fields, atmosphere.dusk);
   const signs = new BlossomSigns(city.plan, atmosphere.dusk);
   signs.show(director.progress.fullDistricts, true);
@@ -360,7 +447,22 @@ export async function createGame(
     dusk: atmosphere.dusk,
     amount: preset.life,
   });
+  life.birds.onScare = (place, count) => sound.audio.flutter(place, count);
   const movers = new Movers(physics, life.vehicles);
+  const ride = new Ride(
+    life.trams,
+    planStations(city.plan),
+    player,
+    (x, z) => physics.surround(x, z),
+    {
+      tram: (event, _place, inside) => {
+        if (event === 'close' || (event === 'depart' && !inside)) sound.audio.tramBell();
+      },
+      next: (name, arrived) => toast(arrived ? name : `Next stop: ${name}`),
+      footstep: () => sound.audio.footstep('wood', 0.35),
+    },
+  );
+  player.cabin = ride;
   // Every tram has three sections. The one in the middle carries the sound.
   sound.follow(life.vehicles.filter(({ kind }, i) => kind === 'tram' && i % 3 === 1));
   /** Trams start to run when their site is restored. */
@@ -369,7 +471,8 @@ export async function createGame(
   scene.add(life.group);
   const prepass = createPrepass(scene, camera);
   const water = createWater(atmosphere, { steps: 26, depth: prepass.depth as never, awake });
-  scene.add(view.group, water);
+  const beacon = new Beacon();
+  scene.add(view.group, riddles.group, beacon.group, water);
   const off = new URLSearchParams(window.location.search).get('off')?.split(',') ?? [];
   const pipeline = new Pipeline(renderer, scene, camera, prepass, atmosphere, {
     occlusion: preset.occlusion && !off.includes('occlusion'),
@@ -461,20 +564,36 @@ export async function createGame(
 
   const publishHud = (now: number): void => {
     if (!running) return;
-    const marks: CompassMark[] = director.hints().map(({ kind, x, z, distance }) => {
-      const { x: px, z: pz } = player.position;
+    const { lessons, lessonGoal } = director;
+    const { x: px, y: py, z: pz } = player.position;
+    // One goal is enough while the player learns.
+    const hints: { kind: string; x: number; z: number; distance: number }[] = lessons.finished
+      ? director.hints()
+      : lessonGoal
+        ? [
+            {
+              kind: 'goal',
+              ...lessonGoal,
+              distance: Math.hypot(lessonGoal.x - px, lessonGoal.z - pz),
+            },
+          ]
+        : [];
+    const marks: CompassMark[] = hints.map(({ kind, x, z, distance }) => {
       const angle = input.yaw - Math.atan2(px - x, pz - z);
       return { kind, distance, bearing: Math.atan2(Math.sin(angle), Math.cos(angle)) };
     });
-    events.emit('compass', { yaw: input.yaw, marks });
+    events.emit('compass', { yaw: input.yaw, marks, goal: goalMark(camera, lessonGoal, py) });
     if (now - hudAt < 100) return;
     hudAt = now;
     const { progress, target } = director;
-    const prompt = director.prompt || (resident?.talk === 0 ? 'Say hello' : '');
+    const guide = ride.inside ? ride.prompt : director.prompt || ride.prompt;
+    const prompt = guide || (resident?.talk === 0 ? 'Say hello' : '');
     const passive =
+      (guide === ride.prompt && guide !== '' && !ride.usable) ||
       (target && !('site' in target) && progress.carried === 0) ||
       (target && 'site' in target && target.id === 'wind-3' && !director.wind.free) ||
       (target && 'site' in target && target.site === 'tower' && !director.liftRuns(target.index));
+    const riddle = riddlePlan(director, input.yaw);
     const next = {
       prompt,
       usable: !passive,
@@ -492,7 +611,20 @@ export async function createGame(
         time: director.run.seconds.toFixed(1),
       },
       climbed: Math.floor(player.climbed),
-      objective: director.objective,
+      // The plan of a light garden brings its own hint.
+      objective: riddle || !lessons.finished ? undefined : director.objective,
+      lesson: lessons.current && {
+        id: lessons.current.id,
+        title: lessons.current.title,
+        text: lessons.current.text,
+        keys: [...lessons.current.keys],
+        progress: Math.round(lessons.progress * 50) / 50,
+        step: lessons.step,
+        steps: LESSONS.length,
+      },
+      device: input.device,
+      crystals: progress.crystals,
+      riddle,
     };
     const key = JSON.stringify(next);
     if (key === hudKey) return;
@@ -539,19 +671,20 @@ export async function createGame(
     if (director.progress.sites.has('tram')) power = Math.min(1, power + step / 6);
     life.update(camera, player.position, step, power, (x, z) => director.bloom.at(x, z));
     if (running) input.yaw += movers.update(player);
+    if (running) input.yaw += ride.update(step, director.progress.sites.has('tram'));
     if (movers.riding === 'airship' && !passenger) {
       passenger = true;
       toast('Passenger of a sky whale', 'It circles above the city. Enjoy the view.', true);
     }
 
-    const free = !director.target && player.grounded && player.mode === 'walk';
+    const free = !ride.inside && !director.target && player.grounded && player.mode === 'walk';
     resident = free ? life.crowd.inFront(player.position, input.yaw) : undefined;
     const { steps, alpha } = stepper.advance(running ? delta / 1000 : 0);
     for (let i = 0; i < steps; i++) {
       const intent = input.poll(CONFIG.loop.step);
       if (debug?.frozen) continue;
       player.step(CONFIG.loop.step, intent, input.yaw, input.pitch);
-      director.step(CONFIG.loop.step, intent.interact, intent.sense, input.yaw);
+      director.step(CONFIG.loop.step, intent.interact && !ride.inside, intent.sense, input.yaw);
       if (intent.interact && resident && resident.talk === 0) talk(resident);
     }
     rig.update(player, alpha, input.yaw, input.pitch, Math.min(delta / 1000, 0.1));
@@ -574,10 +707,24 @@ export async function createGame(
     signs.update(running ? Math.min(delta / 1000, 0.1) : 0);
     effects.update(Math.min(delta / 1000, 0.1));
     view.update(running ? Math.min(delta / 1000, 0.1) : 0, camera.position.x, camera.position.z);
+    const { target } = director;
+    riddles.update(
+      running ? Math.min(delta / 1000, 0.1) : 0,
+      camera.position.x,
+      camera.position.z,
+      target && 'site' in target && target.site === 'riddle' ? target.id : '',
+    );
+    beacon.update(running ? delta / 1000 : 0, director.lessonGoal, player.position);
     publishHud(now);
+    if (letters[0] && (letters[0].wait -= step) <= 0) {
+      const { id, title, text, where } = letters.shift()!.letter;
+      if (letters[0]) letters[0].wait = readingTime({ text });
+      events.emit('letter', { id, title, text, where });
+    }
     const dusk = day.update(
       running ? Math.min(delta / 1000, 0.1) : 0,
       director.progress.sites.size,
+      time,
     );
     atmosphere.setDusk(forcedDusk ?? dusk);
     atmosphere.update(camera);
@@ -642,7 +789,10 @@ export async function createGame(
     sound.audio.resume();
   };
   input.onPause = pause;
-  input.onMap = () => events.emit('map', undefined);
+  input.onMap = () => {
+    director.lessons.practice.maps++;
+    events.emit('map', undefined);
+  };
   let told = false;
   input.onLockFailed = () => {
     if (told) return;
@@ -670,10 +820,15 @@ export async function createGame(
   onProgress({ value: 1, label: 'Ready' });
 
   if (options.debug) {
+    // Tests and pictures need everything at once. `&lessons` starts like a new player.
+    if (!new URLSearchParams(window.location.search).has('lessons')) director.skipLessons();
     debug = createDebugApi({
+      scene,
+      triangles: () => renderer.info.render.triangles,
       input,
       player,
       director,
+      ride,
       start: resume,
       ground: (x, z) => city.plan.height.sample(x, z),
       stats: () => stats,
@@ -686,6 +841,7 @@ export async function createGame(
       release: () => sky.release(),
       vehicles: life.vehicles,
       people: () => life.actors.where(),
+      birds: () => life.birds.birds,
       audio: sound.audio,
     });
     window.debugGame = debug;
@@ -698,6 +854,7 @@ export async function createGame(
     resume,
     apply(settings) {
       const { sensitivity, invertY, fov, reducedMotion, volume, music } = settings;
+      ({ time } = settings);
       sound.audio.setVolume(volume);
       sound.audio.setMusic(music);
       const next = qualityOf(settings);
@@ -718,6 +875,21 @@ export async function createGame(
       rig.reducedMotion = reducedMotion;
     },
     openMap: () => createMapPainter(city.plan, director, input.yaw),
+    skills: () => ({
+      crystals: director.progress.crystals,
+      taken: [...director.progress.skills],
+    }),
+    learn: (skill) => director.learn(skill),
+    letters: () =>
+      LETTERS.map(({ id, title, text, where }) => ({
+        id,
+        title,
+        text: director.hasLetter(id) ? text : '',
+        where,
+      })),
+    learning: () => !director.lessons.finished,
+    skipLessons: () => director.skipLessons(),
+    repeatLessons: () => director.repeatLessons(),
     visited: () => [
       ...SITES.filter(({ id }) => director.progress.sites.has(id)).map(({ id, name, x, z }) => ({
         id: `${SITE}${id}`,
@@ -756,7 +928,25 @@ export async function createGame(
       rig.cut();
     },
     hasSave: () => saved,
-    resetSave: () => Progress.clear(window.localStorage),
+    startOver() {
+      director.reset();
+      letters.length = 0;
+      player.teleport(START.x, city.plan.height.sample(START.x, START.z) + 0.1, START.z);
+      input.yaw = START.yaw;
+      input.pitch = -0.06;
+      for (const { id } of director.gardens.list) setPosts(id);
+      day.reset();
+      gridPower.value = power = talks = 0;
+      passenger = false;
+      sound.audio.setSites(0);
+      effects.showSeeds();
+      drops.reset();
+      signs.show([], true);
+      view.refresh(true);
+      sky.reset();
+      rig.cut();
+      intro = 1;
+    },
     dispose() {
       window.removeEventListener('resize', resize);
       document.removeEventListener('visibilitychange', onVisibility);

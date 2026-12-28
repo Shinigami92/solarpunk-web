@@ -1,7 +1,19 @@
-import { SITES, type DistrictId, type SiteId } from '../world/plan/layout.ts';
-import { DISTRICTS } from '../world/plan/layout.ts';
-import { DROPS_PER_SEED } from './drops.ts';
+import {
+  DISTRICTS,
+  LIGHT_GARDENS,
+  SITES,
+  type DistrictId,
+  type GardenId,
+  type SiteId,
+} from '../world/plan/layout.ts';
+import { DROPS_PER_SEED, QUICK_DROPS } from './drops.ts';
+import { MAIN_LEVELS } from './gardens.ts';
 import type { Goals } from './goals.ts';
+import { Journey } from './journey.ts';
+import { LESSONS, NOTHING, type Gear, type LessonSave, type Since } from './lessons.ts';
+import { FIRST_CITY, follow, pointsOf } from './moved.ts';
+import type { GardenSave } from './riddles.ts';
+import { costOf, isSkill, offer, type SkillId } from './skills.ts';
 
 export type Ability = 'sense' | 'updrafts' | 'vines' | 'lifts' | 'tram';
 
@@ -13,13 +25,16 @@ export const ABILITY_OF: Record<SiteId, Ability> = {
   tram: 'tram',
 };
 
-const VERSION = 1;
+const VERSION = 2;
 const KEY = 'solarpunk-city';
 
 export interface SaveData {
   version: number;
-  seeds: number[];
-  hearts: number[];
+  /** The first version stored the numbers of seeds and flowers. */
+  seeds?: number[];
+  hearts?: number[];
+  /** Pairs of x and z, so that a save survives a change of the city. */
+  places?: { seeds: number[]; hearts: number[] };
   sites: SiteId[];
   /** Sky rings that were flown through. Older saves don't have them. */
   rings?: number[];
@@ -31,6 +46,14 @@ export interface SaveData {
   learned?: { glided: number; lifts: number };
   /** Puzzles that were begun. */
   puzzles?: PuzzleState;
+  /** Levels that were solved in the light gardens, and the mirrors of the next one. */
+  gardens?: Partial<Record<GardenId, GardenSave>>;
+  skills?: SkillId[];
+  /** Bicycle and glider. Older saves don't have this and own both. */
+  gear?: Gear[];
+  lessons?: LessonSave;
+  /** The way through the city, see `Journey`. */
+  journey?: number[];
   finale: boolean;
   position: [x: number, y: number, z: number, yaw: number] | null;
 }
@@ -66,6 +89,30 @@ const numbers = (value: unknown, limit: number): number[] =>
     ? [...new Set(value.filter((n) => Number.isInteger(n) && n >= 0 && n < limit))]
     : [];
 
+function lessonState(value: unknown): LessonSave | undefined {
+  const { step, since } = (value ?? {}) as Partial<LessonSave>;
+  if (!Number.isInteger(step) || step! < 0 || step! > LESSONS.length) return undefined;
+  const count = (key: keyof Since): number => {
+    const number = since?.[key];
+    return Number.isInteger(number) && number! >= 0 ? number! : 0;
+  };
+  return {
+    step: step!,
+    since: {
+      seeds: count('seeds'),
+      hearts: count('hearts'),
+      lifts: count('lifts'),
+      rings: count('rings'),
+    },
+  };
+}
+
+function gardenState(value: unknown): GardenSave | undefined {
+  const { solved, turns } = (value ?? {}) as Partial<GardenSave>;
+  if (!Number.isInteger(solved) || solved! < 0 || solved! > 100) return undefined;
+  return { solved: solved!, turns: positions(turns, (turns ?? []).length, 2) ?? [] };
+}
+
 /** How far the puzzles are, as the positions of all their parts. */
 export interface PuzzleState {
   solar: number[];
@@ -87,6 +134,11 @@ export class Progress {
   readonly learned = { glided: 0, lifts: 0 };
   finale = false;
   puzzles: PuzzleState | undefined;
+  gardens: Partial<Record<GardenId, GardenSave>> = {};
+  readonly skills = new Set<SkillId>();
+  readonly gear = new Set<Gear>();
+  lessons: LessonSave = { step: 0, since: NOTHING };
+  readonly journey = new Journey();
   position: SaveData['position'] = null;
   private readonly goals: Goals;
 
@@ -96,17 +148,42 @@ export class Progress {
 
   /** Seeds in the bag. */
   get carried(): number {
-    return this.seeds.size + this.grown - this.hearts.size;
+    return this.seeds.size + this.grown + this.thanks - this.hearts.size;
+  }
+
+  /** Sun drops that a seed needs. */
+  get dropsPerSeed(): number {
+    return this.skills.has('growth') ? QUICK_DROPS : DROPS_PER_SEED;
   }
 
   /** Seeds that grew from sun drops. */
   get grown(): number {
-    return Math.floor(this.drops.size / DROPS_PER_SEED);
+    return Math.floor(this.drops.size / this.dropsPerSeed);
+  }
+
+  /** Seeds that the light gardens gave for riddles beyond the crystals. */
+  get thanks(): number {
+    return this.riddles((solved) => Math.max(0, solved - MAIN_LEVELS));
+  }
+
+  private riddles(count: (solved: number) => number): number {
+    return Object.values(this.gardens).reduce((sum, { solved }) => sum + count(solved), 0);
+  }
+
+  /** Light crystals that were not spent yet. */
+  get crystals(): number {
+    return this.riddles((solved) => Math.min(solved, MAIN_LEVELS)) - costOf(this.skills);
+  }
+
+  learn(skill: SkillId): boolean {
+    if (offer(skill, this.skills, this.crystals) !== 'free') return false;
+    this.skills.add(skill);
+    return true;
   }
 
   /** How far the next one has grown, from 0 to 1. */
   get growth(): number {
-    return (this.drops.size % DROPS_PER_SEED) / DROPS_PER_SEED;
+    return (this.drops.size % this.dropsPerSeed) / this.dropsPerSeed;
   }
 
   has(ability: Ability): boolean {
@@ -145,17 +222,41 @@ export class Progress {
     return DISTRICTS.filter(({ id }) => this.bloom(id) === 1).map(({ id }) => id);
   }
 
+  /** Forgets everything. The sets stay the same objects, because the player shares some of them. */
+  clear(): void {
+    const { seeds, hearts, sites, rings, drops, best, skills, gear, learned } = this;
+    for (const all of [seeds, hearts, sites, rings, drops, best, skills, gear]) all.clear();
+    learned.glided = learned.lifts = 0;
+    this.finale = false;
+    this.puzzles = undefined;
+    this.gardens = {};
+    this.lessons = { step: 0, since: NOTHING };
+    this.journey.clear();
+    this.position = null;
+  }
+
+  private placesOf(ids: Set<number>, places: readonly { x: number; z: number }[]): number[] {
+    return [...ids].flatMap((id) => [Math.round(places[id]!.x), Math.round(places[id]!.z)]);
+  }
+
   save(storage: Storage): boolean {
     const data: SaveData = {
       version: VERSION,
-      seeds: [...this.seeds],
-      hearts: [...this.hearts],
+      places: {
+        seeds: this.placesOf(this.seeds, this.goals.seeds),
+        hearts: this.placesOf(this.hearts, this.goals.hearts),
+      },
       sites: [...this.sites],
       rings: [...this.rings],
       drops: [...this.drops],
       best: [...this.best],
       learned: this.learned,
       ...(this.puzzles && { puzzles: this.puzzles }),
+      gardens: this.gardens,
+      skills: [...this.skills],
+      gear: [...this.gear],
+      lessons: this.lessons,
+      journey: this.journey.save(),
       finale: this.finale,
       position: this.position,
     };
@@ -172,10 +273,24 @@ export class Progress {
   load(storage: Storage): boolean {
     try {
       const data = JSON.parse(storage.getItem(KEY) ?? 'null') as Partial<SaveData> | null;
-      if (data?.version !== VERSION) return false;
-      for (const seed of numbers(data.seeds, this.goals.seeds.length)) this.seeds.add(seed);
+      if (data?.version !== VERSION && data?.version !== 1) return false;
+      const { seeds, hearts } = this.goals;
+      const old = data.version === 1;
+      const read = (kind: 'seeds' | 'hearts'): ReturnType<typeof pointsOf> => {
+        if (!old) return pointsOf(data.places?.[kind]);
+        const places = pointsOf(FIRST_CITY[kind]);
+        return numbers(data[kind], places.length).map((id) => places[id]!);
+      };
+      for (const { id } of LIGHT_GARDENS) {
+        const garden = gardenState(data.gardens?.[id]);
+        if (garden) this.gardens[id] = garden;
+      }
+      for (const skill of Array.isArray(data.skills) ? data.skills : []) {
+        if (isSkill(skill)) this.learn(skill);
+      }
+      for (const seed of follow(read('seeds'), seeds)) this.seeds.add(seed);
       for (const drop of numbers(data.drops, 20000)) this.drops.add(drop);
-      for (const heart of numbers(data.hearts, this.goals.hearts.length)) {
+      for (const heart of follow(read('hearts'), hearts)) {
         if (this.carried > 0) this.hearts.add(heart);
       }
       for (const { id } of SITES) if (data.sites?.includes(id)) this.sites.add(id);
@@ -191,10 +306,34 @@ export class Progress {
         const value = data.learned?.[key];
         if (typeof value === 'number' && Number.isFinite(value)) this.learned[key] = value;
       }
+      if (Array.isArray(data.gear)) {
+        for (const gear of ['bicycle', 'glider'] as const) {
+          if (data.gear.includes(gear)) this.gear.add(gear);
+        }
+        this.lessons = lessonState(data.lessons) ?? this.lessons;
+      } else {
+        // Whoever has played before knows everything and keeps bicycle and glider.
+        this.gear.add('bicycle').add('glider');
+        this.lessons = { step: LESSONS.length, since: NOTHING };
+      }
+      this.journey.load(data.journey);
       this.puzzles = puzzleState(data.puzzles);
       this.finale = data.finale === true && this.sites.size === SITES.length;
       const { position } = data;
-      if (Array.isArray(position) && position.length === 4 && position.every(Number.isFinite)) {
+      // In a city that has changed, a house may stand today where the player was.
+      const known = new Set(
+        [...seeds, ...hearts].map(({ x, z }) => `${Math.round(x)} ${Math.round(z)}`),
+      );
+      const same = [...read('seeds'), ...read('hearts')].every(({ x, z }) =>
+        known.has(`${x} ${z}`),
+      );
+      if (
+        !old &&
+        same &&
+        Array.isArray(position) &&
+        position.length === 4 &&
+        position.every(Number.isFinite)
+      ) {
         this.position = position;
       }
       return true;

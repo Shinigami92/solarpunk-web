@@ -48,7 +48,8 @@ function solveSites({ director, at }: ReturnType<typeof setup>): void {
     const turns = [0, 1, 2, 3].map((i) => Math.floor(code / 8 ** i) % 8);
     turns.forEach((turn, i) => (puzzle.mirrors[i]!.turn = turn));
     if (!puzzle.trace().solved) continue;
-    for (const [i, turn] of turns.entries()) {
+    // Each mirror also turns the one before it, so the last one comes first.
+    for (const [i, turn] of [...turns.entries()].toReversed()) {
       while (director.solar.mirrors[i]!.turn !== turn) {
         press(`solar-${i}`);
         if (director.progress.sites.has('solar')) break outer;
@@ -73,6 +74,7 @@ describe('director', () => {
       const [c, s] = [0.86, 0.51];
       const from = { x: x - c * 33 - s * aside, z: z - s * 33 + c * aside };
       const yaw = Math.atan2(-c, -s);
+      director.progress.gear.add('glider');
       player.teleport(from.x, plan.height.sample(from.x, from.z) + 0.1, from.z);
       let top = -Infinity;
       for (let i = 0; i < 60 * 6; i++) {

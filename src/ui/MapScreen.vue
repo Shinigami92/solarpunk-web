@@ -2,11 +2,14 @@
 import { useDevicePixelRatio, useElementSize, useEventListener } from '@vueuse/core';
 import { computed, onBeforeUnmount, ref, shallowRef, useTemplateRef, watch } from 'vue';
 import type { Destination, GameHandle, MapView, VisitedPlace } from '../core/bridge.ts';
+import { storeToRefs } from 'pinia';
 import { clampView } from '../core/map.ts';
+import { useSettings } from './settings.ts';
 
 const props = defineProps<{ game: GameHandle; destinations: Destination[] }>();
 const emit = defineEmits<{ close: []; travel: [id: string] }>();
 
+const { values: settings } = storeToRefs(useSettings());
 const canvas = useTemplateRef<HTMLCanvasElement>('canvas');
 const { width } = useElementSize(canvas);
 const { pixelRatio } = useDevicePixelRatio();
@@ -22,10 +25,12 @@ let frame = 0;
 let settle = 0;
 function draw(sharp: boolean): void {
   const context = canvas.value?.getContext('2d');
-  if (context && size.value > 0) paint(context, size.value, view.value, sharp);
+  if (context && size.value > 0) {
+    paint(context, size.value, view.value, sharp, settings.value.showWay);
+  }
 }
 watch(
-  [view, size],
+  [view, size, () => settings.value.showWay],
   () => {
     window.cancelAnimationFrame(frame);
     window.clearTimeout(settle);
@@ -133,13 +138,21 @@ useEventListener(window, 'keydown', ({ key, metaKey, ctrlKey }) => {
         <h2>Your city</h2>
         <p>
           Green dots bloom already. White dots wait for a seed, and the large golden ones mark the
-          five sites. The pale blocks are skyscrapers with a lift.
+          five sites. Blue diamonds are light gardens with riddles, and the pale blocks are
+          skyscrapers with a lift.
         </p>
         <p>Scroll or pinch to zoom, drag to move.</p>
         <p v-if="visited.length > 0" class="aim">
           {{ aim ? `Travel here: ${aim.name}` : 'Click a green dot to travel there.' }}
         </p>
       </template>
+      <label class="way">
+        <input v-model="settings.showWay" type="checkbox" />
+        <span>
+          Show my way: <i>on foot</i>, <i class="way--ride">by bicycle</i>,
+          <i class="way--glide">in the air</i> and <i class="way--swim">in the water</i>
+        </span>
+      </label>
       <button type="button" autofocus @click="$emit('close')">Back to the city</button>
     </aside>
   </main>

@@ -5,6 +5,9 @@ import type { CityPlan } from '../world/plan/plan.ts';
 
 const VIEW = HALF + 30;
 
+/** Colours of the way on foot, by bicycle, with the wing and in the water. */
+const WAY = ['#ffe9b8', '#ffb35c', '#ff9ad5', '#7fd8ff'] as const;
+
 /** Side of the picture of the ground, in pixels. */
 const GROUND = 900;
 
@@ -57,7 +60,7 @@ export function createMapPainter(plan: CityPlan, director: Director, yaw: number
   const ground = new OffscreenCanvas(GROUND, GROUND);
   const paint = ground.getContext('2d');
   let drawn: MapView | undefined;
-  return (context, size, view, sharp) => {
+  return (context, size, view, sharp, showWay) => {
     if (paint && (sharp || !drawn)) {
       paintGround(paint, plan, director, view);
       drawn = { ...view };
@@ -71,7 +74,7 @@ export function createMapPainter(plan: CityPlan, director: Director, yaw: number
       const top = size / 2 + (drawn.z - view.z) * pixels - side / 2;
       context.drawImage(ground, left, top, side, side);
     }
-    drawCity(context, size, plan, director, yaw, view);
+    drawCity(context, size, plan, director, yaw, view, showWay);
   };
 }
 
@@ -82,6 +85,7 @@ function drawCity(
   director: Director,
   yaw: number,
   view: MapView,
+  showWay: boolean,
 ): void {
   const scale = (size * view.zoom) / (2 * VIEW);
   const atX = (x: number): number => (x - view.x) * scale + size / 2;
@@ -104,6 +108,31 @@ function drawCity(
   }
 
   const { goals, progress, player } = director.forMap();
+  if (showWay) {
+    context.lineCap = context.lineJoin = 'round';
+    const legs = progress.journey.legs();
+    // The last point may lie a few metres behind the player.
+    const last = legs.at(-1)?.points;
+    const end = last?.at(-1);
+    if (last && end && Math.hypot(end[0] - player.x, end[1] - player.z) < 40) {
+      last.push([player.x, player.z]);
+    }
+    for (const dark of [true, false]) {
+      for (const { travel, points } of legs) {
+        context.beginPath();
+        points.forEach(([x, z], i) => {
+          if (i === 0) context.moveTo(atX(x), atZ(z));
+          else context.lineTo(atX(x), atZ(z));
+        });
+        context.lineWidth = (dark ? 4 : 1.9) * unit;
+        context.strokeStyle = dark ? 'rgb(9 24 26 / 45%)' : WAY[travel];
+        // The way through the air is dashed, because it doesn't follow the streets.
+        context.setLineDash(travel === 2 && !dark ? [7 * unit, 4 * unit] : []);
+        context.stroke();
+      }
+    }
+    context.setLineDash([]);
+  }
   const dot = (x: number, z: number, radius: number, fill: string, stroke = '#0c2224'): void => {
     context.beginPath();
     context.arc(atX(x), atZ(z), radius * unit, 0, Math.PI * 2);
@@ -118,6 +147,20 @@ function drawCity(
     else dot(x, z, 3.5, '#fffdf6');
   }
   for (const { id, x, z } of SITES) dot(x, z, 8, progress.sites.has(id) ? '#4fe0a0' : '#ffc04d');
+
+  for (const { spec, done } of director.gardens.list) {
+    const [x, y] = [atX(spec.x), atZ(spec.z)];
+    const r = 8.5 * unit;
+    context.beginPath();
+    context.moveTo(x, y - r);
+    context.lineTo(x + r * 0.72, y);
+    context.lineTo(x, y + r);
+    context.lineTo(x - r * 0.72, y);
+    context.closePath();
+    context.fillStyle = done ? '#4fe0a0' : '#8fe6ff';
+    context.fill();
+    context.stroke();
+  }
 
   context.textAlign = 'center';
   context.lineWidth = 4 * unit;

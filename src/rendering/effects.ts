@@ -225,6 +225,12 @@ export class Effects {
     this.beams.needsUpdate = true;
   }
 
+  /** All seeds can be found again. */
+  showSeeds(): void {
+    for (let id = 0; id < this.beams.count; id++) this.beams.setW(id, 1);
+    this.beams.needsUpdate = true;
+  }
+
   burst(x: number, y: number, z: number, reach: number): void {
     const burst = this.bursts[this.next++ % this.bursts.length]!;
     burst.origin.value.set(x, y, z);

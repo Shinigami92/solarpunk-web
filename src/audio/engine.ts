@@ -286,6 +286,13 @@ export class AudioEngine {
     this.effect('step-stone', 0.09, 0.2, 0.85);
   }
 
+  /** Small birds take off. */
+  flutter(place: Place, count: number): void {
+    for (let i = 0; i < Math.min(3, count); i++) {
+      this.effect('cloth-close', 0.1, 0.12, 1.7 + i * 0.25, place);
+    }
+  }
+
   bicycleBell(): void {
     this.effect('bicycle-bell', 0.17, 0.35);
   }

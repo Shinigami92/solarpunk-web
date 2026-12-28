@@ -88,6 +88,13 @@ export class DropView {
     this.taken.needsUpdate = true;
   }
 
+  /** All drops are back. */
+  reset(): void {
+    (this.taken.array as Float32Array).fill(NEVER);
+    this.taken.clearUpdateRanges();
+    this.taken.needsUpdate = true;
+  }
+
   update(delta: number): void {
     this.time.value += delta;
   }

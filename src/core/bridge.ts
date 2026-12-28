@@ -35,6 +35,73 @@ export interface HudState {
   climbed: number;
   /** The next thing worth doing. */
   objective: { title: string; text: string } | undefined;
+  /** What the player learns at this moment. */
+  lesson: LessonCard | undefined;
+  /** The input that was used last. Hints name its buttons. */
+  device: 'keyboard' | 'gamepad';
+  /** Light crystals that can be spent on skills. */
+  crystals: number;
+  /** Plan of the light garden that the player is in. */
+  riddle: RiddlePlan | undefined;
+}
+
+export interface LessonCard {
+  id: string;
+  title: string;
+  text: string;
+  /** Names of actions, see `KEY_NAMES` of the interface. */
+  keys: string[];
+  /** From 0 to 1. */
+  progress: number;
+  step: number;
+  steps: number;
+}
+
+/** The goal of a lesson on the screen. Both shares go from -1 to 1, up and right are positive. */
+export interface GoalMark {
+  x: number;
+  y: number;
+  /** False behind the player or outside of the picture. Then `x` and `y` lie on the edge. */
+  visible: boolean;
+  distance: number;
+}
+
+/** A light garden from above. Cells count from 0, north is up. */
+export interface RiddlePlan {
+  name: string;
+  level: number;
+  levels: number;
+  /** Number of the riddle beyond the crystals, or 0 before that. */
+  extra: number;
+  extras: number;
+  hint: string;
+  /** The garden would show a mirror now. */
+  helps: boolean;
+  solved: boolean;
+  size: number;
+  pieces: {
+    kind: string;
+    x: number;
+    z: number;
+    /** 0 is `/` and 1 is `\`. */
+    turn: number;
+    /** Bits: red 1, green 2, blue 4. */
+    color: number;
+    way: number;
+    /** Number of the sign that connects pieces, or -1. */
+    sign: number;
+    lit: boolean;
+    /** The garden shows that this mirror has to turn. */
+    hinted: boolean;
+    target: boolean;
+  }[];
+  rays: { x: number; z: number; axis: number; color: number }[];
+  player: { x: number; z: number; yaw: number };
+}
+
+export interface SkillState {
+  crystals: number;
+  taken: string[];
 }
 
 export interface CompassMark {
@@ -88,6 +155,10 @@ export interface Settings {
   autoResolution: boolean;
   showFps: boolean;
   reducedMotion: boolean;
+  /** `story` moves towards evening with every site, `cycle` lets day and night take turns. */
+  time: 'story' | 'cycle' | 'day' | 'evening';
+  /** Draws the way of the player on the map. */
+  showWay: boolean;
 }
 
 /** Part of the city that the map shows. */
@@ -108,6 +179,7 @@ export type MapPainter = (
   size: number,
   view: MapView,
   sharp: boolean,
+  showWay: boolean,
 ) => void;
 
 /** A place on the map that the player can travel to. */
@@ -121,16 +193,26 @@ export interface Destination {
   name: string;
 }
 
+export interface LetterView {
+  id: string;
+  title: string;
+  /** Empty as long as nobody has found it. */
+  text: string;
+  where: string;
+}
+
 export interface GameEvents {
   hud: HudState;
   /** Sent on every frame. Listeners must not turn it into reactive state. */
-  compass: { yaw: number; marks: CompassMark[] };
+  compass: { yaw: number; marks: CompassMark[]; goal: GoalMark | undefined };
   toast: Toast;
   /** The player wants to see the map or stands at a tram stop. */
   map: undefined;
   travel: Destination[];
   progress: { value: number; label: string };
   stats: FrameStats;
+  /** The player has found a letter of the last gardener. */
+  letter: LetterView;
   /** Pointer lock ended or the tab was hidden. */
   paused: undefined;
   deviceLost: { message: string };
@@ -145,10 +227,20 @@ export interface GameCommands {
   openMap(): MapPainter;
   /** Restored sites and blooming flowers. The player can go back to them at any time. */
   visited(): VisitedPlace[];
+  skills(): SkillState;
+  /** Spends light crystals. Returns false when there are too few, or a skill before it is missing. */
+  learn(skill: string): boolean;
+  /** All letters, found or not. */
+  letters(): LetterView[];
+  /** Whether the first lessons still go on. */
+  learning(): boolean;
+  skipLessons(): void;
+  repeatLessons(): void;
   travelTo(id: string): void;
   hasSave(): boolean;
   /** Deletes the progress. The page has to be loaded again afterwards. */
-  resetSave(): void;
+  /** Begins a new game in the same city. */
+  startOver(): void;
   dispose(): void;
 }
 

@@ -51,6 +51,8 @@ export class Input {
     bicycle: false,
     sense: false,
   };
+  /** What the player has used last, so that hints name the right buttons. */
+  device: 'keyboard' | 'gamepad' = 'keyboard';
   yaw = 0;
   pitch = 0;
   sensitivity = 1;
@@ -112,6 +114,7 @@ export class Input {
 
   private onKey(event: KeyboardEvent): void {
     if (!this.active) return;
+    this.device = 'keyboard';
     if (event.code === 'Escape') this.onPause();
     const action = KEYS[event.code];
     if (action || event.code.startsWith('Arrow')) event.preventDefault();
@@ -124,6 +127,7 @@ export class Input {
     // Without the pointer lock, the player looks around by dragging.
     const dragging = event.buttons === 1 && event.target === this.canvas;
     if (!this.active || (document.pointerLockElement !== this.canvas && !dragging)) return;
+    this.device = 'keyboard';
     const scale = CONFIG.look.mouse * this.sensitivity;
     this.look(-event.movementX * scale, -event.movementY * scale * (this.invertY ? -1 : 1));
   }
@@ -147,6 +151,9 @@ export class Input {
 
     const pad = navigator.getGamepads?.().find((candidate) => candidate?.connected);
     if (pad) {
+      const used =
+        pad.buttons.some(({ pressed }) => pressed) || pad.axes.some((v) => axis(v) !== 0);
+      if (used) this.device = 'gamepad';
       x += axis(pad.axes[0] ?? 0);
       z -= axis(pad.axes[1] ?? 0);
       const stick = CONFIG.look.stick * this.sensitivity * delta;
