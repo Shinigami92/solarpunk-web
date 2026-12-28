@@ -140,12 +140,23 @@ export function createTerrainMaterial(options: TerrainOptions): MeshStandardNode
   // The same colour as the blades that stand on it, with a little of the texture as relief.
   // Beyond the blades, tufts, clover and drifts of dry and lush grass keep meadows from looking flat.
   const beyond = smoothstep(38, 120, positionWorld.sub(cameraPosition).length()).toVar();
-  const tufts = medium.y.mul(0.55).add(fine.y.mul(0.3)).add(patches.mul(0.5)).toVar();
+  // Turned against the grid of the noise, or its rows would show on flat ground.
+  const turned = vec2(
+    place.x.mul(0.8).sub(place.y.mul(0.6)),
+    place.x.mul(0.6).add(place.y.mul(0.8)),
+  );
+  const loose = noise4(turned.mul(0.31).add(medium.xz.mul(0.7)));
+  const tufts = medium.y.mul(0.4).add(loose.y.mul(0.4)).add(patches.mul(0.5)).toVar();
+  /** Where the blades end. */
+  const ended = smoothstep(26, 58, positionWorld.sub(cameraPosition).length()).toVar();
   const meadow = mix(
     vec3(1),
-    mix(vec3(0.52, 0.7, 0.62), vec3(1.42, 1.2, 0.86), smoothstep(-0.55, 0.55, tufts)),
+    mix(vec3(0.5, 0.66, 0.58), vec3(1.3, 1.12, 0.82), smoothstep(-0.55, 0.55, tufts)),
     beyond.mul(0.85),
-  );
+  )
+    // Blades shade each other, so the ground has to get darker where they end.
+    .mul(mix(vec3(1), vec3(0.72, 0.8, 0.5), ended))
+    .mul(grain.x.mul(0.75).add(fine.x.mul(0.55)).mul(ended).add(1));
   const clover = smoothstep(0.22, 0.6, medium.w.add(wide.w.mul(0.7)).add(fine.z.mul(0.35)))
     .mul(beyond)
     .mul(awake)
@@ -266,7 +277,12 @@ export function createTerrainMaterial(options: TerrainOptions): MeshStandardNode
   );
 
   // The lawn grows over the edge of the paving a little.
-  const onStreet = smoothstep(0.06, -0.04, street.add(wobble.mul(0.12)).sub(road.height.mul(0.05)));
+  // Below bridges the bank is much too steep for paving.
+  const onStreet = smoothstep(
+    0.06,
+    -0.04,
+    street.add(wobble.mul(0.12)).sub(road.height.mul(0.05)),
+  ).mul(smoothstep(0.2, 0.1, steep));
   const wet = smoothstep(0.75, 0.05, positionWorld.y).mul(smoothstep(6, 1, shore));
   const dusty = mix(vec3(1.06, 0.98, 0.86), vec3(1), awake);
   // The beach in the south
@@ -316,7 +332,16 @@ export function createTerrainMaterial(options: TerrainOptions): MeshStandardNode
   );
   const material = new MeshStandardNodeMaterial();
   material.colorNode = color;
-  material.normalNode = transformNormalToView(normalize(normalWorldGeometry.add(relief)));
+  // Seen flat, a smooth lawn would shine like a floor. Blades look at the camera instead.
+  const standing = normalize(cameraPosition.sub(positionWorld)).mul(
+    ended
+      .mul(0.9)
+      .mul(max(hard, groundMix).max(sandy).oneMinus())
+      .mul(smoothstep(0.4, 0.2, steep)),
+  );
+  material.normalNode = transformNormalToView(
+    normalize(normalWorldGeometry.add(relief).add(standing)),
+  );
   // Evening dew lets the stones mirror the sky and the windows.
   const sheen = road.roughness.mul(worn.mul(0.34).add(mix(0.92, 0.6, dusk)));
   const sandSheen = mix(mix(0.95, 0.5, soaked), 0.07, film).add(foam.mul(0.7));

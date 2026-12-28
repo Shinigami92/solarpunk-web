@@ -175,7 +175,7 @@ class LampLightNode extends AnalyticLightNode<LampLight> {
           .mul(waterNet(spot))
           .mul(fade)
           .mul(smoothstep(0.6, 0, dusk))
-          .mul(5.5),
+          .mul(2.4),
       );
     });
     return undefined;

@@ -198,9 +198,13 @@ export class GoalView {
       light(3.4),
       towers.length,
     );
+    // Without power a dark rod would hang in the air.
+    const beam = light(4.5);
+    beam.opacityNode = attribute<'vec3'>('power', 'vec3').length().step(0.02);
+    beam.alphaTest = 0.5;
     const lines = this.many(
       new CylinderGeometry(0.07, 0.07, 1, 8, 1, true).translate(0, 0.5, 0),
-      light(4.5),
+      beam,
       towers.length,
     );
     pads.castShadow = lines.castShadow = false;
