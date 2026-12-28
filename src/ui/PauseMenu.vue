@@ -6,6 +6,7 @@ import ControlsList from './ControlsList.vue';
 import FullscreenButton from './FullscreenButton.vue';
 import GraphicsPanel from './GraphicsPanel.vue';
 import LetterPanel from './LetterPanel.vue';
+import PostcardPanel from './PostcardPanel.vue';
 import RepoLink from './RepoLink.vue';
 import { useSettings } from './settings.ts';
 import SettingsPanel from './SettingsPanel.vue';
@@ -40,6 +41,7 @@ const { values } = storeToRefs(useSettings());
       </button>
     </div>
     <SkillPanel v-if="hasCrystals" :game="game" />
+    <PostcardPanel v-if="!learning" :game="game" />
     <LetterPanel :game="game" />
     <div class="columns">
       <SettingsPanel />

@@ -1,3 +1,4 @@
+import { isMotif, type MotifId } from './postcards.ts';
 import { Basins, WindRings } from './puzzles.ts';
 import {
   DISTRICTS,
@@ -52,6 +53,7 @@ export interface SaveData {
   skills?: SkillId[];
   /** Bicycle and glider. Older saves don't have this and own both. */
   gear?: Gear[];
+  cards?: string[];
   lessons?: LessonSave;
   /** The way through the city, see `Journey`. */
   journey?: number[];
@@ -140,6 +142,8 @@ export class Progress {
   gardens: Partial<Record<GardenId, GardenSave>> = {};
   readonly skills = new Set<SkillId>();
   readonly gear = new Set<Gear>();
+  /** Motifs of the postcards that were taken. */
+  readonly cards = new Set<MotifId>();
   lessons: LessonSave = { step: 0, since: NOTHING };
   readonly journey = new Journey();
   position: SaveData['position'] = null;
@@ -151,7 +155,7 @@ export class Progress {
 
   /** Seeds in the bag. */
   get carried(): number {
-    return this.seeds.size + this.grown + this.thanks - this.hearts.size;
+    return this.seeds.size + this.grown + this.thanks + this.cards.size - this.hearts.size;
   }
 
   /** Sun drops that a seed needs. */
@@ -227,8 +231,8 @@ export class Progress {
 
   /** Forgets everything. The sets stay the same objects, because the player shares some of them. */
   clear(): void {
-    const { seeds, hearts, sites, rings, drops, best, skills, gear, learned } = this;
-    for (const all of [seeds, hearts, sites, rings, drops, best, skills, gear]) all.clear();
+    const { seeds, hearts, sites, rings, drops, best, skills, gear, cards, learned } = this;
+    for (const all of [seeds, hearts, sites, rings, drops, best, skills, gear, cards]) all.clear();
     learned.glided = learned.lifts = 0;
     this.finale = false;
     this.puzzles = undefined;
@@ -258,6 +262,7 @@ export class Progress {
       gardens: this.gardens,
       skills: [...this.skills],
       gear: [...this.gear],
+      cards: [...this.cards],
       lessons: this.lessons,
       journey: this.journey.save(),
       finale: this.finale,
@@ -290,6 +295,9 @@ export class Progress {
       }
       for (const skill of Array.isArray(data.skills) ? data.skills : []) {
         if (isSkill(skill)) this.learn(skill);
+      }
+      for (const card of Array.isArray(data.cards) ? data.cards : []) {
+        if (isMotif(card)) this.cards.add(card);
       }
       for (const seed of follow(read('seeds'), seeds)) this.seeds.add(seed);
       for (const drop of numbers(data.drops, 20000)) this.drops.add(drop);

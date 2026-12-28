@@ -762,6 +762,66 @@ aside.letter {
   width: min(60rem, 92vw);
   text-align: left;
 }
+.cards__how {
+  margin: 0.5rem auto 0;
+  max-width: 38rem;
+  text-align: center;
+  opacity: 0.8;
+}
+/* Like prints with a white border, each lying a little askew */
+.card {
+  padding: 0.6rem 0.6rem 0.9rem;
+  color: #33413a;
+  text-shadow: none;
+  background: #fffaf0;
+  box-shadow: 0 0.5rem 1.4rem rgb(var(--night) / 40%);
+  rotate: -0.7deg;
+}
+.card:nth-child(even) {
+  rotate: 0.6deg;
+}
+.card img {
+  display: block;
+  width: 100%;
+  margin-bottom: 0.6rem;
+}
+.card p {
+  margin: 0.2rem 0 0;
+  font-style: italic;
+  opacity: 0.85;
+}
+.motif {
+  position: fixed;
+  bottom: 8.4rem;
+  left: 50%;
+  display: grid;
+  justify-items: center;
+  margin: 0;
+  padding: 0.6rem 1.4rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 1.6rem;
+  background: rgb(var(--night) / 60%);
+  translate: -50% 0;
+}
+.motif strong {
+  font-size: 1.2rem;
+}
+.motif span {
+  font-size: 0.85rem;
+  opacity: 0.8;
+}
+.motif--fresh {
+  border-color: var(--amber);
+  color: var(--amber);
+}
+.motif-enter-active,
+.motif-leave-active {
+  transition: opacity 0.3s;
+}
+.motif-enter-from,
+.motif-leave-to {
+  opacity: 0;
+}
 .letters summary {
   font-size: 1.15rem;
   font-weight: 600;
@@ -774,7 +834,7 @@ aside.letter {
   gap: 0.8rem;
   margin-top: 0.8rem;
 }
-.letters article:not(.letter) {
+.letters article:not(.letter, .card) {
   display: grid;
   place-items: center;
   min-height: 5rem;
@@ -784,7 +844,7 @@ aside.letter {
   text-align: center;
   opacity: 0.75;
 }
-.letters article:not(.letter) p {
+.letters article:not(.letter, .card) p {
   margin: 0;
 }
 .way {

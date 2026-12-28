@@ -202,6 +202,18 @@ export interface PhotoState {
   light: string;
   /** Pictures that were saved since the start. */
   taken: number;
+  /** The motif of a postcard that is in the picture. */
+  motif: { title: string; fresh: boolean } | undefined;
+}
+
+export interface PostcardView {
+  id: string;
+  title: string;
+  text: string;
+  hint: string;
+  taken: boolean;
+  /** A small picture as a data address, if the browser kept it. */
+  picture: string | undefined;
 }
 
 export interface LetterView {
@@ -243,6 +255,8 @@ export interface GameCommands {
   skills(): SkillState;
   /** Spends light crystals. Returns false when there are too few, or a skill before it is missing. */
   learn(skill: string): boolean;
+  /** All postcards, taken or not. */
+  postcards(): PostcardView[];
   /** All letters, found or not. */
   letters(): LetterView[];
   /** Whether the first lessons still go on. */

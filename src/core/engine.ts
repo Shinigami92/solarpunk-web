@@ -19,6 +19,9 @@ import { Ride } from '../gameplay/ride.ts';
 import { Voyage } from '../gameplay/voyage.ts';
 import { POST } from '../gameplay/riddles.ts';
 import { arrivalAt } from '../gameplay/travel.ts';
+import { motifIn, MOTIFS, type Motif, type Place, type Subjects } from '../gameplay/postcards.ts';
+import { Album } from './album.ts';
+import type { ShipPose } from '../world/life/airline.ts';
 import type { Courier } from '../world/life/couriers.ts';
 import type { Resident } from '../world/life/crowd.ts';
 import { portGround } from '../world/life/skyport.ts';
@@ -37,7 +40,7 @@ import { DropView } from '../rendering/drops.ts';
 import { createPrepass, Pipeline } from '../rendering/pipeline.ts';
 import { Effects } from '../rendering/effects.ts';
 import { SkyLife } from '../rendering/sky-life.ts';
-import { createSpaceElevator } from '../rendering/elevator.ts';
+import { createSpaceElevator, ELEVATOR } from '../rendering/elevator.ts';
 import { createMaterialLibrary } from '../rendering/materials/index.ts';
 import { LampLight } from '../rendering/lamp-light.ts';
 import { PlantField } from '../rendering/plants/field.ts';
@@ -637,8 +640,102 @@ export async function createGame(
   let snap = false;
   let taken = 0;
   let photoKey = '';
+  const album = new Album(window.localStorage);
+  let motif: Motif | undefined;
+  const pose: ShipPose = { x: 0, y: 0, z: 0, yaw: 0 };
+  const solarTower = SITES.find(({ id }) => id === 'solar')!;
+  const windTower = SITES.find(({ id }) => id === 'wind')!;
+  const above = ({ x, z }: { x: number; z: number }, up: number): Place => ({
+    x,
+    y: city.plan.height.sample(x, z) + up,
+    z,
+  });
+  /** What postcards can show, and where it is right now. */
+  const subjects: Subjects = {
+    elevator: () => [{ x: ELEVATOR.x, y: 430, z: ELEVATOR.z }],
+    *whale() {
+      for (const ship of life.airline.ships) yield life.airline.pose(ship, pose);
+    },
+    drone: () => life.couriers.drones,
+    ducks: () => life.ducks.critters.filter(({ species }) => species === 2),
+    butterfly: () => life.butterflies.critters,
+    bridge: () =>
+      city.plan.crossings.filter(({ kind }) => kind === 'moon').map((place) => above(place, 3)),
+    ring: () => director.rings,
+    tram: () =>
+      life.vehicles
+        .filter(({ kind, speed }) => kind.startsWith('tram') && Math.abs(speed) > 1)
+        .map(({ x, y, z }) => ({ x, y: y + 1.6, z })),
+    lotus: () =>
+      director.progress.sites.has('solar')
+        ? [above({ x: solarTower.x + 19.5, z: solarTower.z - 13 }, 17)]
+        : [],
+    turbine: () => (director.progress.sites.has('wind') ? [above(windTower, 46)] : []),
+    city: () => [{ x: 0, y: 190, z: 0 }],
+    evening: () => [{ x: 0, y: 130, z: 0 }],
+  };
+  const findMotif = (): Motif | undefined =>
+    motifIn(
+      {
+        x: camera.position.x,
+        y: camera.position.y,
+        z: camera.position.z,
+        yaw: camera.rotation.y,
+        pitch: camera.rotation.x,
+        fov: (camera.fov * Math.PI) / 180,
+        aspect: camera.aspect,
+        dusk: atmosphere.dusk.value,
+      },
+      subjects,
+      director.progress.cards,
+      (from, to, distance) =>
+        physics.ray(
+          from.x,
+          from.y,
+          from.z,
+          (to.x - from.x) / distance,
+          (to.y - from.y) / distance,
+          (to.z - from.z) / distance,
+          Math.min(distance, 400),
+        ),
+    );
+  let lookIn = 0;
+  let seenFor = 0;
+  let tipIn = 45;
+  /** Looks for motifs a few times per second, and now and then tells players without a camera. */
+  const watchMotifs = (delta: number): void => {
+    tipIn -= delta;
+    if ((lookIn -= delta) > 0) return;
+    lookIn = 0.25;
+    const next =
+      photo.on || (tipIn <= 0 && lessonsOver() && !cinema.running) ? findMotif() : undefined;
+    seenFor = next && next === motif ? seenFor + 0.25 : 0;
+    motif = next;
+    if (photo.on || !motif || director.progress.cards.has(motif.id) || seenFor < 0.75) return;
+    tipIn = 200;
+    toast('A good motif', `Press P and take a postcard: ${motif.title}.`);
+  };
+  const takeCard = (): void => {
+    const { cards } = director.progress;
+    if (!motif || cards.has(motif.id)) return;
+    cards.add(motif.id);
+    album.keep(motif.id, canvas);
+    director.save(input.yaw);
+    sound.audio.bloomFull();
+    if (cards.size === MOTIFS.length) {
+      toast('The album is full', 'Your pictures hang in every kitchen of the city now.', true);
+    } else
+      toast(`Postcard: ${motif.title}`, 'Somebody will be happy about it, and sends you a seed.');
+  };
   const publishPhoto = (): void => {
-    const state = photo.on ? { lens: photo.lens, light: photo.lightName, taken } : undefined;
+    const state = photo.on
+      ? {
+          lens: photo.lens,
+          light: photo.lightName,
+          taken,
+          motif: motif && { title: motif.title, fresh: !director.progress.cards.has(motif.id) },
+        }
+      : undefined;
     const key = JSON.stringify(state) ?? '';
     if (key === photoKey) return;
     photoKey = key;
@@ -648,6 +745,7 @@ export async function createGame(
   const savePicture = (): void => {
     snap = false;
     taken++;
+    takeCard();
     sound.audio.shutter();
     canvas.toBlob((blob) => {
       if (!blob) return;
@@ -911,6 +1009,7 @@ export async function createGame(
     plants.update(camera, delta / 1000);
     grass.update(camera, player.position);
     pipeline.render();
+    watchMotifs(running ? step : 0);
     if (snap) savePicture();
     if (measure) {
       void timer.end().then((result) => {
@@ -1063,6 +1162,15 @@ export async function createGame(
       taken: [...director.progress.skills],
     }),
     learn: (skill) => director.learn(skill),
+    postcards: () =>
+      MOTIFS.map(({ id, title, text, hint }) => ({
+        id,
+        title,
+        text,
+        hint,
+        taken: director.progress.cards.has(id),
+        picture: album.of(id),
+      })),
     letters: () =>
       LETTERS.map(({ id, title, text, where }) => ({
         id,
@@ -1124,6 +1232,7 @@ export async function createGame(
       sound.audio.setSites(0);
       effects.showSeeds();
       drops.reset();
+      album.clear();
       signs.show([], true);
       view.refresh(true);
       sky.reset();

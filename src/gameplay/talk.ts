@@ -46,6 +46,7 @@ const AWAKE = [
   'What a day. I think I will stay out until the lamps light up.',
 ];
 const TIPS = [
+  'Do you have a camera? Press P. I would love a postcard with ducks on it.',
   'You can swim in the canals. Just climb up the wall when you have had enough.',
   'On the map you can travel to every flower that you woke.',
   'The signposts are right again. Somebody must have turned them.',

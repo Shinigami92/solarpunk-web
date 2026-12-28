@@ -45,6 +45,12 @@ onBeforeUnmount(() => window.clearTimeout(timer));
   <Transition name="flash">
     <div v-if="flash" class="flash" />
   </Transition>
+  <Transition name="motif">
+    <p v-if="photo.motif && !hidden" class="motif" :class="{ 'motif--fresh': photo.motif.fresh }">
+      <strong>{{ photo.motif.title }}</strong>
+      <span>{{ photo.motif.fresh ? 'A new postcard' : 'You have this postcard' }}</span>
+    </p>
+  </Transition>
   <aside v-if="!hidden" class="photo">
     <p class="photo__state">
       <strong>{{ photo.lens }} mm</strong>
