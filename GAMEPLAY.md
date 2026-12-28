@@ -21,10 +21,19 @@ The two top priorities of this project are stunning visuals and a loop that is f
 | Swimming | slow and calm, with a way out at every bank. Look down and swim forwards to dive                      | from the start                                        |
 | Tram     | walk in at a stop, stand or sit, look out, get off anywhere on the line                               | after the tram site                                   |
 
-## Photo mode
+## Photo mode and postcards
 
-P lets the camera fly up to 30 m away from the player, who rests in the meantime. The wheel changes
-the lens, T the light, and a click saves the picture without the interface.
+P lets the camera fly up to 30 m away from the player, who rests in the meantime. The wheel changes the lens, T the light, and a click saves the picture without the interface.
+
+People in the city wish for 15 postcards: the space elevator, a landing airship, ducks, a butterfly, the round bridge and its mirror image, fish, the city of sand, the old cistern and others. Photo mode says when a motif is large enough in the picture and nothing stands in front of it. Every new card brings a seed, and the pause menu keeps the album.
+
+## Around the city
+
+- **Messenger drones** wait at street corners. E sends one ahead, and it leads the way to a seed that nobody has picked up.
+- **Sky port** north of the towers: a lift goes up to the platform, an airship lands about once a minute, and the player can walk aboard for a round over the whole city.
+- **Crossings:** nine more ways over the water next to the bridges of the streets: footbridges, stepping pads and an island.
+- **Beach** in the south, the end of the world with a view of the space elevator.
+- **Sun drops** lie along the ways, on roofs and on the beds of river, canals and sea. Enough of them grow into a seed.
 
 ## Lessons
 
