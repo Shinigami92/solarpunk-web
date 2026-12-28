@@ -1,22 +1,35 @@
-import { Group, type Node, type PerspectiveCamera, type WebGPURenderer } from 'three/webgpu';
+import {
+  Group,
+  MeshStandardNodeMaterial,
+  type Material,
+  type Node,
+  type PerspectiveCamera,
+  type WebGPURenderer,
+} from 'three/webgpu';
 import type { CityPlan } from '../../world/plan/plan.ts';
 import { Actors } from '../../world/life/actors.ts';
+import { Airline } from '../../world/life/airline.ts';
 import { Birds } from '../../world/life/birds.ts';
+import { Crew } from '../../world/life/crew.ts';
+import { Couriers } from '../../world/life/couriers.ts';
 import { Butterflies, Ducks } from '../../world/life/critters.ts';
 import { Crowd } from '../../world/life/crowd.ts';
 import { FreeSpace } from '../../world/life/places.ts';
 import { RoutePlanner } from '../../world/life/routes.ts';
 import { Bikes, Boats } from '../../world/life/traffic.ts';
 import { Passengers, Waiting } from '../../world/life/passengers.ts';
+import { PORT, portGround } from '../../world/life/skyport.ts';
 import { planStations } from '../../world/life/stations.ts';
 import { Trams } from '../../world/life/tram.ts';
 import { BikeView } from './bikes.ts';
 import { BirdView } from './birds.ts';
+import { CourierView } from './couriers.ts';
 import { CritterView } from './critters.ts';
 import { lookFrom } from './moving.ts';
 import { BoatView } from './boats.ts';
 import { PeopleView } from './people.ts';
 import { SkyView } from './sky.ts';
+import { PortView } from './skyport.ts';
 import { createStationArt } from './stations.ts';
 import { TramView } from './tram.ts';
 
@@ -25,6 +38,8 @@ export interface CityLifeOptions {
   awake(place: Node<'vec2'>): Node<'float'>;
   /** 0 is a golden afternoon, 1 is blue hour. */
   dusk: Node<'float'>;
+  /** The material of all buildings, for the sky port. The lab does without it. */
+  structures?: Material;
   /** Share of all people and vehicles, for quality presets. */
   amount?: number;
 }
@@ -57,6 +72,10 @@ export class CityLife {
   private readonly tramView: TramView;
   private readonly passengers: Passengers;
   private readonly waiting: Waiting;
+  /** Airships that moor at the sky port, for whoever wants to fly along. */
+  readonly airline: Airline;
+  readonly port: PortView;
+  private readonly crew: Crew;
   private readonly sky: SkyView;
   private readonly bikes: Bikes;
   private readonly bikeView: BikeView;
@@ -68,10 +87,16 @@ export class CityLife {
   readonly butterflies: Butterflies;
   readonly ducks: Ducks;
   private readonly critterView: CritterView;
+  /** Drones that lead the player to seeds. */
+  readonly couriers: Couriers;
+  private readonly courierView: CourierView;
+  /** Whether a seed has been found. Set by the game. */
+  found: (seed: number) => boolean = () => false;
   private readonly eye = { x: 0, y: 0, z: 0 };
 
   constructor(renderer: WebGPURenderer, plan: CityPlan, options: CityLifeOptions) {
     const { dusk, amount = 1 } = options;
+    const structures = options.structures ?? new MeshStandardNodeMaterial({ vertexColors: true });
     const free = new FreeSpace(plan);
     const planner = new RoutePlanner(plan);
     const trams = new Trams(plan);
@@ -88,7 +113,11 @@ export class CityLife {
     this.tramView = new TramView(trams, dusk);
     this.passengers = new Passengers(trams, this.actors);
     this.waiting = new Waiting(planStations(plan), this.actors);
-    this.sky = new SkyView(plan, dusk, amount);
+    this.airline = new Airline(plan);
+    this.port = new PortView(portGround(plan), structures, dusk);
+    this.crew = new Crew(this.airline, this.actors, portGround(plan));
+    free.take(PORT.x, PORT.z, 10.5);
+    this.sky = new SkyView(plan, this.airline, dusk, amount);
     // Riders and boats come first, so that they always find a place among the people.
     this.bikes = new Bikes(plan, this.actors, Math.round(38 * amount), planner);
     this.bikeView = new BikeView(this.bikes, dusk);
@@ -109,15 +138,19 @@ export class CityLife {
     this.butterflies = new Butterflies(plan, free, amount);
     this.ducks = new Ducks(plan, amount);
     this.critterView = new CritterView(this.butterflies, this.ducks);
+    this.couriers = new Couriers(plan, free);
+    this.courierView = new CourierView(this.couriers, dusk);
     this.group.add(
       this.people.group,
       this.tramView.group,
       createStationArt(planStations(plan), dusk),
       this.sky.group,
+      this.port.group,
       this.bikeView.mesh,
       this.boatView.group,
       this.birdView.mesh,
       this.critterView.group,
+      this.courierView.mesh,
     );
   }
 
@@ -141,7 +174,10 @@ export class CityLife {
     this.tramView.update(delta * power, player);
     this.passengers.update(delta, player);
     this.waiting.update(delta, player);
-    this.sky.update(delta);
+    this.airline.update(delta);
+    this.crew.update(delta, player);
+    this.port.update(delta, this.eye, Math.max(...this.airline.ships.map(({ gate }) => gate)));
+    this.sky.update(delta, this.eye);
     this.bikes.update(this.eye, player, delta, this.crowd.near);
     this.bikeView.update();
     this.boats.update(this.eye, delta);
@@ -153,16 +189,20 @@ export class CityLife {
     this.butterflies.update(player, delta, bloomAt);
     this.ducks.update(player, delta);
     this.critterView.update();
+    this.couriers.update(player, delta, this.found);
+    this.courierView.update(player);
   }
 
   dispose(): void {
     this.people.dispose();
     this.tramView.dispose();
     this.sky.dispose();
+    this.port.dispose();
     this.bikeView.dispose();
     this.boatView.dispose();
     this.birdView.dispose();
     this.critterView.dispose();
+    this.courierView.dispose();
     this.group.clear();
   }
 }

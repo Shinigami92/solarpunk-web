@@ -6,11 +6,9 @@ import {
   cos,
   float,
   fract,
-  fwidth,
   max,
   mix,
   normalLocal,
-  normalView,
   normalize,
   positionGeometry,
   positionPrevious,
@@ -33,12 +31,11 @@ import {
   type Node,
 } from 'three/webgpu';
 import { buildAirLoops, buildDroneLanes, buildFlocks } from '../../world/life/air.ts';
-import { emptySample, sampleRoute, type Route } from '../../world/life/routes.ts';
+import type { Airline } from '../../world/life/airline.ts';
 import type { CityPlan } from '../../world/plan/plan.ts';
 import { Random } from '../../world/random.ts';
-import { foliage } from './foliage.ts';
+import { AirshipView } from './airship.ts';
 import type { Vehicle } from './index.ts';
-import { Moving, movingPosition, ownValues } from './moving.ts';
 import { toGeometry } from './people.ts';
 import { spline, Weave, type P3, type WeaveMesh } from './weave.ts';
 
@@ -49,235 +46,6 @@ const TAU = Math.PI * 2;
 /** Seconds since the start, for everything that only the GPU moves. */
 const clock = uniform(0);
 const tick = uniform(1 / 60);
-
-const KIND = { skin: 0, belly: 1, fin: 2, deck: 3, garden: 4, lamp: 5, window: 6 } as const;
-const AIRSHIP_LENGTH = 54;
-
-/** A flying whale with a back of solar cells and a garden below its belly. */
-function buildAirship(): WeaveMesh {
-  const w = new Weave([
-    ['kind', 1],
-    ['soft', 1],
-  ]);
-  const half = AIRSHIP_LENGTH / 2;
-  const put =
-    (kind: number, soft = 0) =>
-    (): number[] => [kind, soft];
-  // From nose to tail: place, half width, back, belly, height of the spine.
-  const body = [
-    [1, 0.001, 0.001, 0.001, -0.6],
-    [0.975, 1.9, 1.4, 1.5, -0.5],
-    [0.88, 4.6, 3.1, 3.6, -0.25],
-    [0.68, 7.2, 4.6, 5.0, 0],
-    [0.4, 8.2, 5.2, 5.3, 0.1],
-    [0.08, 7.6, 5.0, 4.6, 0.2],
-    [-0.28, 5.5, 3.8, 3.1, 0.6],
-    [-0.6, 3.0, 2.2, 1.6, 1.3],
-    [-0.84, 1.3, 1.0, 0.75, 2.0],
-    [-0.97, 0.55, 0.5, 0.4, 2.5],
-    [-1, 0.001, 0.001, 0.001, 2.6],
-  ];
-  w.grid(
-    32,
-    36,
-    (t, s) => {
-      const [z, rx, up, down, y] = spline(body, t) as [number, number, number, number, number];
-      const a = s * TAU;
-      const c = Math.cos(a);
-      const n = Math.sin(a);
-      // Long ribs run from the nose to the tail.
-      const rib = 1 + 0.012 * Math.cos(a * 16);
-      return [c * rx * rib, y + n * (n > 0 ? up : down) * rib, z * half];
-    },
-    ([, y, z]) => [y > 0.2 + Math.max(0, -z) * 0.05 ? KIND.skin : KIND.belly, 0],
-    { closed: true, flip: true },
-  );
-  // Fins like leaves: two at the sides and the fluke at the tail.
-  const leaf = (root: P3, tip: P3, chord: number, sweep: number, soft: number): void => {
-    for (const flip of [false, true]) {
-      w.grid(
-        14,
-        8,
-        (t, s) => {
-          const width = Math.sin(Math.PI * Math.min(0.999, t * 0.86 + 0.13)) ** 0.75 * chord;
-          const across = s - 0.5;
-          const thick = 0.12 * (1 - Math.abs(across) * 2) * (1 - t) * (flip ? -1 : 1);
-          return [
-            root[0] + (tip[0] - root[0]) * t,
-            root[1] + (tip[1] - root[1]) * t + Math.sin(t * 2.2) * 0.5 + thick,
-            root[2] + (tip[2] - root[2]) * t + across * width - sweep * t * t,
-          ];
-        },
-        (_, t) => [KIND.fin, soft * t],
-        { flip: flip !== root[0] < 0 },
-      );
-    }
-  };
-  for (const side of [1, -1]) {
-    leaf([7 * side, -0.8, 9], [16.5 * side, -2.4, 4], 7, 5, 1);
-    leaf([0.4 * side, 2.2, -24], [8.5 * side, 3.1, -28], 5, 3.5, 1);
-  }
-  leaf([0.01, 4.6, -4], [0.02, 9.2, -13], 8, 2, 0.2);
-
-  // Gondola close below the belly: a long hull with windows and a garden around it.
-  const deckAt = (t: number): number =>
-    Math.sin(Math.PI * Math.min(0.999, Math.max(0.001, t))) ** 0.42;
-  const pow = (v: number, k: number): number => Math.sign(v) * Math.abs(v) ** k;
-  w.grid(
-    30,
-    24,
-    (t, s) => {
-      const wide = deckAt(t);
-      const a = s * TAU;
-      const y = pow(Math.sin(a), 0.7);
-      return [
-        pow(Math.cos(a), 0.6) * wide * (y > 0 ? 2.9 : 2.9 + y * 0.9),
-        -6.75 + y * (y > 0 ? 0.35 : 0.5 + 1.1 * wide),
-        (0.5 - t) * 25 + 3,
-      ];
-    },
-    put(KIND.deck),
-    { closed: true, flip: true },
-  );
-  w.block([0, -5.75, 6], [1.9, 1.25, 7.2], put(KIND.window), 8, 0.5);
-  const rng = new Random(9);
-  for (let i = 0; i < 72; i++) {
-    const t = rng.range(0.03, 0.97);
-    const z = (0.5 - t) * 25 + 3;
-    const side = i % 2 === 0 ? 1 : -1;
-    const wide = deckAt(t) * 2.75;
-    const r = rng.range(0.28, 0.8);
-    const x = side * (wide - rng.range(0, 0.35));
-    w.block(
-      [x, -6.45 + r * 0.3, z],
-      [r * 0.8, r * rng.range(0.7, 1.1), r * 1.2],
-      put(KIND.garden),
-      2,
-      0.95,
-    );
-    if (i % 3 === 0) continue;
-    // Plants hang over the edge in long, thin veils.
-    const drop = rng.range(0.8, 2) * rng.range(0.7, 2.1);
-    const breadth = rng.range(0.16, 0.42);
-    w.tube(
-      4,
-      4,
-      (k) => ({
-        c: [side * (wide + 0.22 - 0.25 * k), -6.6 - drop * k, z + 0.3 * k],
-        u: [0.12 * (1 - k * 0.8), 0, 0],
-        w: [0, 0, breadth * (1 - k * 0.85)],
-      }),
-      (_, k) => [KIND.garden, k * 0.2],
-    );
-  }
-  for (const x of [1, -1]) {
-    for (const z of [11, 6.5, 2]) {
-      w.tube(
-        2,
-        6,
-        (t) => ({
-          c: [x * (2.2 + 1.1 * t), -6.6 + 2.6 * t, z],
-          u: [-0.08, 0, 0],
-          w: [0, 0, 0.08],
-        }),
-        put(KIND.deck),
-      );
-    }
-    w.block([x * 7.9, -1.6, 9], [0.28, 0.28, 0.5], put(KIND.lamp), 3, 1);
-  }
-  w.block([0, -0.6, half - 0.35], [0.35, 0.35, 0.5], put(KIND.lamp), 3, 1);
-  w.block([0, 2.6, -half + 0.1], [0.22, 0.22, 0.4], put(KIND.lamp), 3, 1);
-  return w.build();
-}
-
-function airshipMaterial(dusk: Node<'float'>): MeshStandardNodeMaterial {
-  const material = new MeshStandardNodeMaterial({ side: DoubleSide });
-  const soft = attribute<'float'>('soft', 'float');
-  material.positionNode = movingPosition(() => {
-    // The body swims slowly: the tail moves up and down, the fins follow.
-    const p = positionGeometry;
-    const beat = clock.mul(0.55).add(ownValues.x.mul(3));
-    const tail = smoothstep(4, -27, p.z);
-    const lift = sin(beat.sub(tail.mul(1.6)))
-      .mul(tail.mul(tail))
-      .mul(2.1);
-    const flap = sin(beat.sub(0.9)).mul(soft).mul(1.5);
-    return p.add(vec3(0, lift.add(flap), 0)) as unknown as V3;
-  });
-  const p = varying(positionGeometry);
-  const part = varying(attribute<'float'>('kind', 'float'));
-  const is = (value: number) => part.sub(value).abs().lessThan(0.5);
-  const tint = ownValues.y;
-  const main = mix(vec3(0.8, 0.72, 0.58), vec3(0.72, 0.4, 0.26), step(0.5, tint));
-  const cell = vec2(p.x.mul(0.95), p.z.mul(0.95));
-  const wide = max(fwidth(cell.x), fwidth(cell.y));
-  const near = abs(fract(cell).sub(0.5));
-  const gap = smoothstep(float(0.44).sub(wide), 0.47, max(near.x, near.y)).mul(
-    smoothstep(0.6, 0.2, wide),
-  );
-  const rib = smoothstep(0.42, 0.48, abs(fract(p.z.div(4.6)).sub(0.5)));
-  const plants = foliage(p as unknown as V3, 3.2, vec3(0.85, 0.35, 0.3) as unknown as V3);
-  const pane = abs(fract(p.z.div(1.05)).sub(0.5));
-  const glass = step(0.07, pane.mul(-1).add(0.5)).mul(step(abs(p.y.add(5.7)), 0.6));
-  material.colorNode = Fn(() => {
-    const color = mix(main, main.mul(0.62), rib.mul(0.5)).toVar();
-    const solar = mix(vec3(0.012, 0.055, 0.095), vec3(0.4, 0.42, 0.38), gap);
-    // The cells follow the back and leave a border of cloth.
-    const border = smoothstep(
-      0.35,
-      0.75,
-      p.y.sub(abs(p.x).mul(0.1)).sub(p.z.negate().max(0).mul(0.05)),
-    );
-    color.assign(select(is(KIND.skin), mix(color, solar, border), color));
-    const vein = smoothstep(0.1, 0.04, abs(fract(p.x.mul(0.6)).sub(0.5)));
-    color.assign(
-      select(is(KIND.fin), mix(vec3(0.66, 0.3, 0.14), vec3(0.85, 0.66, 0.36), vein), color),
-    );
-    color.assign(select(is(KIND.deck), vec3(0.72, 0.7, 0.64), color));
-    color.assign(select(is(KIND.window), mix(vec3(0.5, 0.3, 0.16), vec3(0.02), glass), color));
-    return select(is(KIND.garden), plants, color);
-  })();
-  material.roughnessNode = select(
-    is(KIND.skin),
-    float(0.24),
-    select(is(KIND.window), mix(float(0.6), 0.08, glass), float(0.72)),
-  ) as never;
-  material.metalnessNode = float(0) as never;
-  // In the evening the belly glows like a paper lantern.
-  const facing = abs(normalView.z);
-  const lantern = smoothstep(-27, 12, p.z)
-    .mul(mix(float(0.5), 1, rib.oneMinus()))
-    .mul(facing.mul(facing).mul(0.85).add(0.12))
-    // The light comes from the windows below.
-    .mul(smoothstep(1, -5.5, p.y).mul(0.8).add(0.2));
-  const blink = smoothstep(0.93, 0.97, sin(clock.mul(1.6).add(ownValues.x.mul(9))));
-  material.emissiveNode = Fn(() => {
-    const warm = vec3(1, 0.62, 0.28);
-    const glow = select(
-      is(KIND.belly),
-      vec3(1, 0.5, 0.18).mul(lantern).mul(dusk).mul(0.62).add(main.mul(0.05)),
-      vec3(0),
-    ).toVar();
-    glow.addAssign(
-      select(is(KIND.window), warm.mul(glass).mul(mix(float(0.25), 2.6, dusk)), vec3(0)),
-    );
-    const edge = smoothstep(0.09, 0.03, abs(p.y.add(6.75)));
-    glow.addAssign(
-      select(is(KIND.deck), vec3(1, 0.8, 0.5).mul(edge).mul(dusk.mul(3.2).add(0.1)), vec3(0)),
-    );
-    glow.addAssign(
-      select(
-        is(KIND.lamp),
-        vec3(1, 0.7, 0.35)
-          .mul(mix(float(0.6), 5, dusk))
-          .mul(blink.add(0.35)),
-        vec3(0),
-      ),
-    );
-    return glow;
-  })();
-  return material;
-}
 
 /** Runs a function in the vertex stage that also needs to know whether motion is wanted. */
 const vertexStage = (body: (moving: boolean) => V3): V3 =>
@@ -608,22 +376,22 @@ function createBirds(plan: CityPlan, count: number): Mesh {
   return mesh;
 }
 
-const SPEED = 4.6;
-
 /** Airships, drones and birds. */
 export class SkyView {
   readonly group = new Group();
   readonly vehicles: Vehicle[];
-  private readonly loops: Route[];
-  private readonly ships: Moving;
-  private readonly at: number[];
-  private readonly sample = emptySample();
+  private readonly ships: AirshipView;
   private readonly small: Mesh[];
 
-  constructor(plan: CityPlan, dusk: Node<'float'>, amount: number) {
-    this.loops = buildAirLoops(plan);
-    this.ships = new Moving(buildAirship(), airshipMaterial(dusk), this.loops.length, 'airships');
-    this.at = this.loops.map(({ length }, i) => length * ((i * 0.37 + 0.1) % 1));
+  constructor(plan: CityPlan, line: Airline, dusk: Node<'float'>, amount: number) {
+    this.ships = new AirshipView(
+      line,
+      buildAirLoops(plan),
+      clock as unknown as F,
+      tick as unknown as F,
+      dusk as unknown as F,
+    );
+    this.vehicles = this.ships.vehicles;
     this.small = [
       createDrones(plan, Math.max(1, Math.round(130 * amount)), dusk),
       createBirds(plan, Math.max(1, Math.round(420 * amount))),
@@ -632,52 +400,14 @@ export class SkyView {
       mesh.frustumCulled = false;
       mesh.matrixAutoUpdate = false;
     }
-    this.group.add(this.ships.mesh, ...this.small);
-    this.vehicles = this.loops.map(() => ({
-      kind: 'airship',
-      x: 0,
-      y: 0,
-      z: 0,
-      angle: 0,
-      length: AIRSHIP_LENGTH,
-      width: 16,
-      speed: SPEED,
-    }));
+    this.group.add(this.ships.group, ...this.small);
   }
 
-  update(delta: number): void {
+  /** The ships of the line have to be moved before this. */
+  update(delta: number, eye: { x: number; y: number; z: number }): void {
     clock.value += delta;
     tick.value = delta;
-    this.ships.begin();
-    this.loops.forEach((loop, i) => {
-      this.at[i] = (this.at[i]! + delta * SPEED) % loop.length;
-      const at = this.at[i]!;
-      const { x, y, z, dx, dz } = sampleRoute(loop, at, this.sample);
-      const yaw = Math.atan2(dx, dz);
-      const later = sampleRoute(loop, at + 22, this.sample);
-      const turn = Math.atan2(later.dx, later.dz) - yaw;
-      const bend = Math.sin(turn);
-      const rise = clock.value * 0.21 + i * 2;
-      const height = y + Math.sin(rise) * 1.8;
-      this.ships.put(
-        i,
-        x,
-        height,
-        z,
-        yaw,
-        -Math.cos(rise) * 0.018,
-        -bend * 0.22,
-        1,
-        i * 0.7,
-        i % 2,
-      );
-      const vehicle = this.vehicles[i]!;
-      vehicle.x = x;
-      vehicle.y = height;
-      vehicle.z = z;
-      vehicle.angle = yaw;
-    });
-    this.ships.end();
+    this.ships.update(delta, eye);
   }
 
   dispose(): void {

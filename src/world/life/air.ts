@@ -1,6 +1,7 @@
 import { lotHeight } from '../greybox.ts';
 import type { CityPlan } from '../plan/plan.ts';
 import { clamp, Random } from '../random.ts';
+import { buildAirway } from './airline.ts';
 import type { Route } from './routes.ts';
 
 /** Something high that flying things keep away from. */
@@ -29,11 +30,10 @@ function findPeaks({ lots }: CityPlan): Peak[] {
 
 /** Ways that were found by trying many ellipses: wide curves close to many towers. */
 const LOOPS = [
-  { x: 48, z: -70, rx: 346, rz: 207, y: 187 },
+  { x: 48, z: -70, rx: 346, rz: 207, y: 212 },
   { x: 178, z: -378, rx: 210, rz: 159, y: 159 },
-  { x: -366, z: 201, rx: 170, rz: 261, y: 95 },
   { x: 267, z: 450, rx: 257, rz: 169, y: 131 },
-  { x: 415, z: 127, rx: 319, rz: 262, y: 161 },
+  { x: 415, z: 127, rx: 319, rz: 262, y: 180 },
 ] as const;
 /** Half of the space that an airship needs to its sides, with some reserve. */
 const WIDE = 24;
@@ -158,6 +158,15 @@ export function buildDroneLanes(plan: CityPlan, count: number): DroneLane[] {
       pads.push([x, y + lotHeight(floors) + 1.5, z]);
     }
   }
+  const way = buildAirway(plan);
+  /** Whether an airship of the line could meet a drone here. */
+  const crowded = (x: number, y: number, z: number): boolean => {
+    for (let i = 0; i < way.x.length; i += 3) {
+      if (Math.hypot(way.x[i]! - x, way.z[i]! - z) < 21 && Math.abs(way.y[i]! - y) < 14)
+        return true;
+    }
+    return false;
+  };
   const lanes: DroneLane[] = [];
   for (let tries = 0; lanes.length < count && tries < count * 60; tries++) {
     const from = rng.pick(pads);
@@ -175,7 +184,7 @@ export function buildDroneLanes(plan: CityPlan, count: number): DroneLane[] {
       const z = from[2] + (to[2] - from[2]) * t;
       free = peaks.every((p) => y > p.top || Math.hypot(p.x - x, p.z - z) > p.radius);
       // Stay above the houses.
-      free &&= y > plan.height.sample(x, z) + 9;
+      free &&= y > plan.height.sample(x, z) + 9 && !crowded(x, y, z);
     }
     if (!free) continue;
     lanes.push({

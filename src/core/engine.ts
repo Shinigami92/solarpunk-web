@@ -4,8 +4,9 @@ import { GPUTimer, PerspectiveCamera, Scene, WebGPURenderer } from 'three/webgpu
 import { CONFIG } from '../config.ts';
 import { CameraRig } from '../player/camera.ts';
 import { Input } from '../player/input.ts';
-import { PhotoCamera } from '../player/photo.ts';
 import { Physics } from '../player/physics.ts';
+import { PhotoCamera } from '../player/photo.ts';
+import { PortSolids } from '../player/port.ts';
 import { Player } from '../player/player.ts';
 import { City } from '../world/city.ts';
 import { Director } from '../gameplay/director.ts';
@@ -14,9 +15,12 @@ import { answer } from '../gameplay/talk.ts';
 import { LETTERS, readingTime, type Letter } from '../gameplay/story.ts';
 import { LESSONS } from '../gameplay/lessons.ts';
 import { Ride } from '../gameplay/ride.ts';
+import { Voyage } from '../gameplay/voyage.ts';
 import { POST } from '../gameplay/riddles.ts';
 import { arrivalAt } from '../gameplay/travel.ts';
+import type { Courier } from '../world/life/couriers.ts';
 import type { Resident } from '../world/life/crowd.ts';
+import { portGround } from '../world/life/skyport.ts';
 import { planStations } from '../world/life/stations.ts';
 import { Atmosphere } from '../rendering/atmosphere.ts';
 import { BloomTexture } from '../rendering/bloom-texture.ts';
@@ -395,6 +399,11 @@ export async function createGame(
   const library = { ...growing, awake };
   const fields = createFieldTexture(city.plan);
   const greens = createGreenTexture(city.plan);
+  const structures = surfaces.createSurfaceMaterial({
+    awake,
+    dusk: atmosphere.dusk,
+    power: gridPower,
+  });
   city.setMaterials({
     terrain: createTerrainMaterial({
       surfaces,
@@ -403,7 +412,7 @@ export async function createGame(
       awake,
       dusk: atmosphere.dusk,
     }),
-    structures: surfaces.createSurfaceMaterial({ awake, dusk: atmosphere.dusk, power: gridPower }),
+    structures,
   });
   const plants = new PlantField(library, { detail: preset.plants });
   const grass = new GrassField(renderer, city.plan, {
@@ -446,8 +455,11 @@ export async function createGame(
   const life = new CityLife(renderer, city.plan, {
     awake: (place) => bloom.at(place),
     dusk: atmosphere.dusk,
+    structures,
     amount: preset.life,
   });
+  // The sky port is no part of a chunk, so its plants get a key that no chunk has.
+  plants.setChunk(-1, life.port.plants);
   life.birds.onScare = (place, count) => sound.audio.flutter(place, count);
   const movers = new Movers(physics, life.vehicles);
   const ride = new Ride(
@@ -459,11 +471,43 @@ export async function createGame(
       tram: (event, _place, inside) => {
         if (event === 'close' || (event === 'depart' && !inside)) sound.audio.tramBell();
       },
-      next: (name, arrived) => toast(arrived ? name : `Next stop: ${name}`),
+      // The prompt already names the next stop on the way.
+      next: (name, arrived) => {
+        if (arrived) toast(name);
+      },
       footstep: () => sound.audio.footstep('wood', 0.35),
     },
   );
-  player.cabin = ride;
+  const portSolids = new PortSolids(physics, portGround(city.plan));
+  let flights = 0;
+  const voyage = new Voyage(
+    life.airline,
+    portGround(city.plan),
+    player,
+    (x, z) => physics.surround(x, z),
+    {
+      ship: (event) => {
+        if (event === 'arrive' || event === 'depart') sound.audio.tramBell();
+      },
+      board: (on) => {
+        if (on && flights++ === 0) {
+          toast('Welcome on board', 'A round over the city takes about six minutes.', true);
+        }
+      },
+      sight: ({ title, text }) => toast(title, text),
+      lift: () => sound.audio.tramBell(),
+      footstep: () => sound.audio.footstep('wood', 0.35),
+    },
+  );
+  /** Trams and airships take turns with the player. */
+  const carrier = (): Ride | Voyage =>
+    voyage.inside || (!ride.inside && voyage.prompt !== '') ? voyage : ride;
+  player.cabin = {
+    get inside() {
+      return ride.inside || voyage.inside;
+    },
+    step: (delta, intent, yaw) => ride.step(delta, intent, yaw) || voyage.step(delta, intent, yaw),
+  };
   // Every tram has three sections. The one in the middle carries the sound.
   sound.follow(life.vehicles.filter(({ kind }, i) => kind === 'tram' && i % 3 === 1));
   /** Trams start to run when their site is restored. */
@@ -485,6 +529,8 @@ export async function createGame(
 
   /** Somebody the player could talk to now. */
   let resident: Resident | undefined;
+  /** A messenger drone that waits in front of the player. */
+  let courier: Courier | undefined;
   let talks = 0;
   const guard = new ResolutionGuard();
   const setDetail = (): void => {
@@ -625,10 +671,12 @@ export async function createGame(
     if (now - hudAt < 100) return;
     hudAt = now;
     const { progress } = director;
-    const guide = ride.inside ? ride.prompt : director.prompt || ride.prompt;
-    const prompt = guide || (resident?.talk === 0 ? 'Say hello' : '');
+    const cabin = carrier();
+    const guide = cabin.inside ? cabin.prompt : director.prompt || cabin.prompt;
+    const prompt =
+      guide || (courier ? 'Ask the drone for a seed' : resident?.talk === 0 ? 'Say hello' : '');
     const passive =
-      (guide === ride.prompt && guide !== '' && !ride.usable) ||
+      (guide === cabin.prompt && guide !== '' && !cabin.usable) ||
       (guide === director.prompt && !director.works);
     const riddle = riddlePlan(director, input.yaw);
     const next = {
@@ -669,6 +717,19 @@ export async function createGame(
     events.emit('hud', next);
   };
 
+  life.found = (seed) => director.progress.seeds.has(seed);
+  const follow = (drone: Courier): void => {
+    // Only seeds that can be reached on foot, because the drone leads along the ground.
+    const seeds = goals.seeds.filter(
+      ({ id, x, y, z }) =>
+        !director.progress.seeds.has(id) && y - city.plan.height.sample(x, z) < 1.6,
+    );
+    const leads = life.couriers.ask(drone, seeds);
+    sound.audio.drop(leads ? 7 : 0);
+    if (leads)
+      toast('Follow the drone', 'It knows a seed that nobody has picked up. It waits for you.');
+    else toast('The drone shakes its head', 'It knows no more seeds around here. Ask another one.');
+  };
   const talk = (person: Resident): void => {
     const { x, z } = player.position;
     const { progress } = director;
@@ -707,16 +768,27 @@ export async function createGame(
     }
     if (director.progress.sites.has('tram')) power = Math.min(1, power + step / 6);
     life.update(camera, player.position, step, power, (x, z) => director.bloom.at(x, z));
+    portSolids.setOpen(
+      life.airline.ships.some(({ gate }) => gate > 0.9),
+      player.position,
+    );
     if (running) input.yaw += movers.update(player);
     if (running) input.yaw += ride.update(step, director.progress.sites.has('tram'));
+    if (running) input.yaw += voyage.update(step);
     if (movers.riding === 'airship' && !passenger) {
       passenger = true;
       toast('Passenger of a sky whale', 'It circles above the city. Enjoy the view.', true);
     }
 
     const free =
-      !photo.on && !ride.inside && !director.target && player.grounded && player.mode === 'walk';
-    resident = free ? life.crowd.inFront(player.position, input.yaw) : undefined;
+      !photo.on &&
+      !player.cabin?.inside &&
+      !voyage.usable &&
+      !director.target &&
+      player.grounded &&
+      player.mode === 'walk';
+    courier = free ? life.couriers.inFront(player.position, input.yaw) : undefined;
+    resident = free && !courier ? life.crowd.inFront(player.position, input.yaw) : undefined;
     const { steps, alpha } = stepper.advance(running ? delta / 1000 : 0);
     for (let i = 0; i < steps; i++) {
       const intent = input.poll(CONFIG.loop.step);
@@ -728,8 +800,14 @@ export async function createGame(
         continue;
       }
       player.step(CONFIG.loop.step, intent, input.yaw, input.pitch);
-      director.step(CONFIG.loop.step, intent.interact && !ride.inside, intent.sense, input.yaw);
-      if (intent.interact && resident && resident.talk === 0) talk(resident);
+      director.step(
+        CONFIG.loop.step,
+        intent.interact && !player.cabin?.inside,
+        intent.sense,
+        input.yaw,
+      );
+      if (intent.interact && courier) follow(courier);
+      else if (intent.interact && resident && resident.talk === 0) talk(resident);
     }
     rig.update(player, alpha, input.yaw, input.pitch, Math.min(delta / 1000, 0.1));
     if (photo.on) {
@@ -895,6 +973,8 @@ export async function createGame(
       player,
       director,
       ride,
+      voyage,
+      airline: life.airline,
       start: resume,
       ground: (x, z) => city.plan.height.sample(x, z),
       stats: () => stats,
@@ -909,6 +989,7 @@ export async function createGame(
       people: () => life.actors.where(),
       birds: () => life.birds.birds,
       critters: () => [...life.butterflies.critters, ...life.ducks.critters],
+      couriers: () => life.couriers.drones,
       audio: sound.audio,
     });
     window.debugGame = debug;

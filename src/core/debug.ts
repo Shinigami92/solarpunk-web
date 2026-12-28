@@ -1,10 +1,13 @@
 import type { Scene } from 'three/webgpu';
 import type { Bird } from '../world/life/birds.ts';
+import type { Courier } from '../world/life/couriers.ts';
 import type { Critter } from '../world/life/critters.ts';
 import type { SiteId } from '../world/plan/layout.ts';
 import type { Vehicle } from '../rendering/life/index.ts';
 import type { AudioEngine } from '../audio/engine.ts';
 import type { Ride } from '../gameplay/ride.ts';
+import type { Voyage } from '../gameplay/voyage.ts';
+import type { Airline } from '../world/life/airline.ts';
 import { planStations } from '../world/life/stations.ts';
 import type { Input } from '../player/input.ts';
 import type { Director } from '../gameplay/director.ts';
@@ -47,6 +50,8 @@ export interface DebugHost {
   player: Player;
   director: Director;
   ride: Ride;
+  voyage: Voyage;
+  airline: Airline;
   start(): void;
   ground(x: number, z: number): number;
   stats(): FrameStats;
@@ -59,6 +64,7 @@ export interface DebugHost {
   people(): { x: number; y: number; z: number; yaw: number; scale: number }[];
   birds(): readonly Bird[];
   critters(): readonly Critter[];
+  couriers(): readonly Courier[];
   audio: AudioEngine;
   /** For measurements of single parts of the picture. */
   scene: Scene;
@@ -138,8 +144,12 @@ export function createDebugApi(host: DebugHost) {
     vehicles: () => host.vehicles,
     people: () => host.people(),
     birds: () => host.birds().map(({ x, y, z, species, fold }) => ({ x, y, z, species, fold })),
+    couriers: () => structuredClone(host.couriers()),
     critters: () => host.critters().filter(({ scale }) => scale > 0),
     ride: () => host.ride,
+    /** Flights with the airships of the sky port, and their timetable. */
+    voyage: () => host.voyage,
+    airline: () => host.airline,
     lessons: () => ({
       current: director.lessons.current?.id,
       progress: director.lessons.progress,
