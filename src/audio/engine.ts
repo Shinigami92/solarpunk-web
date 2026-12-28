@@ -1,5 +1,6 @@
 import { clamp, Random } from '../world/random.ts';
 import { Ambience } from './ambience.ts';
+import { Cave } from './cave.ts';
 import { Cues, type ControlKind } from './cues.ts';
 import { SoundLibrary } from './library.ts';
 import { Mixer, type Place } from './mixer.ts';
@@ -78,6 +79,7 @@ interface Core {
   music: Music;
   ambience: Ambience;
   cues: Cues;
+  cave: Cave;
 }
 
 /** All sound of the game. Without audio in the browser every method does nothing. */
@@ -96,6 +98,8 @@ export class AudioEngine {
   private lastMode: AudioState['mode'] = 'walk';
   private dull = false;
   private suspending: ReturnType<typeof setTimeout> | undefined;
+  /** How deep the player is in the old cistern, its lift, and whether it is awake. */
+  readonly depth = { inside: 0, ride: 0, awake: false };
 
   constructor(options: AudioOptions = {}) {
     this.options = options;
@@ -133,7 +137,13 @@ export class AudioEngine {
     mixer.setMusic(this.music);
     const music = new Music(mixer, new Random(seed + 1));
     music.mood.sites = this.sites;
-    this.core = { mixer, music, ambience: new Ambience(mixer), cues: new Cues(mixer, music) };
+    this.core = {
+      mixer,
+      music,
+      ambience: new Ambience(mixer),
+      cues: new Cues(mixer, music),
+      cave: new Cave(mixer, music),
+    };
     this.sources.attach(mixer);
     const loading = this.library.load(context.sampleRate).then(() => mixer.openRooms());
     // Sounds appear one after another. The game must not wait forever for a browser that is slow.
@@ -143,6 +153,11 @@ export class AudioEngine {
   /** For the test page. */
   get debug(): (Core & { sources: Sources }) | undefined {
     return this.core && { ...this.core, sources: this.sources };
+  }
+
+  /** Sounds of the old cistern, once there is any sound at all. */
+  get cave(): Cave | undefined {
+    return this.core?.cave;
   }
 
   setVolume(value: number): void {
@@ -197,8 +212,10 @@ export class AudioEngine {
     mood.city = state.city;
     mood.dusk = state.dusk;
     core.music.update();
-    core.mixer.setOpenness(state.openness);
+    // The echo of the hall is between that of a lane and that of a square.
+    core.mixer.setOpenness(this.depth.inside > 0.5 ? 0.35 : state.openness);
     core.ambience.update(state, elapsed);
+    core.cave.update(this.depth.inside, this.depth.ride, this.depth.awake, elapsed);
     this.sources.update(state, core.music.chord, elapsed);
   }
 

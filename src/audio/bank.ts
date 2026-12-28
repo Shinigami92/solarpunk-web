@@ -1362,6 +1362,16 @@ add('room-square', 0, 1, room(1.7, SQUARE, 0.16, 0.05, 4200, 1100));
 add('room-field', 0, 1, room(1.3, FIELD, 0.07, 0.2, 2400, 700));
 add('room-hall', 0, 1, room(2.9, [], 0.2, 0.035, 5000, 1300));
 
+/** Drops that fall into still water below a high vault. */
+add('cave-drop', HALF, 5, (random, rate, variant) => {
+  const out = silence(0.5, rate);
+  const f = [620, 760, 930, 1120, 1380][variant]!;
+  burst(out, rate, random, { frequency: 2600, attack: 0.001, decay: 0.012, gain: 0.12 });
+  bubble(out, rate, 0.012, f, 0.8, 0.5);
+  bubble(out, rate, 0.07 + random.range(0, 0.05), f * random.range(1.3, 1.7), 0.35, 0.6);
+  return finish([out], rate, 0.8, 0.1);
+});
+
 export const RECIPES: readonly Recipe[] = recipes;
 
 /** Calculates one variant. The same name and variant always give the same sound. */

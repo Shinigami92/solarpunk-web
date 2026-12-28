@@ -135,6 +135,7 @@ const bloom = computed(() =>
       <div v-if="state?.scene" class="scene" />
     </Transition>
     <div
+      v-show="!state?.deep"
       ref="compass"
       class="compass"
       :class="{ 'compass--free': !state?.objective?.goal }"

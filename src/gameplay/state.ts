@@ -8,6 +8,7 @@ import {
   type GardenId,
   type SiteId,
 } from '../world/plan/layout.ts';
+import type { CisternSave } from './cistern.ts';
 import { DROPS_PER_SEED, QUICK_DROPS } from './drops.ts';
 import { MAIN_LEVELS } from './gardens.ts';
 import type { Goals } from './goals.ts';
@@ -26,6 +27,9 @@ export const ABILITY_OF: Record<SiteId, Ability> = {
   water: 'lifts',
   tram: 'tram',
 };
+
+/** Seeds that the bud of the old cistern gives. */
+const HALL_SEEDS = 3;
 
 const VERSION = 2;
 const KEY = 'solarpunk-city';
@@ -54,6 +58,8 @@ export interface SaveData {
   /** Bicycle and glider. Older saves don't have this and own both. */
   gear?: Gear[];
   cards?: string[];
+  /** The hall below the water channel. Older saves don't have it. */
+  cistern?: CisternSave;
   lessons?: LessonSave;
   /** The way through the city, see `Journey`. */
   journey?: number[];
@@ -121,6 +127,12 @@ function gardenState(value: unknown): GardenSave | undefined {
   return { solved: solved!, turns: positions(turns, (turns ?? []).length, 2) ?? [] };
 }
 
+function cisternState(value: unknown): CisternSave {
+  const { solved, stones } = (value ?? {}) as Partial<CisternSave>;
+  // The stones check their numbers themselves.
+  return { solved: solved === true, stones: Array.isArray(stones) ? stones : [] };
+}
+
 /** How far the puzzles are, as the positions of all their parts. */
 export interface PuzzleState {
   solar: number[];
@@ -146,6 +158,7 @@ export class Progress {
   readonly gear = new Set<Gear>();
   /** Motifs of the postcards that were taken. */
   readonly cards = new Set<MotifId>();
+  cistern: CisternSave = { solved: false, stones: [] };
   lessons: LessonSave = { step: 0, since: NOTHING };
   readonly journey = new Journey();
   position: SaveData['position'] = null;
@@ -157,7 +170,8 @@ export class Progress {
 
   /** Seeds in the bag. */
   get carried(): number {
-    return this.seeds.size + this.grown + this.thanks + this.cards.size - this.hearts.size;
+    const gifts = this.thanks + this.cards.size + (this.cistern.solved ? HALL_SEEDS : 0);
+    return this.seeds.size + this.grown + gifts - this.hearts.size;
   }
 
   /** Sun drops that a seed needs. */
@@ -239,6 +253,7 @@ export class Progress {
     this.finale = false;
     this.puzzles = undefined;
     this.gardens = {};
+    this.cistern = { solved: false, stones: [] };
     this.lessons = { step: 0, since: NOTHING };
     this.journey.clear();
     this.position = null;
@@ -265,6 +280,7 @@ export class Progress {
       skills: [...this.skills],
       gear: [...this.gear],
       cards: [...this.cards],
+      cistern: this.cistern,
       lessons: this.lessons,
       journey: this.journey.save(),
       finale: this.finale,
@@ -301,6 +317,7 @@ export class Progress {
       for (const card of Array.isArray(data.cards) ? data.cards : []) {
         if (isMotif(card)) this.cards.add(card);
       }
+      this.cistern = cisternState(data.cistern);
       for (const seed of follow(read('seeds'), seeds)) this.seeds.add(seed);
       for (const drop of numbers(data.drops, 20000)) this.drops.add(drop);
       for (const heart of follow(read('hearts'), hearts)) {

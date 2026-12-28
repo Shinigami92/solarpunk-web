@@ -39,6 +39,8 @@ export interface HudState {
   lesson: LessonCard | undefined;
   /** The camera shows something, so everything else steps back. */
   scene: boolean;
+  /** Below ground there is nothing for the compass to point at. */
+  deep: boolean;
   /** The input that was used last. Hints name its buttons. */
   device: 'keyboard' | 'gamepad';
   /** Light crystals that can be spent on skills. */

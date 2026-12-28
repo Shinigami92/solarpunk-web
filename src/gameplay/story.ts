@@ -8,6 +8,8 @@ export interface StoryState {
   sites: ReadonlySet<SiteId>;
   /** Solved levels of each light garden. */
   riddles: Partial<Record<GardenId, number>>;
+  /** The stones of the old cistern sing again. */
+  cistern: boolean;
   finale: boolean;
 }
 
@@ -103,6 +105,13 @@ export const LETTERS: readonly Letter[] = [
     where: 'In the Garden of Gates',
     text: 'Here the light opens its own way. I always came to this garden when I did not know how to go on. You give a little light to something that is closed, and then you look again.',
     found: garden('gates'),
+  },
+  {
+    id: 'cistern',
+    title: 'Inside the golden bud',
+    where: 'Far below the water channel',
+    text: 'This hall is older than every house above it. They sang here, and each stone held its note until the next voice came. When I was the last one, I could never make them ring together. It takes somebody who turns back for the others.',
+    found: ({ cistern }) => cistern,
   },
   {
     id: 'finale',

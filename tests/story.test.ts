@@ -8,6 +8,7 @@ describe('letters', () => {
     gear: new Set(),
     sites: new Set(),
     riddles: {},
+    cistern: false,
     finale: false,
   };
 
@@ -18,6 +19,7 @@ describe('letters', () => {
       gear: new Set(['bicycle', 'glider']),
       sites: new Set(['solar', 'wind', 'garden', 'water', 'tram']),
       riddles: { mirrors: 1, colours: 1, gates: 1 },
+      cistern: true,
       finale: true,
     };
     expect(LETTERS.filter((letter) => letter.found(nothing))).toEqual([]);

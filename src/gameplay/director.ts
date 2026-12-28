@@ -9,6 +9,7 @@ import { DOWNWIND } from '../world/sites/wind.ts';
 import { BloomField } from './bloom.ts';
 import { BLOOM_RADIUS, ladderTest, wallTest, type Goals, type Heart, type Seed } from './goals.ts';
 import { LightChain, Basins, Shunting, VineTrail, WindRings } from './puzzles.ts';
+import type { CisternSave } from './cistern.ts';
 import { objective, type GoalKind, type Objective } from './guide.ts';
 import { createDrops, type Drop } from './drops.ts';
 import { createRings, RINGS_PER_TRAIL, passes, type Ring } from './rings.ts';
@@ -261,11 +262,19 @@ export class Director {
       gear: progress.gear,
       sites: progress.sites,
       riddles: Object.fromEntries(gardens.list.map(({ id, solved }) => [id, solved])),
+      cistern: progress.cistern.solved,
       finale: progress.finale,
     };
     const fresh = LETTERS.filter((letter) => !this.letters.has(letter.id) && letter.found(state));
     for (const { id } of fresh) this.letters.add(id);
     return fresh;
+  }
+
+  /** Remembers how far the singing stones are. Nothing else happens in the city meanwhile. */
+  keepCistern(cistern: CisternSave, yaw: number): void {
+    this.progress.cistern = cistern;
+    for (const letter of this.findLetters()) this.events.letter?.(letter);
+    this.save(yaw);
   }
 
   hasLetter(id: string): boolean {
@@ -952,6 +961,9 @@ export class Director {
   }
 
   /** What the map needs to know. */
+  /** For the map, while the player is below the city. */
+  entrance: { x: number; z: number } | undefined;
+
   forMap(): {
     goals: Goals;
     progress: Progress;
@@ -959,7 +971,7 @@ export class Director {
     goal: Spot | undefined;
   } {
     const { goals, progress, goal } = this;
-    return { goals, progress, player: this.player.position, goal };
+    return { goals, progress, player: this.entrance ?? this.player.position, goal };
   }
 
   /** The goals that the compass shows: something to do now, and the next site. */
