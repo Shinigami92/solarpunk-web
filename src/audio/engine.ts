@@ -93,6 +93,7 @@ export class AudioEngine {
   private timer = 0;
   private foot = 1;
   private lastMode: AudioState['mode'] = 'walk';
+  private dull = false;
   private suspending: ReturnType<typeof setTimeout> | undefined;
 
   constructor(options: AudioOptions = {}) {
@@ -268,6 +269,12 @@ export class AudioEngine {
 
   splash(): void {
     this.effect('splash', 0.42, 0.3);
+  }
+
+  submerge(on: boolean): void {
+    if (on === this.dull || !this.core) return;
+    this.dull = on;
+    this.core.mixer.submerge(on);
   }
 
   /** Arms and legs of a swimmer. */

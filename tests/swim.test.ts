@@ -94,4 +94,43 @@ describe('swimming', () => {
     }
     expect(Math.abs(player.position.z)).toBeLessThan(1110);
   });
+
+  it('dives while looking down and comes up again', () => {
+    const wrong: string[] = [];
+    for (const { x, z } of spots) {
+      const dives: boolean[] = [];
+      const player = new Player(physics, { dive: (down) => dives.push(down) });
+      player.teleport(x, 0, z);
+      const run = (seconds: number, intent: Partial<typeof IDLE>, pitch: number): void => {
+        for (let t = 0; t < seconds; t += STEP) player.step(STEP, { ...IDLE, ...intent }, 0, pitch);
+      };
+      run(1.5, {}, 0);
+      run(1.2, { moveZ: 1 }, -1.2);
+      const { y } = player.position;
+      const under = player.diving && player.mode === 'swim' && y < CONFIG.swim.float - 0.2;
+      // Without any key the water carries the diver up slowly.
+      run(1.6, {}, 0);
+      const rises = player.position.y > y;
+      run(3, { jumpHeld: true }, 0);
+      const back = !player.diving && Math.abs(player.position.y - CONFIG.swim.float) < 0.2;
+      if (!under || !rises || !back || dives.join() !== 'true,false') {
+        wrong.push(`${x}, ${z}: ${y.toFixed(2)} ${under} ${rises} ${back} ${dives.join()}`);
+      }
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it('never swims through the bed', () => {
+    for (const { x, z } of spots) {
+      const player = new Player(physics);
+      player.teleport(x, 0, z);
+      for (let t = 0; t < 6; t += STEP) {
+        const yaw = Math.sin(t) * 2;
+        player.step(STEP, { ...IDLE, moveZ: 1, sprint: true }, yaw, t < 1 ? 0 : -1.3);
+        const { position } = player;
+        const bed = plan.height.sample(position.x, position.z);
+        expect(position.y).toBeGreaterThan(bed - 0.35);
+      }
+    }
+  });
 });

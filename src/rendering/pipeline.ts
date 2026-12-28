@@ -48,6 +48,7 @@ import { NEAR_LAYER } from './layers.ts';
 import type { Atmosphere } from './atmosphere.ts';
 import { lerp } from '../world/random.ts';
 import { lightShafts } from './shafts.ts';
+import { throughWater } from './underwater.ts';
 
 export interface PipelineOptions {
   occlusion: boolean;
@@ -57,6 +58,8 @@ export interface PipelineOptions {
   sharedDepth: boolean;
   /** Share of the full resolution for ambient occlusion and light shafts. */
   effectScale: number;
+  /** How awake the city is, which decides how clear the water is. */
+  awake: Node<'float'>;
 }
 
 /** Depth, normals and motion of everything solid, drawn before the main pass. */
@@ -155,6 +158,7 @@ export class Pipeline {
       this.disposables.push(shafts as unknown as { dispose(): void });
     }
 
+    color = throughWater(color, depth as never, camera, atmosphere, options.awake);
     const resolved = traa(convertToTexture(color), depth, prepass.velocity, camera);
     this.disposables.push(resolved);
     let image = resolved as unknown as Node<'vec4'>;

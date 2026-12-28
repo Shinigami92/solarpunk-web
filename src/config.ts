@@ -37,6 +37,15 @@ export const CONFIG = {
     highest: 6.5,
     /** Distance from the middle of the world at which a current turns swimmers back. */
     limit: 1060,
+    dive: {
+      /** Whoever looks down further than this while swimming forwards goes below the surface. */
+      pitch: -0.42,
+      /** Speed upwards with the key for jumping, and without any key. */
+      up: 2.6,
+      drift: 0.32,
+      /** A diver lies in the water, so the eyes are closer to the feet. */
+      eye: 0.62,
+    },
   },
   ride: { speed: 10, sprint: 15, acceleration: 6, brake: 14, drag: 0.35, turn: 2.6, hop: 5.2 },
   glide: {

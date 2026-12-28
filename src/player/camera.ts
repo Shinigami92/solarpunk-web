@@ -57,8 +57,9 @@ export class CameraRig {
     this.smoothY = lerp(this.smoothY, y, 1 - Math.exp(-follow * delta));
 
     const eyes: Partial<Record<Mode, number>> = { ride: 1.72, glide: 1.45, swim: 1.62 };
-    const eye = eyes[mode] ?? CONFIG.camera.eyeHeight;
-    this.height = lerp(this.height, eye, 1 - Math.exp(-9 * delta));
+    const eye = player.diving ? CONFIG.swim.dive.eye : (eyes[mode] ?? CONFIG.camera.eyeHeight);
+    const pace = mode === 'swim' ? 5 : 9;
+    this.height = lerp(this.height, eye, 1 - Math.exp(-pace * delta));
     this.dipSpeed += (-this.dip * 190 - this.dipSpeed * 20) * delta;
     this.dip = clamp(this.dip + this.dipSpeed * delta, -0.35, 0.1);
 

@@ -50,6 +50,9 @@ interface Voice {
   end: number;
 }
 
+/** High enough to let everything pass. */
+const OPEN_EARS = 20000;
+
 const ROOMS = ['lane', 'square', 'field'] as const;
 
 /** Sets a parameter without a jump, and only when it changes. */
@@ -81,6 +84,8 @@ export class Mixer {
   private readonly voices: (Voice | undefined)[] = [];
   private readonly output: GainNode;
   private readonly fader: GainNode;
+  /** Takes the bright tones away while the listener is below water. */
+  private readonly ears: BiquadFilterNode;
   /** The hall for the music is separate, so that cues can push the music back completely. */
   readonly musicHall: GainNode;
   private readonly musicDuck: GainNode;
@@ -105,6 +110,9 @@ export class Mixer {
     this.random = random;
     this.output = context.createGain();
     this.fader = context.createGain();
+    this.ears = context.createBiquadFilter();
+    this.ears.frequency.value = OPEN_EARS;
+    this.ears.Q.value = 0.3;
     const limiter = context.createDynamicsCompressor();
     limiter.threshold.value = -9;
     limiter.knee.value = 9;
@@ -116,7 +124,12 @@ export class Mixer {
     trim.gain.value = 0.72;
     const safety = context.createWaveShaper();
     safety.curve = softLimit();
-    this.output.connect(this.fader).connect(limiter).connect(trim).connect(safety);
+    this.output
+      .connect(this.ears)
+      .connect(this.fader)
+      .connect(limiter)
+      .connect(trim)
+      .connect(safety);
     safety.connect(context.destination);
 
     const gain = (value: number, target: AudioNode): GainNode => {
@@ -210,6 +223,11 @@ export class Mixer {
 
   fade(level: number, seconds: number): void {
     glide(this.fader.gain, level, this.now, seconds / 4);
+  }
+
+  /** Below water everything sounds dull. */
+  submerge(on: boolean): void {
+    glide(this.ears.frequency, on ? 520 : OPEN_EARS, this.now, on ? 0.05 : 0.12);
   }
 
   /** Makes room for an important moment. */

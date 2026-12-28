@@ -85,6 +85,7 @@ interface Burst {
 /** Light effects of the game: pollen in the air, waves of life and beams over seeds. */
 export class Effects {
   readonly group = new Group();
+  readonly pollen: Mesh;
   /** 1 right after the sun sense was used, then fading. */
   readonly sense = uniform(0);
   private readonly fields: DataTexture;
@@ -99,7 +100,8 @@ export class Effects {
   ) {
     this.fields = fields;
     this.bursts = [0, 1, 2].map((slot) => this.createBurst(slot));
-    this.group.add(this.createPollen(awakeAt, dusk), this.createBeams(seeds));
+    this.pollen = this.createPollen(awakeAt, dusk);
+    this.group.add(this.pollen, this.createBeams(seeds));
     this.group.add(...this.bursts.map(({ mesh }) => mesh));
   }
 

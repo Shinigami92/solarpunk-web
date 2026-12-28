@@ -13,6 +13,7 @@ import { Birds } from '../../world/life/birds.ts';
 import { Crew } from '../../world/life/crew.ts';
 import { Couriers } from '../../world/life/couriers.ts';
 import { Butterflies, Ducks } from '../../world/life/critters.ts';
+import { Shoals } from '../../world/life/fish.ts';
 import { Crowd } from '../../world/life/crowd.ts';
 import { FreeSpace } from '../../world/life/places.ts';
 import { RoutePlanner } from '../../world/life/routes.ts';
@@ -25,6 +26,7 @@ import { BikeView } from './bikes.ts';
 import { BirdView } from './birds.ts';
 import { CourierView } from './couriers.ts';
 import { CritterView } from './critters.ts';
+import { FishView } from './fish.ts';
 import { lookFrom } from './moving.ts';
 import { BoatView } from './boats.ts';
 import { PeopleView } from './people.ts';
@@ -87,6 +89,8 @@ export class CityLife {
   readonly butterflies: Butterflies;
   readonly ducks: Ducks;
   private readonly critterView: CritterView;
+  readonly shoals: Shoals;
+  private readonly fish: FishView;
   /** Drones that lead the player to seeds. */
   readonly couriers: Couriers;
   private readonly courierView: CourierView;
@@ -138,6 +142,8 @@ export class CityLife {
     this.butterflies = new Butterflies(plan, free, amount);
     this.ducks = new Ducks(plan, amount);
     this.critterView = new CritterView(this.butterflies, this.ducks);
+    this.shoals = new Shoals(plan, amount);
+    this.fish = new FishView(this.shoals);
     this.couriers = new Couriers(plan, free);
     this.courierView = new CourierView(this.couriers, dusk);
     this.group.add(
@@ -150,6 +156,7 @@ export class CityLife {
       this.boatView.group,
       this.birdView.mesh,
       this.critterView.group,
+      this.fish.mesh,
       this.courierView.mesh,
     );
   }
@@ -189,6 +196,8 @@ export class CityLife {
     this.butterflies.update(player, delta, bloomAt);
     this.ducks.update(player, delta);
     this.critterView.update();
+    this.shoals.update(player, delta, player.y < -0.5);
+    this.fish.update();
     this.couriers.update(player, delta, this.found);
     this.courierView.update(player);
   }
@@ -202,6 +211,7 @@ export class CityLife {
     this.boatView.dispose();
     this.birdView.dispose();
     this.critterView.dispose();
+    this.fish.dispose();
     this.courierView.dispose();
     this.group.clear();
   }

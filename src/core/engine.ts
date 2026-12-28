@@ -51,6 +51,7 @@ import {
   createGreenTexture,
   createTerrainMaterial,
 } from '../rendering/terrain.ts';
+import { Underwater } from '../rendering/underwater.ts';
 import { createWater } from '../rendering/water.ts';
 import { createSignTexts } from '../rendering/sign-text.ts';
 import { HillTurbines } from '../rendering/turbines.ts';
@@ -167,6 +168,7 @@ export async function createGame(
 
   const input = new Input(canvas);
   const rig = new CameraRig(camera);
+  let swims = 0;
   const player = new Player(physics, {
     land: (speed) => {
       rig.land(speed);
@@ -178,6 +180,11 @@ export async function createGame(
       sound.audio.splash();
     },
     stroke: () => sound.audio.stroke(),
+    dive: (down) => {
+      const { x, z } = player.position;
+      motion.spark(x, 0.1, z, 0xd8f4ff, down ? 0.8 : 0.6);
+      sound.audio.splash();
+    },
     rescue: () => rig.cut(),
     jump: () => sound.audio.jump(),
     gust: () => {
@@ -186,7 +193,11 @@ export async function createGame(
       motion.gust();
     },
     step: () => sound.step(player),
-    mode: (mode) => sound.changeMode(mode),
+    mode: (mode) => {
+      sound.changeMode(mode);
+      if (mode !== 'swim' || swims++ > 0 || !director.lessons.finished) return;
+      toast('Look down and swim to dive', 'The key for jumping brings you up again.');
+    },
     missing: (gear) => {
       const now = performance.now();
       if (now - missedAt < 20000) return;
@@ -538,6 +549,8 @@ export async function createGame(
   scene.add(life.group);
   const prepass = createPrepass(scene, camera);
   const water = createWater(atmosphere, { steps: 26, depth: prepass.depth as never, awake });
+  const underwater = new Underwater(city.plan, atmosphere, prepass.depth as never, awake);
+  scene.add(underwater.group);
   const beacon = new Beacon();
   scene.add(view.group, riddles.group, beacon.group, water);
   const off = new URLSearchParams(window.location.search).get('off')?.split(',') ?? [];
@@ -547,6 +560,7 @@ export async function createGame(
     bloom: preset.bloom && !off.includes('bloom'),
     sharedDepth: !off.includes('depth'),
     effectScale: preset.effects,
+    awake,
   });
 
   /** Somebody the player could talk to now. */
@@ -631,7 +645,11 @@ export async function createGame(
   let debug: DebugApi | undefined;
   let forcedDusk: number | undefined;
   const photo = new PhotoCamera({
-    ground: (x, z) => Math.max(0, city.plan.height.sample(x, z)),
+    ground: (x, z) => {
+      const height = city.plan.height.sample(x, z);
+      // A diver takes pictures below the surface.
+      return player.diving ? height : Math.max(0, height);
+    },
     ray: (...values) => physics.ray(...values),
   });
   let shade = 0;
@@ -943,6 +961,10 @@ export async function createGame(
       if (running) intro = Math.max(0, intro - delta / 2600);
       rig.rise(intro, now / 1000);
     }
+    const wet = player.mode === 'swim' && camera.position.y < 0;
+    underwater.update(camera.position, wet);
+    effects.pollen.visible = !wet;
+    sound.audio.submerge(wet);
     city.update(player.position.x, player.position.z);
     bloom.update();
     view.showCabin(
@@ -1122,7 +1144,11 @@ export async function createGame(
       vehicles: life.vehicles,
       people: () => life.actors.where(),
       birds: () => life.birds.birds,
-      critters: () => [...life.butterflies.critters, ...life.ducks.critters],
+      critters: () => [
+        ...life.butterflies.critters,
+        ...life.ducks.critters,
+        ...life.shoals.critters,
+      ],
       couriers: () => life.couriers.drones,
       audio: sound.audio,
     });

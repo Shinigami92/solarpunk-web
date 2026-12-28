@@ -21,6 +21,8 @@ export interface PlayerEvents {
   /** Falls into the water. */
   splash(): void;
   stroke(): void;
+  /** The head goes below the surface or comes up again. */
+  dive(down: boolean): void;
   /** Is put back, after falling out of the world. */
   rescue(): void;
   gust(): void;
@@ -86,6 +88,8 @@ export class Player {
   private stride = 0;
   private safeTimer = 0;
   private swimTime = 0;
+  /** True from the moment the head goes below the surface until it is above again. */
+  diving = false;
   /** True in the water and while climbing out of it. */
   private dripping = false;
   private speed = 0;
@@ -197,6 +201,7 @@ export class Player {
   private setMode(mode: Mode): void {
     if (this.mode === mode) return;
     this.mode = mode;
+    if (mode !== 'swim') this.diving = false;
     this.events.mode?.(mode);
   }
 
@@ -220,7 +225,7 @@ export class Player {
     if (intent.bicycle) this.toggleBicycle(yaw);
     if (this.mode === 'ride') this.stepRide(delta, intent, yaw);
     else if (this.mode === 'glide') this.stepGlide(delta, intent, yaw, pitch);
-    else if (this.mode === 'swim') this.stepSwim(delta, intent, yaw);
+    else if (this.mode === 'swim') this.stepSwim(delta, intent, yaw, pitch);
     else this.stepWalk(delta, intent, yaw);
     // Reaching the top of a trellis starts a climb in the middle of the step.
     if (this.isClimbing()) return;
@@ -265,6 +270,7 @@ export class Player {
         this.events.stroke?.();
       }
       // The bed rises towards a flat shore.
+      if (this.diving) return;
       if (!this.physics.grounded || (this.position.y < swim.end && !this.rises())) return;
       this.setMode('walk');
     } else if (
@@ -366,17 +372,21 @@ export class Player {
     // The water stops a fall at once, so that the view stays above it.
     velocity.y = Math.max(velocity.y, -4);
     this.swimTime = this.stride = this.speed = 0;
-    this.dripping = false;
+    this.dripping = this.diving = false;
     this.setMode('swim');
   }
 
-  private stepSwim(delta: number, intent: Intent, yaw: number): void {
+  private stepSwim(delta: number, intent: Intent, yaw: number, pitch: number): void {
     const { velocity, position } = this;
     this.sinceJump = Infinity;
     this.heading = yaw;
     this.lean = lerp(this.lean, 0, 1 - Math.exp(-5 * delta));
-    const leave = intent.moveZ > 0 && this.bank(yaw);
-    if (intent.moveZ > 0 && this.leaves(yaw)) return;
+    if (!this.diving && intent.moveZ > 0 && pitch < swim.dive.pitch && this.deep()) {
+      this.diving = true;
+      this.events.dive?.(true);
+    }
+    const leave = !this.diving && intent.moveZ > 0 && this.bank(yaw);
+    if (!this.diving && intent.moveZ > 0 && this.leaves(yaw)) return;
     if (leave || this.updraft(position.x, position.y, position.z) > 6) {
       this.dripping = leave;
       velocity.y = swim.climb;
@@ -387,8 +397,9 @@ export class Player {
     const speed = (intent.sprint ? swim.sprint : swim.speed) * this.gift('strokes', 1.45);
     const sin = Math.sin(yaw);
     const cos = Math.cos(yaw);
-    let wantX = (intent.moveX * cos - intent.moveZ * sin) * speed;
-    let wantZ = (-intent.moveX * sin - intent.moveZ * cos) * speed;
+    const level = this.diving ? Math.cos(pitch) : 1;
+    let wantX = (intent.moveX * cos - intent.moveZ * sin * level) * speed;
+    let wantZ = (-intent.moveX * sin - intent.moveZ * cos * level) * speed;
     const out = Math.max(Math.abs(position.x), Math.abs(position.z)) - swim.limit;
     if (out > 0) {
       const push = (clamp(out / 25, 0, 1) * 6) / Math.hypot(position.x, position.z);
@@ -400,9 +411,24 @@ export class Player {
     const share = Math.min(1, (swim.acceleration * delta) / (Math.hypot(dx, dz) || 1));
     velocity.x += dx * share;
     velocity.z += dz * share;
-    const level = swim.float + Math.sin(this.swimTime * 1.7) * 0.04;
-    const rise = clamp((level - position.y) * 4, -2, 2.4);
+    const surface = swim.float + Math.sin(this.swimTime * 1.7) * 0.04;
+    if (this.diving) {
+      let rise = intent.moveZ * Math.sin(pitch) * speed;
+      if (intent.jumpHeld) rise = swim.dive.up;
+      else if (intent.moveZ === 0) rise = swim.dive.drift;
+      velocity.y = lerp(velocity.y, rise, 1 - Math.exp(-4 * delta));
+      if (position.y < surface || velocity.y <= 0) return;
+      this.diving = false;
+      this.events.dive?.(false);
+    }
+    const rise = clamp((surface - position.y) * 4, -2, 2.4);
     velocity.y = lerp(velocity.y, rise, 1 - Math.exp(-10 * delta));
+  }
+
+  /** Whether there is room to dive here. */
+  private deep(): boolean {
+    const { x, y, z } = this.position;
+    return this.physics.ray(x, y + 0.3, z, 0, -1, 0, 0.55) === null;
   }
 
   /** Whether the bed gets higher in the direction of the view. */

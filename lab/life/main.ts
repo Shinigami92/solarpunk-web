@@ -1,3 +1,4 @@
+import { float } from 'three/tsl';
 import { GPUTimer, PerspectiveCamera, Scene, Vector3, WebGPURenderer } from 'three/webgpu';
 import { Atmosphere } from '../../src/rendering/atmosphere.ts';
 import { createPrepass, Pipeline } from '../../src/rendering/pipeline.ts';
@@ -44,6 +45,7 @@ const pipeline = new Pipeline(renderer, scene, camera, prepass, atmosphere, {
   shafts: false,
   bloom: city !== undefined && !query.has('noglow'),
   sharedDepth: true,
+  awake: float(1),
   effectScale: 0.5,
 });
 

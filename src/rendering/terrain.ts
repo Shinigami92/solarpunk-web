@@ -310,10 +310,22 @@ export function createTerrainMaterial(options: TerrainOptions): MeshStandardNode
     mix(second.albedo.mul(mix(vec3(1), stone, rough)), turf.mul(0.8), mossy),
     groundMix,
   );
-  const ground = mix(inlandGround, beach, sandy);
+  // Pale sand with ripples and patches of algae, or a diver would see nothing but mud.
+  const deep = smoothstep(-0.35, -1.1, positionWorld.y.add(medium.x.mul(0.3)))
+    .mul(sandy.oneMinus())
+    .toVar();
+  const furrows = sin(place.x.mul(8).add(place.y.mul(5)).add(medium.y.mul(8)).add(fine.y.mul(2)));
+  // Seen flat, single grains would turn into long streaks.
+  const close = smoothstep(5, 1.2, positionWorld.sub(cameraPosition).length());
+  const bed = mix(vec3(0.6, 0.48, 0.31), sandColor(grain, medium, wide), close.mul(0.85).add(0.15))
+    .mul(furrows.mul(0.09).add(1.05))
+    .mul(
+      mix(vec3(1), vec3(0.42, 0.56, 0.34), smoothstep(0.05, 0.5, medium.z.add(fine.x.mul(0.4)))),
+    );
+  const ground = mix(mix(inlandGround, beach, sandy), bed, deep);
   const color = mix(ground, roadColor, onStreet)
     .mul(dusty)
-    .mul(float(1).sub(wet.mul(0.45)));
+    .mul(float(1).sub(wet.mul(0.45).mul(deep.oneMinus())));
 
   const hard = onStreet.mul(open.oneMinus()).toVar();
   const flatNormal = mix(mix(lawn.normal, second.normal, groundMix), road.normal, hard);
@@ -328,7 +340,7 @@ export function createTerrainMaterial(options: TerrainOptions): MeshStandardNode
       0,
       grain.z.mul(0.17).add(ripples.mul(0.24)).add(pitted.y),
     ).mul(mix(1, 0.25, soaked).sub(film.mul(0.25))),
-    sandy.mul(hard.oneMinus()),
+    sandy.max(deep).mul(hard.oneMinus()),
   );
   const material = new MeshStandardNodeMaterial();
   material.colorNode = color;
@@ -353,9 +365,9 @@ export function createTerrainMaterial(options: TerrainOptions): MeshStandardNode
     ),
     float(0.22),
     wet.mul(0.7),
-  );
+  ).max(deep.mul(0.9));
   material.aoNode = mix(
-    mix(mix(lawn.occlusion, second.occlusion, groundMix), 1, sandy),
+    mix(mix(lawn.occlusion, second.occlusion, groundMix), 1, sandy.max(deep)),
     road.occlusion,
     hard,
   );

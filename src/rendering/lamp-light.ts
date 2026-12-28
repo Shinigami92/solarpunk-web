@@ -75,7 +75,7 @@ export class LampLight extends Light {
 }
 
 /** The net of bright lines that small waves draw with sunlight. */
-const waterNet = (place: Node<'vec2'>): Node<'float'> => {
+export const waterNet = (place: Node<'vec2'>): Node<'float'> => {
   const q = place.mul(1.25);
   const t = time.mul(0.8);
   const x = sin(q.y.mul(1.31).add(t)).add(sin(q.x.mul(0.73).sub(t.mul(0.62))));

@@ -18,7 +18,7 @@ The two top priorities of this project are stunning visuals and a loop that is f
 | On foot  | quick, forgiving: coyote time, jump buffer, climbing over low edges                                   | from the start                                        |
 | Bicycle  | momentum, leaning, fast downhill, can be called at any time                                           | after the first stone flower                          |
 | Glider   | dive for speed, pull up for height, a gust lifts it from awake ground, warm air above blooming blocks | in the first sky garden, updrafts after the wind site |
-| Swimming | slow and calm, with a way out at every bank                                                           | from the start                                        |
+| Swimming | slow and calm, with a way out at every bank. Look down and swim forwards to dive                      | from the start                                        |
 | Tram     | walk in at a stop, stand or sit, look out, get off anywhere on the line                               | after the tram site                                   |
 
 ## Photo mode

@@ -126,5 +126,39 @@ export function createDrops(plan: CityPlan, goals: Goals, lifts: readonly TowerL
       add(roof.x + Math.cos(angle) * 1.9, roof.y + ABOVE, roof.z + Math.sin(angle) * 1.9);
     }
   }
+
+  // On the bed of the river and the canals, for whoever dives. New ones come last, because saves
+  // know drops by their number.
+  const sink = (x: number, z: number): void => {
+    const bed = plan.height.sample(x, z);
+    if (bed < -1.5 && Math.max(Math.abs(x), Math.abs(z)) < 1045) add(x, bed + 0.8, z);
+  };
+  for (const [index, { line, halfWidth }] of plan.waters.entries()) {
+    const rng = new Random(hash(5113, index, 8));
+    const length = line.at.at(-1) ?? 0;
+    for (let start = rng.range(20, 60); start < length - 30; start += rng.range(70, 120)) {
+      const wave = rng.range(0, Math.PI * 2);
+      const aside = rng.range(-0.55, 0.55) * halfWidth;
+      let i = 1;
+      for (let n = 0; n < PER_CHAIN; n++) {
+        const at = start + n * GAP;
+        while (i < line.at.length - 1 && line.at[i]! < at) i++;
+        const ax = line.x[i - 1]!;
+        const az = line.z[i - 1]!;
+        const dx = line.x[i]! - ax;
+        const dz = line.z[i]! - az;
+        const run = Math.hypot(dx, dz) || 1;
+        const t = (at - line.at[i - 1]!) / run;
+        const side = aside + Math.sin(wave + n * 0.9) * Math.min(1.4, halfWidth * 0.2);
+        sink(ax + dx * t - (dz / run) * side, az + dz * t + (dx / run) * side);
+      }
+    }
+  }
+  for (let x = -620; x <= 820; x += 240) {
+    for (let n = 0; n < 8; n++) {
+      const angle = (n / 8) * Math.PI * 2;
+      sink(x + Math.cos(angle) * 3.2, 1036 + Math.sin(angle) * 3.2);
+    }
+  }
   return drops;
 }
