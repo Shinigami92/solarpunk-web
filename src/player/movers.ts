@@ -1,5 +1,5 @@
 import { ColliderDesc, type Collider } from '@dimforge/rapier3d-compat';
-import type { Physics } from './physics.ts';
+import { BODY, type Physics } from './physics.ts';
 import type { Player } from './player.ts';
 
 /** Something that drives, swims or flies. */
@@ -10,6 +10,8 @@ export interface Moving {
   z: number;
   /** Direction of travel, 0 is +z and grows towards +x. */
   angle: number;
+  /** Where the front of the body is, if it may differ from the direction of travel. */
+  body?: number;
   length: number;
   width: number;
 }
@@ -26,7 +28,7 @@ interface Mover {
   active: boolean;
 }
 
-const TRAM_HEIGHT = 3.28;
+const TRAM_HEIGHT = 3.4;
 const NEAR = 60;
 /** Colliders of distant vehicles wait below the world. */
 const AWAY = { x: 0, y: -900, z: 0 };
@@ -61,6 +63,24 @@ function shapeOf({ kind, length, width }: Moving): { desc: ColliderDesc; up: num
   return desc ? { desc, up: 0 } : undefined;
 }
 
+/** Pushes the player aside where a tram drives into their place, so that nobody is ever inside. */
+function makeRoom({ vehicle: { width, length }, x, y, z, angle }: Mover, player: Player): void {
+  const { position } = player;
+  const above = position.y - y;
+  if (above > TRAM_HEIGHT - 0.25 || above < -BODY.height) return;
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  const dx = position.x - x;
+  const dz = position.z - z;
+  const across = dx * cos - dz * sin;
+  if (Math.abs(dx * sin + dz * cos) > length / 2) return;
+  const miss = width / 2 + BODY.radius - Math.abs(across);
+  // Whoever leans against a standing tram is not in the way.
+  if (miss < 0.01) return;
+  const side = (across < 0 ? -1 : 1) * (miss + 0.02);
+  player.shift(side * cos, 0, -side * sin);
+}
+
 /** Lets the player bump into trams and airships, stand on them and travel along. */
 export class Movers {
   /** What the player stands on, for example `tram`. */
@@ -73,7 +93,7 @@ export class Movers {
     for (const vehicle of vehicles) {
       const shape = shapeOf(vehicle);
       if (!shape) continue;
-      const { x, y, z, angle } = vehicle;
+      const { x, y, z, angle: way, body: angle = way } = vehicle;
       const collider = physics.addMover(shape.desc);
       collider.setTranslation(AWAY);
       this.movers.push({ vehicle, collider, up: shape.up, x, y, z, angle, active: false });
@@ -93,19 +113,21 @@ export class Movers {
       if (mover.active) near.push(mover);
       else if (active) collider.setTranslation(AWAY);
     }
-    this.riding = undefined;
-    player.riding = false;
+    const inside = player.cabin?.inside === true;
+    this.riding = inside ? 'tram' : undefined;
+    player.riding = inside;
     if (near.length === 0) return 0;
-    const below = player.grounded
-      ? this.physics.under(position.x, position.y, position.z)?.handle
-      : undefined;
+    const below =
+      player.grounded && !inside
+        ? this.physics.under(position.x, position.y, position.z)?.handle
+        : undefined;
     let turn = 0;
     for (const mover of near) {
       const { vehicle: v, collider } = mover;
       if (collider.handle === below) {
         this.riding = v.kind;
         player.riding = true;
-        const raw = v.angle - mover.angle;
+        const raw = (v.body ?? v.angle) - mover.angle;
         turn = Math.atan2(Math.sin(raw), Math.cos(raw));
         const dx = position.x - mover.x;
         const dz = position.z - mover.z;
@@ -120,12 +142,14 @@ export class Movers {
     }
     for (const mover of near) {
       const { vehicle: v, collider, up } = mover;
+      const angle = v.body ?? v.angle;
       collider.setTranslation({ x: v.x, y: v.y + up, z: v.z });
-      collider.setRotation({ x: 0, y: Math.sin(v.angle / 2), z: 0, w: Math.cos(v.angle / 2) });
+      collider.setRotation({ x: 0, y: Math.sin(angle / 2), z: 0, w: Math.cos(angle / 2) });
       mover.x = v.x;
       mover.y = v.y;
       mover.z = v.z;
-      mover.angle = v.angle;
+      mover.angle = angle;
+      if (v.kind === 'tram' && !inside && collider.handle !== below) makeRoom(mover, player);
     }
     this.physics.refresh();
     return turn;

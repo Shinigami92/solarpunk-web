@@ -4,6 +4,8 @@ import { findCrossings } from '../plan/streets.ts';
 import { clamp, type Random } from '../random.ts';
 import type { Furniture } from '../street/furniture.ts';
 import { footprint } from '../street/kinds.ts';
+import { beside, isStation, platformHeight, type Station } from './stations.ts';
+import { DECK } from './tram.ts';
 
 /** A closed way through the city with points at an even spacing. */
 export interface Route {
@@ -23,9 +25,6 @@ export interface RouteSample {
   dx: number;
   dz: number;
 }
-
-/** Decks of bridges lie a little above the planned line of the street. */
-export const DECK = 0.06;
 
 /** Position after a distance on a closed route. Writes to `out`, so that nothing is allocated. */
 export function sampleRoute(route: Route, distance: number, out: RouteSample): RouteSample {
@@ -66,9 +65,11 @@ export class RoutePlanner {
   private readonly plan: CityPlan;
   private readonly junctions: Junction[][];
   private readonly furniture = new SpatialHash<Furniture>(16);
+  private readonly stations: readonly Station[];
 
   constructor(plan: CityPlan) {
     this.plan = plan;
+    this.stations = plan.furniture.filter(isStation);
     for (const item of plan.furniture) {
       if (item.kind !== 'floor' && item.kind !== 'garland')
         this.furniture.add(item.x, item.z, item);
@@ -193,6 +194,11 @@ export class RoutePlanner {
       }
       return false;
     });
+    const move = beside(this.stations, mark[0], mark[1]);
+    if (move) {
+      mark[0] += move[0];
+      mark[1] += move[1];
+    }
   }
 
   private finish(ring: readonly Mark[], step: number): Route {
@@ -207,7 +213,11 @@ export class RoutePlanner {
     ring.forEach(([x, z, deck], i) => {
       route.x[i] = x;
       route.z[i] = z;
-      route.y[i] = Math.max(this.plan.height.sample(x, z), deck > -50 ? deck : -100);
+      route.y[i] = Math.max(
+        this.plan.height.sample(x, z),
+        deck > -50 ? deck : -100,
+        platformHeight(this.stations, x, z) ?? -100,
+      );
     });
     return route;
   }

@@ -30,31 +30,39 @@ import {
   Group,
   Mesh,
   MeshStandardNodeMaterial,
+  type Material,
   type Node,
 } from 'three/webgpu';
+import { CABIN } from '../../world/life/cabin.ts';
 import {
   GAUGE,
   sampleTrack,
   SECTION,
+  sectionPose,
   SECTIONS,
   TRAM_WIDTH,
   Trams,
+  type SectionPose,
   type Track,
   type TramPose,
 } from '../../world/life/tram.ts';
-import { lerp, smoothstep as smooth } from '../../world/random.ts';
+import { lerp } from '../../world/random.ts';
 import { Moving, movingPosition, ownValues } from './moving.ts';
 import type { Vehicle } from './index.ts';
+import { TramDisplays } from './tram-displays.ts';
+import { accentOf, createDetailedMaterial, createGlassMaterial, livery } from './tram-material.ts';
+import { BOTTOM, buildDetailed, girth, TOP } from './tram-model.ts';
 import { Weave, type WeaveMesh } from './weave.ts';
 
 type F = Node<'float'>;
 type V3 = Node<'vec3'>;
 
-const HALF = TRAM_WIDTH / 2;
-const BOTTOM = 0.13;
-const TOP = 3.28;
+/** Trams this close to the player have doors, seats and real windows. */
+const DETAILED = { from: 46, to: 52 } as const;
 const KIND = { shell: 0, dark: 1, garden: 2, lamp: 3 } as const;
 const TAU = Math.PI * 2;
+/** The wall behind the driver, along the section. */
+const CAB_WALL = CABIN.partition;
 
 const kind = (value: number) => (): number[] => [value];
 
@@ -62,12 +70,12 @@ const kind = (value: number) => (): number[] => [value];
 function outline(s: number, shrink: number): [number, number] {
   const a = s * TAU;
   const pow = (v: number): number => Math.sign(v) * Math.abs(v) ** 0.42;
-  const y = pow(Math.sin(a));
-  const x = pow(Math.cos(a)) * (1 - 0.1 * smooth(0.1, 1, y) - 0.05 * smooth(-0.3, -1, y));
-  return [x * HALF * shrink, (BOTTOM + TOP) / 2 + (y * (TOP - BOTTOM)) / 2];
+  const y = (BOTTOM + TOP) / 2 + (pow(Math.sin(a)) * (TOP - BOTTOM)) / 2;
+  return [Math.sign(Math.cos(a)) * girth(y) * shrink, y];
 }
 
-function buildSection(cab: boolean): WeaveMesh {
+/** A section as it looks from afar. */
+export function buildSection(cab: boolean): WeaveMesh {
   const w = new Weave([['kind', 1]]);
   const back = -SECTION / 2 + 0.22;
   const front = cab ? SECTION / 2 - 2.1 : SECTION / 2 - 0.22;
@@ -124,15 +132,16 @@ function buildSection(cab: boolean): WeaveMesh {
       [0.52 * Math.sin(i * 3.7), TOP + 0.12, middle + lerp(-span, span, u)],
       [0.24 + bump * 0.7, bump, 0.26 + bump * 0.6],
       kind(KIND.garden),
-      3,
+      2,
       0.9,
     );
   }
   if (cab) {
     // The sun on the nose hides where the hull comes together.
-    w.block([0, 1.35, front + 2], [0.13, 0.13, 0.05], kind(KIND.lamp), 4, 1);
+    w.block([0, 1.35, front + 2.1], [0.12, 0.12, 0.05], kind(KIND.lamp), 4, 1);
     for (const x of [-1, 1]) {
-      w.block([x * 0.68, 0.84, SECTION / 2 - 0.24], [0.19, 0.045, 0.2], kind(KIND.lamp), 3, 0.7);
+      w.block([x * 0.56, 0.78, front + 2.06], [0.12, 0.12, 0.05], kind(KIND.lamp), 3, 1);
+      w.block([x * 0.84, 0.78, front + 1.88], [0.075, 0.075, 0.05], kind(KIND.lamp), 3, 1);
     }
   }
   return w.build();
@@ -244,33 +253,42 @@ function createMaterial(dusk: Node<'float'>): MeshStandardNodeMaterial {
   };
   const cabFront = ownValues.x;
   const nose = smoothstep(2.5, 3.6, p.z).mul(cabFront);
-  // The windows swing up behind the nose, like a wave.
-  const low = mix(float(1.18), 1.36, nose);
-  const high = mix(float(2.72), 2.62, nose);
+  // The windscreen begins early at the sides and late in the middle of the roof.
+  const brow = p.x.abs().div(1.25).oneMinus().max(0).pow(0.8).mul(0.62).add(2.84);
+  const screen = smoothstep(brow, brow.add(0.03), p.z)
+    .mul(smoothstep(1.42, 1.45, p.y))
+    .mul(cabFront);
   const pillar = smoothstep(0.045, 0.03, fract(p.z.div(3.1).add(0.5)).sub(0.5).abs().mul(3.1)).mul(
     nose.oneMinus(),
   );
-  const glass = band(low, high)
+  const side = smoothstep(2.3, 2.26, p.z).max(cabFront.oneMinus());
+  const glass = band(1.12, 2.5)
     .mul(pillar.oneMinus())
+    .mul(side)
+    .max(screen)
     .mul(select(is(KIND.shell), float(1), float(0)));
   const isGlass = glass.greaterThan(0.5);
-  const roof = smoothstep(3.02, 3.06, p.y);
+  const roof = smoothstep(3.02, 3.06, p.y).mul(nose.oneMinus());
+  // Brass around the windscreen, at least as wide as a pixel
+  const thin = max(fwidth(p.z), 0.05);
+  const rim = smoothstep(brow.sub(thin), brow, p.z)
+    .mul(smoothstep(1.42, 1.45, p.y))
+    .max(band(1.36, 1.42).mul(nose))
+    .mul(cabFront);
   const cells = smoothstep(0.03, 0.05, fract(p.z.mul(2.6)).sub(0.5).abs().mul(-1).add(0.5)).mul(
     smoothstep(0.03, 0.05, fract(p.x.mul(2.6)).sub(0.5).abs().mul(-1).add(0.5)),
   );
-  const line = band(1.045, 1.085).add(band(2.83, 2.86));
-  const swoop = float(0.62).add(sin(p.z.mul(0.55).add(0.8)).mul(0.2));
+  const line = band(2.83, 2.86);
   const door = smoothstep(0.02, 0.008, p.z.sub(-0.4).abs().sub(0.72).abs())
     .mul(band(0.42, 2.8))
     .mul(select(p.x.abs().greaterThan(0.9), float(1), float(0)));
-  const accent = mix(vec3(0.05, 0.3, 0.3), vec3(0.62, 0.22, 0.09), ownValues.y);
+  const accent = accentOf(ownValues.y as unknown as F);
 
   material.colorNode = Fn(() => {
-    const color = vec3(0.78, 0.76, 0.7).toVar();
-    color.assign(mix(color, accent, smoothstep(swoop.add(soft), swoop.sub(soft), p.y)));
-    color.assign(mix(color, vec3(0.55, 0.36, 0.16), band(swoop, swoop.add(0.035))));
+    const color = vec3(livery(p as unknown as V3, accent)).toVar();
     color.assign(mix(color, mix(vec3(0.3, 0.34, 0.34), vec3(0.012, 0.05, 0.085), cells), roof));
     color.assign(mix(color, vec3(0.08), door.mul(0.8)));
+    color.assign(mix(color, vec3(0.62, 0.43, 0.2), rim));
     color.assign(select(isGlass, vec3(0.012, 0.022, 0.024), color));
     color.assign(select(is(KIND.dark), vec3(0.035, 0.036, 0.038), color));
     const plants = foliage(p as unknown as V3, 15, vec3(0.95, 0.5, 0.62) as unknown as V3, 1);
@@ -304,6 +322,16 @@ function createMaterial(dusk: Node<'float'>): MeshStandardNodeMaterial {
         .mul(line.mul(shell))
         .mul(mix(float(0.35), 4.2, dusk)),
     );
+    // Behind the windscreen is the wooden wall of the cab with a small window.
+    If(isGlass.and(screen.greaterThan(0.5)), () => {
+      const s = float(CAB_WALL).sub(p.z).div(min(ray.z, -0.05));
+      const hit = p.add(ray.mul(s)).toVar();
+      const window = step(hit.x.abs(), 0.5).mul(step(1.25, hit.y)).mul(step(hit.y, 2.1));
+      const wood = vec3(0.5, 0.235, 0.09).mul(mix(float(0.85), 0.35, dusk));
+      const beyond = mix(vec3(0.3, 0.21, 0.12), vec3(0.5, 0.36, 0.2), dusk);
+      const facing = positionViewDirection.dot(normalView).clamp();
+      glow.assign(mix(wood, beyond, window).mul(mix(float(0.3), 1, facing)));
+    });
     const lamp = select(is(KIND.lamp), float(1), float(0));
     glow.addAssign(
       mix(vec3(1, 0.16, 0.07), vec3(1, 0.93, 0.8), ownValues.w)
@@ -359,24 +387,42 @@ export class TramView {
   readonly group = new Group();
   readonly sim: Trams;
   readonly vehicles: Vehicle[];
-  private readonly cabs: Moving;
-  private readonly middles: Moving;
+  /** Copies far away, one mesh for sections with a cab and one for those without. */
+  private readonly far: readonly [cabs: Moving, middles: Moving];
+  /** Copies near the player. */
+  private readonly shells: readonly [cabs: Moving, middles: Moving];
+  private readonly parts: readonly [cabs: Moving, middles: Moving];
+  private readonly panes: readonly [cabs: Moving, middles: Moving];
+  private readonly displays: TramDisplays;
+  private readonly detailed: Uint8Array;
   private readonly rails: Mesh;
   private readonly beds: Mesh;
-  private readonly from: TramPose = { x: 0, y: 0, z: 0, dx: 1, dz: 0 };
-  private readonly to: TramPose = { x: 0, y: 0, z: 0, dx: 1, dz: 0 };
+  private readonly pose: SectionPose = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0 };
 
   constructor(sim: Trams, dusk: Node<'float'>) {
     this.sim = sim;
-    const material = createMaterial(dusk);
     const count = sim.trams.length;
-    this.cabs = new Moving(buildSection(true), material, count * 2, 'tram-cabs');
-    this.middles = new Moving(
-      buildSection(false),
-      material,
-      Math.max(1, count * (SECTIONS - 2)),
-      'tram-middles',
-    );
+    const pair = (
+      meshes: readonly [WeaveMesh, WeaveMesh],
+      material: Material,
+      name: string,
+    ): [Moving, Moving] => [
+      new Moving(meshes[0], material, count * 2, `${name}-cabs`),
+      new Moving(meshes[1], material, count * (SECTIONS - 2), `${name}-middles`),
+    ];
+    this.far = pair([buildSection(true), buildSection(false)], createMaterial(dusk), 'tram');
+    const [cab, middle] = [buildDetailed(0), buildDetailed(1)];
+    const detail = createDetailedMaterial(dusk);
+    this.shells = pair([cab.shell, middle.shell], detail, 'tram-shell');
+    this.parts = pair([cab.parts, middle.parts], detail, 'tram-parts');
+    for (const { mesh } of this.parts) mesh.castShadow = false;
+    this.panes = pair([cab.glass, middle.glass], createGlassMaterial(), 'tram-glass');
+    for (const { mesh } of this.panes) {
+      mesh.castShadow = false;
+      mesh.renderOrder = 12;
+    }
+    this.displays = new TramDisplays(sim);
+    this.detailed = new Uint8Array(count);
     this.rails = new Mesh(
       buildBands(sim.tracks, 0.035, 0.055),
       new MeshStandardNodeMaterial({ color: 0x4c4a48, roughness: 0.42, metalness: 0.7 }),
@@ -389,7 +435,7 @@ export class TramView {
     this.beds.receiveShadow = true;
     this.rails.name = 'tram-rails';
     this.rails.receiveShadow = true;
-    this.group.add(this.cabs.mesh, this.middles.mesh, this.rails, this.beds);
+    this.group.add(...this.all.map(({ mesh }) => mesh), this.rails, this.beds);
     // One entry per section, so that the boxes follow the bends.
     this.vehicles = sim.trams.flatMap(() =>
       Array.from({ length: SECTIONS }, () => ({
@@ -405,76 +451,76 @@ export class TramView {
     );
   }
 
+  private get all(): Moving[] {
+    return [...this.far, ...this.shells, ...this.parts, ...this.panes, ...this.displays.all];
+  }
+
   update(delta: number, player: { x: number; y: number; z: number }): void {
     this.sim.update(delta, player);
-    this.cabs.begin();
-    this.middles.begin();
-    const { from, to } = this;
+    const moving = this.all;
+    for (const copies of moving) copies.begin();
+    const { pose, detailed } = this;
     this.sim.trams.forEach((tram, t) => {
+      const { direction, doors, side } = tram;
+      // The whole tram changes at once, or its joints wouldn't fit.
+      let distance = Infinity;
       for (let i = 0; i < SECTIONS; i++) {
-        // Section 0 is the first one in the direction +1 of the track, whatever way it runs.
-        const ahead = tram.at + (SECTIONS / 2 - i) * SECTION;
-        const { direction } = tram;
-        sampleTrack(tram.track, ahead, direction, from);
-        sampleTrack(tram.track, ahead - SECTION, direction, to);
-        const dx = from.x - to.x;
-        const dy = from.y - to.y;
-        const dz = from.z - to.z;
-        const flat = Math.hypot(dx, dz);
-        const x = (from.x + to.x) / 2;
-        const y = (from.y + to.y) / 2;
-        const z = (from.z + to.z) / 2;
-        const yaw = Math.atan2(dx, dz);
-        const pitch = -Math.atan2(dy, flat);
+        sectionPose(tram, i, pose);
+        distance = Math.min(distance, Math.hypot(pose.x - player.x, pose.z - player.z));
+      }
+      const before = detailed[t] === 1;
+      const near = distance < (before ? DETAILED.to : DETAILED.from);
+      detailed[t] = near ? 1 : 0;
+      for (let i = 0; i < SECTIONS; i++) {
+        const { x, y, z, yaw, pitch } = sectionPose(tram, i, pose);
+        // Section 0 is the first one in the direction +1, and the last one stands the other way.
+        const turned = i === SECTIONS - 1;
+        const cab = i === 0 || turned;
+        const form = cab ? 0 : 1;
+        const copy = cab ? t * 2 + (turned ? 1 : 0) : t * (SECTIONS - 2) + i - 1;
+        const angle = turned ? yaw + Math.PI : yaw;
+        const slope = turned ? -pitch : pitch;
+        const front = turned === this.sim.leaves(tram) < 0 ? 1 : 0;
         const paint = t % 2;
-        if (i === 0) {
-          this.cabs.put(t * 2, x, y, z, yaw, pitch, 0, 1, 1, paint, t + 0.1, direction > 0 ? 1 : 0);
-        } else if (i === SECTIONS - 1) {
-          this.cabs.put(
-            t * 2 + 1,
-            x,
-            y,
-            z,
-            yaw + Math.PI,
-            -pitch,
-            0,
-            1,
-            1,
-            paint,
-            t + 0.5,
-            direction > 0 ? 0 : 1,
-          );
-        } else {
-          this.middles.put(
-            t * (SECTIONS - 2) + i - 1,
-            x,
-            y,
-            z,
-            yaw,
-            pitch,
-            0,
-            1,
-            0,
-            paint,
-            t + 0.8,
-            0,
-          );
+        const seed = t + i * 0.4 + 0.1;
+        this.far[form].put(
+          copy,
+          x,
+          y,
+          z,
+          angle,
+          slope,
+          0,
+          near ? 0 : 1,
+          cab ? 1 : 0,
+          paint,
+          seed,
+          front,
+        );
+        const open = doors * side * (turned ? -1 : 1);
+        const detail = [this.shells[form], this.parts[form], this.panes[form]];
+        for (const copies of detail) {
+          copies.put(copy, x, y, z, angle, slope, 0, near ? 1 : 0, paint, seed, front, open);
+        }
+        this.displays.put(form, copy, tram, x, y, z, angle, slope, near);
+        if (near !== before) {
+          for (const copies of [this.far[form], ...detail]) copies.jump(copy);
         }
         const vehicle = this.vehicles[t * SECTIONS + i]!;
         vehicle.x = x;
         vehicle.y = y;
         vehicle.z = z;
         vehicle.angle = direction > 0 ? yaw : yaw + Math.PI;
+        vehicle.body = yaw;
         vehicle.speed = tram.speed;
       }
     });
-    this.cabs.end();
-    this.middles.end();
+    for (const copies of moving) copies.end();
   }
 
   dispose(): void {
-    this.cabs.dispose();
-    this.middles.dispose();
+    for (const copies of this.all) copies.dispose();
+    this.displays.dispose();
     this.rails.geometry.dispose();
     this.beds.geometry.dispose();
   }
