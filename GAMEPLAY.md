@@ -36,13 +36,13 @@ A new player gets one small task after the other, thirteen in all: look, walk, r
 
 Any order works. Abilities create shortcuts and joy, they never lock the way, so the player can't get stuck.
 
-| Site           | Puzzle                                               | Change in the city                          | Ability                                   |
-| -------------- | ---------------------------------------------------- | ------------------------------------------- | ----------------------------------------- |
-| Solar array    | turn mirrors until the light chain reaches the tower | solar glass lights up, lamps glow at dusk   | **Sun sense:** a pulse shows seeds nearby |
-| Wind turbine   | release the blades and turn the head into the wind   | turbines spin on all hills, airships rise   | **Updrafts** carry the glider             |
-| Rooftop garden | guide a growing vine across the roofs to the light   | roofs turn green across the centre          | **Vines** to climb walls at marked places |
-| Water channel  | set sluices so that water reaches all basins         | canals flow, fountains and water wheels run | **Water lifts** raise you to the roofs    |
-| Tram stop      | connect the overhead line by switching the points    | the tram runs, squares fill with people     | **Tram** travel                           |
+| Site           | Puzzle                                                                                                                    | Change in the city                          | Ability                                   |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- | ----------------------------------------- |
+| Solar array    | turn mirrors until the light chain reaches the tower; each one turns the one before it, so the solution starts at the end | solar glass lights up, lamps glow at dusk   | **Sun sense:** a pulse shows seeds nearby |
+| Wind turbine   | release the blades and turn the head into the wind                                                                        | turbines spin on all hills, airships rise   | **Updrafts** carry the glider             |
+| Rooftop garden | guide a growing vine across the roofs to the light                                                                        | roofs turn green across the centre          | **Vines** to climb walls at marked places |
+| Water channel  | set sluices so that water reaches all basins                                                                              | canals flow, fountains and water wheels run | **Water lifts** raise you to the roofs    |
+| Tram stop      | connect the overhead line by switching the points                                                                         | the tram runs, squares fill with people     | **Tram** travel                           |
 
 **Finale:** when all five sites run, dusk falls and the whole city lights up in a wave that starts at the central tower. Afterwards the player can keep exploring and finish the bloom.
 

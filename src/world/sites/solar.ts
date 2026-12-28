@@ -300,6 +300,24 @@ export const solar: Site = {
         d.use('slate', [0.2, 0.26, 0.3], 0.05, 0.4);
         ribbon(d, points, 0.36, 0.018);
       }
+      // Each mirror turns the one before it, with a chain that runs in the floor beside the light.
+      for (const { points } of solarRoutes.slice(1, 4)) {
+        for (const side of [-0.68, 0.68]) {
+          d.use('slate', [0.3, 0.34, 0.36], 0.05, 0.6);
+          ribbon(d, points, 0.1, 0.013, side);
+          if (d.lod > 0) continue;
+          const [ax, y, az] = points[0]!;
+          const [bx, , bz] = points.at(-1)!;
+          const links = Math.floor(Math.hypot(bx - ax, bz - az) / 0.42);
+          d.out.detail(() => {
+            for (let i = 0; i < links; i++) {
+              const at = (t: number): Vec3 => [ax + (bx - ax) * t, y, az + (bz - az) * t];
+              brass(d);
+              ribbon(d, [at((i + 0.1) / links), at((i + 0.9) / links)], 0.05, 0.02, side);
+            }
+          });
+        }
+      }
       for (const [k, [x, z]] of SOLAR_NODES.entries()) {
         const r = k === 0 ? 2.4 : k === 5 ? 1.5 : 1.75;
         lay(d, DUSK, 0.2 + k * 0.1);

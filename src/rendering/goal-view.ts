@@ -20,8 +20,9 @@ import type { Director } from '../gameplay/director.ts';
 import { bowlMaterial, buildBowl } from './bowl.ts';
 import { Beacons } from './beacons.ts';
 import { Blossoms } from './blossoms.ts';
-import { ceramic, glowing, merged, PALETTE, turned } from './kit.ts';
+import { ceramic, glowing, merged, PALETTE } from './kit.ts';
 import { NEAR_LAYER } from './layers.ts';
+import { buildSeed, seedMaterial } from './seed.ts';
 import { NearInstances, NearPlaces } from './near-instances.ts';
 import { SiteView } from './site-view.ts';
 
@@ -61,24 +62,10 @@ export class GoalView {
     this.director = director;
     const { goals } = director;
 
-    this.seeds = this.many(
-      turned(
-        [
-          [0, -0.24],
-          [0.1, -0.2],
-          [0.16, -0.08],
-          [0.14, 0.06],
-          [0.07, 0.2],
-          [0, 0.34],
-        ],
-        10,
-      ),
-      glowing(PALETTE.gold, 5),
-      goals.seeds.length,
-    );
+    this.seeds = this.many(buildSeed(), seedMaterial(), goals.seeds.length);
     this.rings = this.many(
       new TorusGeometry(0.34, 0.012, 5, 32),
-      glowing(0xffe0a0, 3),
+      glowing(0xffcf7a, 1.9),
       goals.seeds.length,
     );
     this.hearts = this.many(buildBowl(), bowlMaterial(), goals.hearts.length);
