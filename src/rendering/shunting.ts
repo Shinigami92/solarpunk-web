@@ -68,6 +68,7 @@ interface Move {
   time: number;
   /** Where the turntable and the wagon were when the move began. */
   from?: { angle: number; r: number; way: number };
+  rolls?: boolean;
 }
 
 /** The turntable of the tram stop with its wagons, and the picture of the finished train. */
@@ -75,6 +76,9 @@ export class ShuntingView {
   readonly group = new Group();
   /** The wagons as solid things for the player. */
   readonly bodies: Moving[];
+  /** For the sounds: a wagon begins to roll for some seconds, or it stops. */
+  onRoll: (place: Vector3, seconds: number) => void = () => {};
+  onStop: (place: Vector3, touches: boolean) => void = () => {};
   private readonly yard: Shunting;
   private readonly place: Vector3;
   private readonly cars: Car[];
@@ -244,6 +248,10 @@ export class ShuntingView {
     const rolling = Math.abs(to - from.r) / ROLL + 0.45;
     const t = clamp((move.time - turning) / rolling, 0, 1);
     if (t === 0) return;
+    if (!move.rolls) {
+      move.rolls = true;
+      this.onRoll(this.whereIs(wagon), rolling);
+    }
     const r = from.r + (to - from.r) * smoothstep(0, 1, t);
     // Wagons may have turned around, then their wheels roll the other way.
     const facing = Math.cos(car.angle - TRACK(track)) < 0 ? -1 : 1;
@@ -251,8 +259,14 @@ export class ShuntingView {
     car.r = r;
     car.track = track;
     if (t < 1) return;
+    this.onStop(this.whereIs(wagon), !pull);
     if (pull) car.track = undefined;
     this.queue.shift();
+  }
+
+  private whereIs(wagon: number): Vector3 {
+    const { x, z } = this.bodies[wagon]!;
+    return new Vector3(x, this.place.y, z);
   }
 
   /** Where a wagon has to stop. It may have left again already while others still roll. */

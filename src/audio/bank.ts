@@ -178,6 +178,31 @@ const WOOD: readonly Mode[] = [
   [735, 0.32, 0.06],
   [1180, 0.16, 0.04],
 ];
+add('step-sand', FULL, 6, (random, rate) => {
+  const out = silence(0.42, rate);
+  strike(out, rate, [[64, 1, 0.08]], 0.008, 0.07, 0.012);
+  // Grains give way below the heel, then the toes push some of them back.
+  const dry = { kind: 'bandpass', q: 0.5 } as const;
+  burst(out, rate, random, {
+    ...dry,
+    at: 0.004,
+    frequency: 1100,
+    attack: 0.03,
+    decay: 0.13,
+    gain: 0.5,
+  });
+  burst(out, rate, random, {
+    ...dry,
+    at: random.range(0.13, 0.17),
+    frequency: 1700,
+    attack: 0.04,
+    decay: 0.15,
+    gain: 0.34,
+  });
+  grains(out, rate, random, 170, (t) => 0.01 + t * 0.32, [1700, 4800], 0.022, 0.1);
+  return finish([out], rate);
+});
+
 add('step-wood', FULL, 6, (random, rate) => {
   const out = silence(0.42, rate);
   const toe = random.range(0.085, 0.12);
@@ -561,6 +586,73 @@ add('switch', FULL, 2, (random, rate) => {
   strike(out, rate, detune(rail, random, 0.03), 0.25, 0.6, 0.002);
   burst(out, rate, random, { at: 0.25, frequency: 1200, decay: 0.05, gain: 0.45 });
   return finish([out], rate, 0.85, 0.1);
+});
+
+add('wagon-roll', FULL, 1, (random, rate) => {
+  const out = silence(6, rate);
+  // The hum of steel on steel, with a joint in the rail every now and then.
+  burst(out, rate, random, {
+    kind: 'lowpass',
+    frequency: 190,
+    q: 0.7,
+    attack: 0.5,
+    decay: 9,
+    gain: 0.9,
+  });
+  burst(out, rate, random, {
+    kind: 'bandpass',
+    frequency: 640,
+    q: 2.4,
+    attack: 0.6,
+    decay: 9,
+    gain: 0.12,
+  });
+  const joint: Mode[] = [
+    [96, 1, 0.12],
+    [238, 0.5, 0.12],
+    [905, 0.2, 0.1],
+  ];
+  for (let at = 0.3; at < 5.6; at += 0.62) {
+    strike(out, rate, detune(joint, random, 0.04), at, 0.24, 0.003);
+    strike(out, rate, detune(joint, random, 0.04), at + 0.13, 0.17, 0.003);
+  }
+  return finish([out], rate, 0.8, 0.2);
+});
+
+add('buffers', FULL, 3, (random, rate) => {
+  const out = silence(1.2, rate);
+  const iron: Mode[] = [
+    [88, 1, 0.2],
+    [211, 0.7, 0.3],
+    [498, 0.45, 0.35],
+    [1130, 0.25, 0.4],
+    [2040, 0.12, 0.25],
+  ];
+  strike(out, rate, detune(iron, random, 0.03), 0.004, 0.75, 0.003);
+  burst(out, rate, random, { frequency: 900, decay: 0.05, gain: 0.35 });
+  strike(out, rate, detune(iron, random, 0.03), random.range(0.1, 0.14), 0.3, 0.003);
+  return finish([out], rate, 0.8, 0.1);
+});
+
+add('bubbles', FULL, 4, (random, rate) => {
+  const out = silence(1.1, rate);
+  for (let i = 0; i < 9; i++) {
+    const at = random.range(0, 0.75);
+    const low = random.range(260, 760);
+    // A bubble gets smaller on its way up, so its tone rises.
+    whistle(
+      out,
+      rate,
+      at,
+      [
+        [0, low, 0],
+        [0.012, low * 1.1, random.range(0.15, 0.5)],
+        [random.range(0.06, 0.13), low * random.range(1.5, 2.1), 0],
+      ],
+      0.02,
+    );
+  }
+  return finish([out], rate, 0.7, 0.05);
 });
 
 add('vine', FULL, 3, (random, rate) => {

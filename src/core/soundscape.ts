@@ -1,3 +1,4 @@
+import { sandAt } from '../world/plan/beach.ts';
 import { AudioEngine, type AudioState, type ControlKind, type Surface } from '../audio/engine.ts';
 import type { SourceHandle } from '../audio/engine.ts';
 import type { Control, Director } from '../gameplay/director.ts';
@@ -92,6 +93,7 @@ export class Soundscape {
     if (y - this.plan.height.sample(x, z) > 1.2) return 'stone';
     if (this.plan.water.edge.sample(x, z) < 1) return 'wood';
     const edge = this.plan.streetEdge.sample(x, z);
+    if (z > 850 && sandAt(x, z) > 0.5) return 'sand';
     if (edge > 0.4) return 'grass';
     const { id } = districtAt(x, z);
     return id === 'wetlands' || id === 'energy' ? 'gravel' : 'stone';

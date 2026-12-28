@@ -10,7 +10,7 @@ export type { ControlKind } from './cues.ts';
 export type { Place } from './mixer.ts';
 export type { SourceHandle, SourceKind } from './sources.ts';
 
-export type Surface = 'stone' | 'gravel' | 'grass' | 'wood' | 'metal';
+export type Surface = 'stone' | 'gravel' | 'grass' | 'sand' | 'wood' | 'metal';
 
 /** What the engine has to know about the world. The caller keeps one object and changes it. */
 export interface AudioState {
@@ -68,6 +68,7 @@ const STEPS: Record<Surface, { gain: number; room: number }> = {
   stone: { gain: 0.32, room: 0.4 },
   gravel: { gain: 0.24, room: 0.25 },
   grass: { gain: 0.27, room: 0.1 },
+  sand: { gain: 0.24, room: 0.05 },
   wood: { gain: 0.3, room: 0.3 },
   metal: { gain: 0.24, room: 0.4 },
 };
@@ -257,6 +258,25 @@ export class AudioEngine {
     });
   }
 
+  /** A wagon that rolls for some seconds. */
+  wagonRolls(place: Place, seconds: number): void {
+    this.core?.mixer.play({
+      name: 'wagon-roll',
+      bus: 'effects',
+      gain: 0.5,
+      hold: Math.min(seconds, 5),
+      attack: 0.3,
+      release: 0.3,
+      room: 0.2,
+      place,
+    });
+  }
+
+  /** Buffers touch, or the turntable stops. */
+  wagonStops(place: Place, strength: number): void {
+    this.core?.mixer.play({ name: 'buffers', bus: 'effects', gain: strength, room: 0.35, place });
+  }
+
   jump(): void {
     this.effect('jump', 0.13, 0.2);
   }
@@ -279,7 +299,8 @@ export class AudioEngine {
 
   /** Arms and legs of a swimmer. */
   stroke(): void {
-    this.effect('splash', 0.09, 0.25, 0.82);
+    if (this.dull) this.effect('bubbles', 0.3, 0);
+    else this.effect('splash', 0.09, 0.25, 0.82);
   }
 
   glideStart(): void {
