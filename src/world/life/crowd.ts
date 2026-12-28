@@ -3,9 +3,9 @@ import { DISTRICTS, SITES, START } from '../plan/layout.ts';
 import { districtAt } from '../plan/streets.ts';
 import { clamp, hash, Random, smoothstep } from '../random.ts';
 import type { Actors, Look } from './actors.ts';
-import { createLook, has, type Role } from './people.ts';
+import { createLook, has, wearing, type Role } from './people.ts';
 import { FreeSpace } from './places.ts';
-import { clip, STRIDE } from './poses.ts';
+import { CHAIR_STRIDE, clip, STRIDE } from './poses.ts';
 import { emptySample, RoutePlanner, sampleRoute, type Route } from './routes.ts';
 import { type Hazard, mustWait } from './tram.ts';
 
@@ -76,6 +76,31 @@ const JOY_TIME = 4.6;
 const isAttentive = ({ joy, talk }: Resident): boolean => talk > 0 || (joy > 0 && joy < JOY_TIME);
 /** Distance between a chair and the middle of the table. */
 const CHAIR = 0.7;
+/** Steepest way for a wheelchair. */
+const RAMP = 0.065;
+
+/** Children, old people and those with a cane or a wheelchair take their time. */
+const pace = (look: Look): number =>
+  has(look, 'cane')
+    ? 0.68
+    : has(look, 'chair')
+      ? 0.86
+      : look.stoop > 0
+        ? 0.84
+        : look.scale < 0.85
+          ? 0.92
+          : 1;
+/** One hand of these people is always busy, so they wave with the left one and never jump. */
+const isHeld = (look: Look): boolean => has(look, 'cane') || has(look, 'chair');
+
+/** Slope of the steepest place of a way. */
+function steepest({ y, step }: Route): number {
+  let most = 0;
+  for (let i = 0; i < y.length; i++) {
+    most = Math.max(most, Math.abs(y[(i + 2) % y.length]! - y[i]!) / (step * 2));
+  }
+  return most;
+}
 
 /** Where people live, walk and rest. Only those near the player are simulated in detail. */
 export class Crowd {
@@ -100,7 +125,7 @@ export class Crowd {
   ) {
     this.plan = plan;
     this.actors = actors;
-    const rng = new Random(8801);
+    const rng = new Random(8808);
     const streets = pickStreets(plan, rng);
     this.addWalkers(rng, streets, planner, Math.round(1900 * amount));
     this.addGroups(rng, streets, free, Math.round(210 * amount));
@@ -159,6 +184,7 @@ export class Crowd {
         half > 6 ? 4.7 + spread * 1.5 : half > 3 ? 1.2 + spread * 1.3 : 0.6 + spread * 0.5,
       );
       if (!route) continue;
+      const flat = steepest(route) < RAMP;
       for (let i = 0; i < perRoute; i++, made++) {
         const walker = this.add(rng, 'walk', {
           route,
@@ -166,11 +192,12 @@ export class Crowd {
           lane: rng.range(-0.35, 0.35),
           at: ((i + rng.range(0, 0.7)) / perRoute) * route.length,
         });
-        const { scale, wears } = walker.look;
-        walker.speed = rng.range(1.05, 1.42) * (scale < 0.85 ? 0.92 : 1);
+        if (!flat) walker.look.wears &= ~wearing('chair');
+        const { seed } = walker.look;
+        walker.speed = rng.range(1.05, 1.42) * pace(walker.look);
         this.locate(walker);
         // Friends walk side by side.
-        if (wears % 7 === 0 && i < perRoute - 1) {
+        if (seed < 0.17 && i < perRoute - 1) {
           const friend = this.add(rng, 'walk', {
             route,
             reverse: walker.reverse,
@@ -179,6 +206,9 @@ export class Crowd {
             at: walker.at,
             rank: walker.rank,
           });
+          if (!flat) friend.look.wears &= ~wearing('chair');
+          // Nobody walks ahead of a friend.
+          walker.speed = friend.speed = Math.min(walker.speed, 1.3 * pace(friend.look));
           this.locate(friend);
           made++;
         }
@@ -222,7 +252,7 @@ export class Crowd {
         const angle = turn + (i / size) * Math.PI * 2 + rng.range(-0.2, 0.2);
         const px = x + Math.cos(angle) * radius;
         const pz = z + Math.sin(angle) * radius;
-        this.add(rng, size === 1 ? 'stand' : 'talk', {
+        const talker = this.add(rng, size === 1 ? 'stand' : 'talk', {
           x: px,
           z: pz,
           y: height.sample(px, pz),
@@ -232,6 +262,7 @@ export class Crowd {
           step: i / size,
           seed: rank,
         });
+        if (free.slope(px, pz) > RAMP) talker.look.wears &= ~wearing('chair');
       }
     }
   }
@@ -521,7 +552,9 @@ export class Crowd {
       const there = Math.atan2(r.joyX - r.x, r.joyZ - r.z);
       r.yaw += turnTo(r.yaw, there) * Math.min(1, delta * 5);
     } else r.yaw += turnTo(r.yaw, goal) * Math.min(1, delta * 7);
-    r.step += (real < 0.5 ? real : speed * delta) / (STRIDE * r.look.scale);
+    r.step +=
+      (real < 0.5 ? real : speed * delta) /
+      ((has(r.look, 'chair') ? CHAIR_STRIDE : STRIDE) * r.look.scale);
     return speed;
   }
 
@@ -533,11 +566,17 @@ export class Crowd {
         : 0;
     const cheers = r.seed < 0.55;
     // Children and some others jump for joy.
-    const jumps = r.role !== 'sit' && cheers && (r.seed < 0.2 || r.look.scale < 0.8);
+    const held = isHeld(r.look);
+    const jumps = r.role !== 'sit' && !held && cheers && (r.seed < 0.2 || r.look.scale < 0.8);
     const hop = jumps ? joy * 0.13 * Math.abs(Math.sin((time * 1.7 + r.seed * 9) * Math.PI)) : 0;
     actors.place(r.slot, r.x, r.y + hop, r.z, r.yaw + r.turn);
     const slow = time * 0.115 + r.seed * 7;
-    if (r.role === 'walk') {
+    if (held) {
+      const chair = has(r.look, 'chair');
+      const still = speed > 0 ? r.still : 1;
+      if (chair) actors.animate(r.slot, ROLL, r.step, ROLL_REST, r.step, still);
+      else actors.animate(r.slot, CANE, r.step, CANE_REST, slow, still);
+    } else if (r.role === 'walk') {
       actors.animate(r.slot, WALK, r.step, IDLE, slow, speed > 0 ? r.still : 1);
     } else if (r.role === 'talk') {
       // Everybody in the group has a turn in talking.
@@ -553,6 +592,12 @@ export class Crowd {
     }
     const t = r.wave > 0 ? r.wave / WAVE_TIME : 0;
     const waving = smoothstep(0, 0.16, t) * smoothstep(1, 0.84, t);
+    if (held) {
+      // The other hand stays on the cane or the wheel.
+      const most = Math.max(joy, waving);
+      actors.gesture(r.slot, r.head, WAVE_LEFT, 0, most > 0 ? 1 + most : 0);
+      return;
+    }
     const parasol = has(r.look, 'parasol');
     const basket = has(r.look, 'basket');
     if (joy > 0 && !parasol) {
@@ -573,6 +618,11 @@ const SIT = clip('sit');
 const TEND = clip('tend');
 const LOOK = clip('look');
 const WAVE = clip('wave');
+const WAVE_LEFT = clip('waveLeft');
+const CANE = clip('cane');
+const CANE_REST = clip('caneRest');
+const ROLL = clip('roll');
+const ROLL_REST = clip('rollRest');
 const PARASOL = clip('parasol');
 const CHEER = clip('cheer');
 const CLAP = clip('clap');

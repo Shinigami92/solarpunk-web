@@ -2,11 +2,13 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { Actors, SLOTS } from '../src/world/life/actors.ts';
 import { buildAirLoops, buildDroneLanes, buildFlocks } from '../src/world/life/air.ts';
 import { Crowd } from '../src/world/life/crowd.ts';
+import { createLook, has } from '../src/world/life/people.ts';
 import { bakeClips, step, STRIDE } from '../src/world/life/poses.ts';
 import { emptySample, sampleRoute, type Route } from '../src/world/life/routes.ts';
 import { Bikes, Boats } from '../src/world/life/traffic.ts';
 import { mustWait, sampleTrack, Trams } from '../src/world/life/tram.ts';
 import { createPlan, type CityPlan } from '../src/world/plan/plan.ts';
+import { Random } from '../src/world/random.ts';
 
 const FAR = { x: 9999, y: 0, z: 9999 };
 const FRAME = 1 / 60;
@@ -50,7 +52,7 @@ describe('poses', () => {
 describe('actors', () => {
   it('hands out every slot once and takes them back', () => {
     const actors = new Actors();
-    const look = { outfit: 0, skin: 0, hair: 0, palette: 0, wears: 0, scale: 1, width: 1 };
+    const look = createLook(new Random(1), 'walk');
     const slots = Array.from({ length: SLOTS }, () => actors.add(look));
     expect(new Set(slots).size).toBe(SLOTS);
     expect(actors.add(look)).toBe(-1);
@@ -97,7 +99,10 @@ describe('crowd', () => {
     const camera = { x: 0, y: 2, z: 0 };
     crowd.update(camera, FAR, FRAME, () => 1);
     for (let i = 0; i < 20; i++) crowd.update(camera, FAR, FRAME, () => 1);
-    const walker = crowd.near.find(({ role, still }) => role === 'walk' && still < 0.01)!;
+    // Only those who are less than 40 m from the camera notice the player.
+    const walker = crowd.near.find(
+      ({ role, still, x, z }) => role === 'walk' && still < 0.01 && Math.hypot(x, z) < 30,
+    )!;
     const { route, at, reverse } = walker;
     const ahead = sampleRoute(route!, at + (reverse ? -4 : 4), emptySample());
     const player = { x: ahead.x, y: ahead.y, z: ahead.z };
@@ -108,6 +113,23 @@ describe('crowd', () => {
     }
     expect(nearest).toBeLessThan(3);
     expect(nearest).toBeGreaterThan(0.55);
+  });
+
+  it('has wheelchairs on gentle ways only, and people with canes who take their time', () => {
+    const { residents } = new Crowd(plan, new Actors(), 1);
+    const rolling = residents.filter(({ look }) => has(look, 'chair'));
+    expect(rolling.length).toBeGreaterThan(10);
+    for (const { route } of rolling) {
+      if (!route) continue;
+      const { y, step: gap } = route;
+      const steepest = Math.max(...y.map((_, i) => Math.abs(y[(i + 2) % y.length]! - y[i]!)));
+      expect(steepest / (gap * 2)).toBeLessThan(0.07);
+    }
+    const pace = (cane: boolean): number => {
+      const some = residents.filter((r) => r.role === 'walk' && has(r.look, 'cane') === cane);
+      return some.reduce((sum, { speed }) => sum + speed, 0) / some.length;
+    };
+    expect(pace(true)).toBeLessThan(pace(false) * 0.8);
   });
 
   it('celebrates when the light arrives, and goes on afterwards', () => {

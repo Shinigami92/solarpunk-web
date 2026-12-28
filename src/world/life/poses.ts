@@ -58,12 +58,49 @@ export const CLIPS = [
   'look',
   'cheer',
   'clap',
+  'waveLeft',
+  'cane',
+  'caneRest',
+  'roll',
+  'rollRest',
 ] as const;
 export type ClipName = (typeof CLIPS)[number];
 export const clip = (name: ClipName): number => CLIPS.indexOf(name);
+/** How far the right and the left hand are closed in each clip. 0 is flat, 1 is a fist. */
+export const HOLD: Record<ClipName, readonly [number, number]> = {
+  walk: [0.3, 0.3],
+  idle: [0.26, 0.26],
+  talk: [0.14, 0.14],
+  listen: [0.3, 0.42],
+  sit: [0.2, 0.2],
+  tend: [0.55, 0.5],
+  wave: [0.03, 0.26],
+  parasol: [0.96, 0.26],
+  basket: [0.26, 0.9],
+  cycle: [0.9, 0.9],
+  paddle: [0.95, 0.95],
+  look: [0.3, 0.3],
+  cheer: [0.05, 0.05],
+  clap: [0.02, 0.02],
+  waveLeft: [0.26, 0.03],
+  cane: [0.92, 0.3],
+  caneRest: [0.92, 0.26],
+  roll: [0.62, 0.62],
+  rollRest: [0.22, 0.22],
+};
 export const FRAMES = 32;
 /** Metres walked in one cycle of the walk clip by a person of normal size. */
 export const STRIDE = 1.44;
+/** Radius of the big wheels of a wheelchair. They turn once per cycle of the clip. */
+export const CHAIR_WHEEL = 0.305;
+/** Axle of these wheels, in the bind pose. */
+export const CHAIR_AXLE: V3 = [0, 0.305, -0.06];
+/** Height of its seat. */
+export const CHAIR_SEAT = 0.5;
+/** Metres that a wheelchair rolls in one cycle. */
+export const CHAIR_STRIDE = Math.PI * 2 * CHAIR_WHEEL;
+/** Length of a walking cane from the ground to the hand. */
+export const CANE = 0.85;
 /** Height of the seat that fits the sitting clip. */
 export const SEAT = 0.46;
 
@@ -188,6 +225,10 @@ export interface Pose {
   handR: Limb;
   footL: Limb;
   footR: Limb;
+  /** Place of the tip of a cane in the right hand, in the space of the body. */
+  tip?: V3;
+  /** Angle of the wheels of a wheelchair. */
+  wheel?: number;
 }
 
 const mirror = ([x, y, z]: V3, side: number): V3 => [x * side, y, z];
@@ -198,22 +239,50 @@ const FOREARM = size(sub(JOINT.wrist, JOINT.elbow));
 const THIGH = size(sub(JOINT.knee, JOINT.hip));
 const SHIN = size(sub(JOINT.ankle, JOINT.knee));
 
+/** Hips and chest of a pose. */
+function trunk(pose: Pose): { hips: Mat; chest: Mat } {
+  const hips = pivot(
+    turnOf(pose.hipsTurn ?? [0, 0, 0]),
+    JOINT.hips,
+    add(JOINT.hips, pose.hips ?? [0, 0, 0]),
+  );
+  const turn = turnOf(pose.chestTurn ?? [0, 0, 0]);
+  return { hips, chest: multiply(hips, pivot(turn, JOINT.chest, JOINT.chest)) };
+}
+
+/** Puts both hands to places in the space of the body. Values are for the left side. */
+function grasp(pose: Pose, left: V3, right: V3): Pose {
+  const back = inverse(trunk(pose).chest);
+  const [x, y, z] = apply(back, mirror(right, -1));
+  return {
+    ...pose,
+    handL: { ...pose.handL, at: apply(back, left) },
+    handR: { ...pose.handR, at: [-x, y, z] },
+  };
+}
+
+/** Lifts or lowers the right hand until the cane in it is exactly long enough. */
+function leanOn(pose: Pose): Pose {
+  const { chest } = trunk(pose);
+  let result = pose;
+  for (let i = 0; i < 6; i++) {
+    const [x, y, z] = result.handR.at;
+    const grip = apply(chest, apply(solve(result)[bone('handR')]!, GRIP));
+    const missing = CANE - size(sub(grip, pose.tip!));
+    result = { ...pose, handR: { ...pose.handR, at: [x, y + missing, z] } };
+  }
+  return result;
+}
+
 /**
  * One matrix per bone. Head and arms are relative to the chest, so that clips for single arms can
  * be laid over any other clip.
  */
 export function solve(pose: Pose): Mat[] {
   const result: Mat[] = BONES.map(identity);
-  const hips = pivot(
-    turnOf(pose.hipsTurn ?? [0, 0, 0]),
-    JOINT.hips,
-    add(JOINT.hips, pose.hips ?? [0, 0, 0]),
-  );
+  const { hips, chest } = trunk(pose);
   result[bone('hips')] = hips;
-  result[bone('chest')] = multiply(
-    hips,
-    pivot(turnOf(pose.chestTurn ?? [0, 0, 0]), JOINT.chest, JOINT.chest),
-  );
+  result[bone('chest')] = chest;
   result[bone('head')] = pivot(turnOf(pose.headTurn ?? [0, 0, 0]), JOINT.head, JOINT.head);
 
   for (const side of [1, -1]) {
@@ -242,6 +311,15 @@ export function solve(pose: Pose): Mat[] {
       // Things in the right hand stay upright.
       const grip = apply(result[bone('handR')]!, GRIP);
       result[bone('prop')] = pivot(euler(-0.16, 0, 0.1), GRIP, grip);
+      if (pose.tip) {
+        // The arms are relative to the chest, so the tip has to be as well.
+        const tip = apply(inverse(chest), pose.tip);
+        const along = between([0, -1, 0], unit(sub(tip, grip)));
+        result[bone('prop')] = pivot(along, GRIP, grip);
+      } else if (pose.wheel !== undefined) {
+        const turning = pivot(euler(pose.wheel, 0, 0), CHAIR_AXLE, CHAIR_AXLE);
+        result[bone('prop')] = multiply(inverse(chest), turning);
+      }
     }
 
     const foot = side === 1 ? pose.footL : pose.footR;
@@ -276,6 +354,14 @@ export function solve(pose: Pose): Mat[] {
     );
   }
   return result;
+}
+
+/** Inverse of a rotation with a movement. */
+function inverse(m: Mat): Mat {
+  const back = [m[0]!, m[4]!, m[8]!, 0, m[1]!, m[5]!, m[9]!, 0, m[2]!, m[6]!, m[10]!, 0];
+  const at = apply(back, [m[3]!, m[7]!, m[11]!]);
+  for (let i = 0; i < 3; i++) back[i * 4 + 3] = -at[i]!;
+  return back;
 }
 
 /** Where the right hand holds things, in the bind pose. */
@@ -405,8 +491,8 @@ const POSES: Record<ClipName, (p: number) => Pose> = {
       hipsTurn: [-0.1, 0, 0],
       chestTurn: [0.14 + 0.012 * breath, 0.06 * wave(p), 0],
       headTurn: [0.02, 0.22 * wave(p, 1, 0.3), 0.03 * wave(p)],
-      handL: { at: [0.11, 0.9, 0.31], pole: [0.8, -0.5, -0.5], turn: [-0.3, 0.3, 0] },
-      handR: { at: [0.13, 0.91, 0.28], pole: [0.8, -0.5, -0.5], turn: [-0.3, 0.3, 0] },
+      handL: { at: [0.11, 1.025, 0.31], pole: [0.8, -0.5, -0.5], turn: [-0.3, 0.3, 0] },
+      handR: { at: [0.13, 1.025, 0.28], pole: [0.8, -0.5, -0.5], turn: [-0.3, 0.3, 0] },
       footL: { at: [0.11, 0.09, 0.45], turn: [0, 0.1, 0], pole: [0.16, 0.3, 1] },
       footR: { at: [0.1, 0.09, 0.37], turn: [0, 0.12, 0], pole: [0.12, 0.3, 1] },
     };
@@ -546,6 +632,71 @@ const POSES: Record<ClipName, (p: number) => Pose> = {
       },
     };
   },
+  waveLeft(p) {
+    const { handL, handR, ...rest } = POSES.wave(p);
+    return { ...rest, handL: handR, handR: handL };
+  },
+  cane(p) {
+    const pose = POSES.walk(p);
+    // The cane helps the left leg, so both touch the ground at the same time.
+    const { at } = step(p);
+    const tip: V3 = [-0.29, Math.max(0, at[1] - JOINT.ankle[1]) * 0.6, at[2] * 0.85 + 0.2];
+    return leanOn({
+      ...pose,
+      chestTurn: [0.17, pose.chestTurn![1] * 0.6, pose.chestTurn![2]],
+      headTurn: [-0.17, pose.headTurn![1] * 0.6, 0],
+      handR: { at: [0.27, 0.95, 0.1 + at[2] * 0.3], pole: [0.5, 0, -1], turn: [-0.25, 0, 0] },
+      tip,
+    });
+  },
+  caneRest(p) {
+    const pose = POSES.idle(p);
+    return leanOn({
+      ...pose,
+      chestTurn: [0.15 + 0.01 * wave(p, 2), 0.03 * wave(p), -0.02],
+      headTurn: [-0.14 + 0.02 * wave(p, 1, 0.2), 0.12 * wave(p, 1, 0.1), 0.02],
+      handR: { at: [0.24, 0.95, 0.17], pole: [0.5, 0, -1], turn: [-0.25, 0, 0] },
+      tip: [-0.27, 0, 0.26],
+    });
+  },
+  roll(p) {
+    // The hands push the rims from behind the top to the front and swing back in the air.
+    const push = 0.27;
+    const from = -0.6;
+    const to = from + push * TAU;
+    const held = p < push;
+    const t = held ? p / push : (p - push) / (1 - push);
+    const angle = held ? lerp(from, to, t) : lerp(to, from, t * t * (3 - 2 * t));
+    const lift = held ? 0 : Math.sin(Math.PI * t) * 0.1;
+    const lean = smoothstep(from, to, angle);
+    const rim: V3 = [
+      0.315 + lift * 0.15,
+      CHAIR_AXLE[1] + Math.cos(angle) * (0.35 - lift),
+      CHAIR_AXLE[2] + Math.sin(angle) * (0.33 - lift),
+    ];
+    return grasp(
+      {
+        ...SEATED,
+        chestTurn: [0.1 + 0.13 * lean, 0, 0],
+        headTurn: [-0.06 - 0.08 * lean, 0, 0],
+        wheel: p * TAU,
+      },
+      rim,
+      rim,
+    );
+  },
+  rollRest(p) {
+    return { ...SEATED, chestTurn: [0.06, 0, 0], headTurn: [-0.02, 0, 0], wheel: p * TAU };
+  },
+};
+
+/** Somebody in a wheelchair with the hands in the lap. */
+const SEATED: Pose = {
+  hips: [0, CHAIR_SEAT + 0.1 - JOINT.hips[1], 0],
+  handL: { at: [0.1, 1.045, 0.27], pole: [0.8, -0.5, -0.5], turn: [-0.3, 0.3, 0] },
+  handR: { at: [0.11, 1.045, 0.25], pole: [0.8, -0.5, -0.5], turn: [-0.3, 0.3, 0] },
+  footL: { at: [0.1, 0.23, 0.47], turn: [-0.1, 0.08, 0], pole: [0.1, 0.4, 1] },
+  footR: { at: [0.1, 0.23, 0.47], turn: [-0.1, 0.08, 0], pole: [0.1, 0.4, 1] },
 };
 
 export const poseOf = (name: ClipName, phase: number): Mat[] => solve(POSES[name](phase));
