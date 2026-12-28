@@ -12,7 +12,7 @@ import {
 import { DISTRICTS } from '../src/world/plan/layout.ts';
 import { createPlan } from '../src/world/plan/plan.ts';
 import { buildFurniture } from '../src/world/street/furniture.ts';
-import { SurfaceBuilder } from '../src/world/surface.ts';
+import { SurfaceBuilder, surfaceId } from '../src/world/surface.ts';
 import type { PlantPlacement } from '../src/world/vegetation/kinds.ts';
 import { unpackPlants } from '../src/world/vegetation/packing.ts';
 
@@ -65,4 +65,25 @@ describe('chunks', () => {
       expect([id, out.plants.filter((plant) => !there.has(name(plant)))]).toEqual([id, []]);
     }
   });
+
+  it('show water only in round pools, never behind a window', () => {
+    const plan = createPlan();
+    const pane = surfaceId('window');
+    let pools = 0;
+    for (const { x, z } of DISTRICTS)
+      for (const lod of [0, 2]) {
+        const key = chunkKey(chunkIndex(x), chunkIndex(z));
+        const { surface, normal, uv } = buildChunk(plan, key, lod).structures;
+        for (let i = 0; i < surface.length / 4; i++) {
+          const [id, , wear, seed] = surface.subarray(i * 4, i * 4 + 4) as unknown as number[];
+          // The material adds 4 to the seed of panes with full wear, see `surface-material.ts`.
+          const mark = seed! + (wear! > 0.9 ? 4 : 0);
+          if (id !== pane || mark < 8) continue;
+          pools++;
+          expect(normal[i * 3 + 1]).toBeCloseTo(1, 3);
+          expect(Math.hypot(uv[i * 2]!, uv[i * 2 + 1]!)).toBeLessThan(mark - 8 + 0.01);
+        }
+      }
+    expect(pools).toBeGreaterThan(100);
+  }, 30_000);
 });

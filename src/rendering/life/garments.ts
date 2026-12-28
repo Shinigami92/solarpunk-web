@@ -1216,14 +1216,25 @@ export function buildBottom(
     });
   }
   if (bottom !== 'trousers' && bottom !== 'wide' && bottom !== 'shorts') return;
-  const end = bottom === 'shorts' ? 0.53 : boots ? 0.2 : bottom === 'wide' ? 0.075 : 0.085;
+  // The hem ends above the shoe and rises to the front, so that the whole shoe shows. Far away
+  // it hides the ankle.
+  const short = lod < 2 && !boots && bottom !== 'shorts';
+  const end =
+    bottom === 'shorts'
+      ? 0.53
+      : boots
+        ? 0.2
+        : (bottom === 'wide' ? 0.075 : 0.085) + (short ? 0.032 : 0);
+  const rise = (y: number, a: number): number =>
+    short ? 0.012 * Math.sin(a) * smoothstep(0.3, 0.13, y) : 0;
   const air = (y: number): number =>
     covered ? lerp(0.0035, loose(y), smoothstep(0.64, 0.52, y)) : loose(y);
   const loose = (y: number): number => {
     const down = smoothstep(0.86, 0.1, y);
-    if (bottom === 'wide') return 0.012 + 0.052 * down;
+    if (bottom === 'wide') return 0.012 + 0.046 * down;
     if (bottom === 'shorts') return 0.012 + 0.03 * smoothstep(0.86, 0.5, y);
-    return 0.0105 + 0.017 * down - (boots ? 0.01 * smoothstep(0.34, 0.22, y) : 0);
+    const tight = boots ? 0.01 * smoothstep(0.34, 0.22, y) : 0.011 * smoothstep(0.36, 0.13, y);
+    return 0.0105 + 0.017 * down - tight;
   };
   w.both(() => {
     const rows = [bottom === 'shorts' ? 32 : 56, 16, 8, 4][lod]!;
@@ -1232,8 +1243,9 @@ export function buildBottom(
       [24, 16, 8, 4][lod]!,
       (t, s) => {
         const inner = lod < 2 && t > 0.999;
-        const y = lerp(1.055, end, Math.min(1, t * (lod < 2 ? 1 + 1 / rows : 1)));
         const a = s * TAU;
+        const flat = lerp(1.055, end, Math.min(1, t * (lod < 2 ? 1 + 1 / rows : 1)));
+        const y = flat + rise(flat, a);
         let grow = air(y);
         if (lod === 0) {
           // Cloth gathers behind the knee, at the crotch and on the shoe.
@@ -1262,7 +1274,7 @@ export function buildBottom(
           region: REGION.legs,
           u: s * 0.36,
           v: p[1],
-          edge: p[1] - end,
+          edge: p[1] - end - rise(p[1], a),
           shade: 1 - 0.55 * crotch - (t > 0.999 ? 0.45 : 0) - 0.2 * smoothstep(1.0, 1.05, p[1]),
           fold:
             0.16 +
@@ -1373,6 +1385,8 @@ export function buildShoes(w: Pieces, body: Body, shoe: Shoe, lod: number, colou
   const [ax, , az] = JOINT.ankle;
   const foot = rigid(B.foot);
   const upper = shoe !== 'sneakers' ? REGION.leather : coloured ? REGION.second : REGION.pale;
+  // Pale sneakers have a collar and laces in another colour.
+  const accent = shoe === 'sneakers' && !coloured ? REGION.second : upper;
   const slim = lerp(1, body.leg, 0.4) * lerp(1, body.hand, 0.6);
   /** Half width and height of a foot for the distance to the ankle, from heel to toe. */
   const outline: readonly (readonly number[])[] = [
@@ -1476,6 +1490,29 @@ export function buildShoes(w: Pieces, body: Body, shoe: Shoe, lod: number, colou
       { closed: true },
     );
     if (lod > 2) return;
+    if (shoe !== 'boots' && lod < 2) {
+      // Socks, or the ankles above sandals, up into the trousers.
+      w.grid(
+        lod === 0 ? 6 : 2,
+        lod === 0 ? 16 : 8,
+        (t, s) => {
+          const a = s * TAU;
+          const y = lerp(bare ? 0.19 : 0.17, bare ? 0.05 : 0.08, t);
+          const { x, z, r } = legAt(body, y);
+          const grow = bare ? -0.0015 : 0.0028 - (t < 0.01 ? 0.004 : 0);
+          return [x + Math.cos(a) * (r + grow), y, z + Math.sin(a) * (r + grow)];
+        },
+        (p, t, s) => ({
+          skin: legSkin(p),
+          region: bare ? REGION.skin : REGION.pale,
+          u: s * 0.3,
+          v: p[1],
+          edge: bare ? undefined : (1 - t) * 0.09,
+          shade: 0.62 + 0.3 * t,
+        }),
+        { closed: true },
+      );
+    }
     if (bare) {
       if (lod > 1) return;
       const strap = (z0: number, wide: number, lean: number): void => {
@@ -1523,7 +1560,7 @@ export function buildShoes(w: Pieces, body: Body, shoe: Shoe, lod: number, colou
       },
       (p, t, s) => ({
         skin: shoe === 'boots' ? legSkin(p) : foot,
-        region: upper,
+        region: accent,
         u: s * 0.3,
         v: t * 0.1,
         edge: t * 0.1 + 0.0006,
@@ -1557,7 +1594,7 @@ export function buildShoes(w: Pieces, body: Body, shoe: Shoe, lod: number, colou
             w: [0, 0, 0.003],
           };
         },
-        paint(REGION.pale),
+        paint(coloured || shoe === 'boots' ? REGION.pale : accent),
       );
     }
   });

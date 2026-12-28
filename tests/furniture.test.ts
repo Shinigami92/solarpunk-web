@@ -146,6 +146,29 @@ describe('places', () => {
     expect(stalls.length).toBeGreaterThan(11);
   });
 
+  it('fills the large market square and leaves ways through it', () => {
+    const { x, z, square } = DISTRICTS.find(({ id }) => id === 'market')!;
+    const here = items.filter((item) => Math.hypot(item.x - x, item.z - z) < square);
+    const count = (kind: string): number => here.filter((item) => item.kind === kind).length;
+    expect(count('stall')).toBeGreaterThan(24);
+    expect(count('cafe')).toBeGreaterThan(10);
+
+    // Spreads over half metres that are free for a person, from one side of the square.
+    const solid = here.filter((item) => furnitureVolumes(item).length > 0);
+    const side = Math.ceil(square) * 4 + 1;
+    const free = Array.from({ length: side * side }, (_, i) => {
+      const a = x + ((i % side) - (side - 1) / 2) / 2;
+      const b = z + (Math.floor(i / side) - (side - 1) / 2) / 2;
+      return Math.hypot(a - x, b - z) < square && solid.every((item) => gap(item, a, b) > 0.45);
+    });
+    const start = free.indexOf(true);
+    const reached = new Set([start]);
+    for (const i of reached)
+      for (const next of [i - 1, i + 1, i - side, i + side]) if (free[next]) reached.add(next);
+    // Only gaps between and behind the stalls may stay out of reach.
+    expect(reached.size / free.filter(Boolean).length).toBeGreaterThan(0.97);
+  });
+
   it('leaves hearts, seeds and climbing plants accessible', () => {
     for (const { x, z } of goals.hearts) expect(closest(x, z)).toBeGreaterThanOrEqual(2.5);
     const low = goals.seeds.filter(({ place }) => place === 'street' || place === 'hidden');

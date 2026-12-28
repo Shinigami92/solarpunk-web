@@ -219,46 +219,200 @@ fn fcRoom(p: vec2f, dims: vec3f, dir: vec3f, a: vec4f, b: vec4f, day: f32, lamp:
 
 /** A shop or workshop behind a tall pane: shelves on three sides, a counter, lamps and plants. */
 const SHOP = wgsl(/* wgsl */ `
-fn fcShelf(q: vec2f, pixel: f32, s: f32, wall: vec3f, day: f32, lamp: f32) -> vec3f {
-  let board = floor((q.y - 0.42) / 0.50);
-  let y = q.y - 0.42 - board * 0.50;
-  if (board < 0.0 || board > 3.0) { return wall * step(0.08, q.y) * (day * 0.14 + vec3f(1.0, 0.62, 0.30) * lamp * 0.30) ; }
-  let slot = floor(q.x / 0.24);
-  let h = fcHash(slot, board, s);
-  let x = (q.x - (slot + 0.5) * 0.24) / 0.24;
-  var item = mix(vec3f(0.72, 0.62, 0.46), vec3f(0.62, 0.28, 0.14), step(0.35, h.y));
-  item = mix(item, vec3f(0.07, 0.25, 0.26), step(0.6, h.y));
-  item = mix(item, vec3f(0.70, 0.45, 0.13), step(0.85, h.y));
-  // Vases, stacks of bowls and pots with leaves.
-  let tall = 0.16 + 0.22 * h.x;
-  let body = 0.34 - 0.16 * smoothstep(tall * 0.45, tall, y) + 0.05 * sin(y * 34.0) * step(0.6, h.z);
-  let inside = step(abs(x), body) * step(y, tall) * step(0.14, h.w);
-  var color = mix(wall * 0.55, item * (0.75 + 0.35 * (0.5 - x)), inside);
-  let goods = fract(s * 0.381);
-  if (goods < 0.34) {
-    // Books, which melt into their average before they get smaller than a pixel.
-    let k = fcHash(floor(q.x / 0.06), board, s + 3.0);
-    var spine = mix(vec3f(0.50, 0.17, 0.10), vec3f(0.09, 0.26, 0.27), step(0.36, k.y));
-    spine = mix(spine, vec3f(0.66, 0.52, 0.30), step(0.62, k.y));
-    spine = mix(spine, vec3f(0.20, 0.32, 0.15), step(0.84, k.y));
-    spine *= (0.70 + 0.45 * k.w) * (0.82 + 0.18 * smoothstep(0.5, 0.2, abs(fract(q.x / 0.06) - 0.5)));
-    let row = mix(wall * 0.40, spine, step(y, 0.25 + k.x * 0.13));
-    color = mix(row, mix(vec3f(0.34, 0.29, 0.20), wall * 0.45, smoothstep(0.24, 0.40, y)), smoothstep(0.018, 0.05, pixel));
-    color = mix(color, wall * 0.42, step(h.w, 0.16));
-  } else if (goods < 0.67) {
-    // Baskets with bread and fruit.
-    let basket = step(abs(x), 0.40 + 0.25 * y) * step(y, 0.15);
-    let g = vec2f(fract(x * 3.0 + 0.5) - 0.5, (y - 0.15) / 0.075);
-    let heap = step(dot(g, g) , 0.27) * step(abs(x), 0.5) + step(length(vec2f(x * 1.35, (y - 0.13) / 0.15)), 0.62);
-    let ripe = mix(mix(vec3f(0.70, 0.40, 0.15), vec3f(0.66, 0.16, 0.07), step(0.4, h.x)), vec3f(0.34, 0.44, 0.10), step(0.75, h.x));
-    color = mix(wall * 0.52, ripe * (0.7 + 0.5 * smoothstep(0.1, 0.26, y)), min(heap, 1.0));
-    color = mix(color, vec3f(0.46, 0.30, 0.15) * (0.75 + 0.25 * step(0.5, fract(y / 0.05))), basket);
+/** What a shop sells: 0 books, 1 food, 2 pottery, 3 cloth, 4 repaired things, 5 tea and spices. */
+fn fcTrade(s: f32) -> f32 { return floor(fract(s * 0.381) * 6.0); }
+
+fn fcInk(h: f32) -> vec3f {
+  let i = floor(h * 6.0);
+  if (i < 1.0) { return vec3f(0.56, 0.19, 0.10); }
+  if (i < 2.0) { return vec3f(0.08, 0.28, 0.30); }
+  if (i < 3.0) { return vec3f(0.70, 0.47, 0.16); }
+  if (i < 4.0) { return vec3f(0.76, 0.68, 0.54); }
+  if (i < 5.0) { return vec3f(0.20, 0.32, 0.15); }
+  return vec3f(0.38, 0.18, 0.25);
+}
+
+/**
+ * One thing for sale, lit from the upper left. It stands at the origin and is up to 0.3 m wide
+ * and 0.5 m high. In w whether the point is on it.
+ */
+fn fcWare(x: f32, y: f32, trade: f32, h: vec4f) -> vec4f {
+  let ink = fcInk(h.y);
+  if (y < 0.0) { return vec4f(0.0); }
+  if (trade < 3.0) {
+    // Vases and bowls, turned on a wheel.
+    let tall = 0.13 + 0.34 * h.x;
+    let t = y / tall;
+    if (t > 1.0) {
+      // Three twigs with leaves in some of the tall ones.
+      let u = y - tall;
+      let side = clamp(round(x / (u * 0.34 + 0.001)), -1.0, 1.0);
+      let off = x - side * u * 0.34;
+      // Slim leaves that point upwards, in turns on the left and the right.
+      let pair = floor(u / 0.034);
+      let hand = select(-1.0, 1.0, fract(pair * 0.5) < 0.25);
+      let l = vec2f(off * hand - 0.017, (fract(u / 0.034) - 0.5) * 0.034);
+      let leaf = length(vec2f((l.x - l.y * 0.6) / 0.019, (l.y + l.x * 0.35) / 0.0095));
+      let long = 0.22 - 0.05 * abs(side);
+      let has = step(0.45, h.x) * step(0.4, h.z) * step(u, long);
+      return vec4f(mix(vec3f(0.14, 0.28, 0.08), vec3f(0.34, 0.44, 0.14), h.y) * (0.75 + 0.25 * step(0.0, hand)), has * max(step(abs(off), 0.004), step(leaf, 1.0) * step(0.03, u)));
+    }
+    let w = select(tall * (0.12 + 0.19 * sin(3.1416 * pow(t, 0.62)) + 0.06 * smoothstep(0.82, 1.0, t)), 0.055 + 0.105 * sqrt(t), h.x < 0.22);
+    if (abs(x) > w) { return vec4f(0.0); }
+    let n = x / w;
+    let line = 0.28 + 0.4 * h.z;
+    var color = mix(ink, vec3f(0.80, 0.74, 0.62), smoothstep(0.02, 0.0, abs(t - line) - 0.045) * step(0.4, h.z));
+    color = mix(color, vec3f(0.42, 0.25, 0.15), step(t, 0.10));
+    let shine = smoothstep(0.16, 0.04, abs(n + 0.42)) * step(0.10, t);
+    return vec4f(color * (0.42 + 0.62 * sqrt(1.0 - n * n) - 0.14 * n) + 0.20 * shine, 1.0);
   }
-  let leaf = length(vec2f(x * 0.24, y - 0.24) / vec2f(0.105, 0.13)) + 0.22 * sin(atan2(y - 0.24, x) * 8.0 + h.x * 9.0);
-  color = mix(color, mix(vec3f(0.05, 0.16, 0.05), vec3f(0.20, 0.36, 0.09), h.z), smoothstep(1.0, 0.85, leaf) * step(0.72 + 0.14 * step(goods, 0.67), h.w));
-  color = mix(color, vec3f(0.34, 0.21, 0.12), step(0.455, y));
+  if (trade < 4.0) {
+    if (h.x < 0.5) {
+      // A pile of folded cloth.
+      let k = floor(y / 0.045);
+      if (k > 1.0 + floor(h.z * 5.0)) { return vec4f(0.0); }
+      let c = fcHash(k, floor(h.w * 91.0), 5.0);
+      let e = abs(fract(y / 0.045) - 0.5) * 2.0;
+      let half = 0.13 + 0.02 * c.x - 0.02 * e * e;
+      let tone = mix(ink, fcInk(c.y), 0.6) * (0.42 + 0.58 * sqrt(1.0 - 0.9 * e * e));
+      return vec4f(tone * (0.95 - 1.6 * x), step(abs(x), half));
+    }
+    // A jacket on a stand.
+    let u = (y - 0.12) / 0.40;
+    if (u > 1.0) { return vec4f(0.0); }
+    if (u < 0.0) { return vec4f(vec3f(0.30, 0.19, 0.11), step(abs(x), 0.009 + 0.07 * step(y, 0.014))); }
+    var half = mix(0.108, 0.076, smoothstep(0.0, 0.42, u));
+    if (u > 0.42) { half = mix(0.076, 0.122, smoothstep(0.42, 0.74, u)); }
+    if (u > 0.78) { half = mix(0.122, 0.028, smoothstep(0.78, 0.90, u)); }
+    if (abs(x) > half) { return vec4f(0.0); }
+    let n = x / half;
+    var cloth = mix(ink, vec3f(0.78, 0.70, 0.56), step(abs(x), (u - 0.45) * 0.10) + step(0.93, u));
+    cloth = mix(cloth, vec3f(0.28, 0.17, 0.10), step(abs(u - 0.42), 0.028));
+    return vec4f(cloth * (0.36 + 0.66 * sqrt(1.0 - n * n) - 0.16 * n) * (0.92 + 0.08 * sin(x * 160.0 + u * 5.0)), 1.0);
+  }
+  if (trade < 5.0) {
+    if (h.x < 0.45) {
+      // A cog wheel with five spokes.
+      let r = 0.09 + 0.07 * h.z;
+      let c = vec2f(x, y - r);
+      let d = length(c);
+      let turn = atan2(c.y, c.x) + h.w * 6.0;
+      let rim = r - 0.014 + 0.014 * smoothstep(-0.4, 0.4, sin(turn * 16.0));
+      let spoke = step(abs(fract(turn / 1.2566) - 0.5) * 1.2566 * d, 0.012);
+      let on = step(d, rim) * max(max(step(r * 0.68, d), step(d, r * 0.26)), spoke);
+      let metal = mix(vec3f(0.62, 0.42, 0.18), vec3f(0.40, 0.42, 0.42), step(0.5, h.y));
+      return vec4f(metal * (0.62 + 0.38 * (c.y - c.x) / r), on);
+    }
+    // A radio in a wooden case.
+    let wide = 0.10 + 0.04 * h.z;
+    let c = vec2f(x, y - 0.09);
+    let box = length(max(abs(c) - vec2f(wide - 0.02, 0.07), vec2f(0.0))) - 0.02;
+    let grip = abs(length(vec2f(x / 0.075, (y - 0.175) / 0.05)) - 1.0) - 0.12;
+    if (box > 0.0) { return vec4f(vec3f(0.30, 0.20, 0.12), step(grip, 0.0) * step(0.175, y)); }
+    let dial = length(c - vec2f(wide * 0.52, 0.0));
+    var front = mix(ink * 0.9, vec3f(0.74, 0.62, 0.42), step(c.x, wide * 0.15) * step(max(abs(c.x + wide * 0.38) - wide * 0.42, abs(c.y) - 0.055), 0.0) * step(0.45, fract(c.y / 0.018)));
+    front = mix(front, vec3f(0.80, 0.72, 0.56), step(dial, 0.034));
+    front = mix(front, vec3f(0.20, 0.12, 0.08), step(dial, 0.012));
+    return vec4f(front * (0.72 + 2.4 * c.y - 0.6 * c.x) * (0.6 + 0.4 * smoothstep(0.0, -0.012, box)), 1.0);
+  }
+  // A glass jar with a wooden lid and a label.
+  let tall = 0.16 + 0.12 * h.x;
+  let w = 0.058 + 0.035 * h.z;
+  let t = y / tall;
+  if (t > 1.0 || abs(x) > w * (1.0 - 0.18 * smoothstep(0.80, 0.86, t))) { return vec4f(0.0); }
+  let n = x / w;
+  var color = mix(ink, vec3f(0.50, 0.52, 0.46), smoothstep(0.0, 0.02, t - 0.52 - 0.25 * h.w));
+  color = mix(color, vec3f(0.84, 0.78, 0.64), step(abs(n), 0.62) * step(abs(t - 0.36), 0.13));
+  color = mix(color, vec3f(0.44, 0.28, 0.15), step(0.86, t));
+  return vec4f(color * (0.48 + 0.55 * sqrt(1.0 - n * n) - 0.12 * n) + 0.22 * smoothstep(0.12, 0.03, abs(n + 0.62)) * step(t, 0.84), 1.0);
+}
+
+fn fcShelf(q: vec2f, pixel: f32, s: f32, wall: vec3f, day: f32, lamp: f32) -> vec3f {
+  let warm = vec3f(1.0, 0.62, 0.30) * lamp;
+  // Cases of 1.28 m. Each has its own boards, so that no row runs through the whole shop.
+  let bay = floor(q.x / 1.28);
+  let bx = q.x - bay * 1.28;
+  let g = fcHash(bay, 7.0, s);
+  let pitch = 0.40 + 0.11 * floor(g.x * 2.99);
+  let foot = 0.46 + 0.22 * g.y;
+  let rows = floor((2.62 - foot) / pitch) - step(0.62, g.w);
+  let top = foot + rows * pitch;
+  let timber = mix(vec3f(0.34, 0.21, 0.12), mix(vec3f(0.50, 0.36, 0.22), vec3f(0.13, 0.24, 0.22), step(0.5, fract(s * 0.29))), step(0.45, fract(s * 0.17)));
+  let side = min(bx, 1.28 - bx);
+  if (q.y > top) {
+    let near = 0.68 + 0.32 * smoothstep(0.0, 0.35, q.y - top);
+    return mix(wall * near, timber * 1.2, step(q.y, top + 0.03)) * (day * 0.16 + warm * 0.34);
+  }
+  if (q.y < foot) {
+    // Drawers below the boards.
+    let cell = vec2f(0.4267, (foot - 0.06) / (1.0 + step(0.5, g.z)));
+    let e = abs(fract(vec2f(bx, q.y - 0.06) / cell) - 0.5) * cell;
+    let line = max(e.x - cell.x * 0.5, e.y - cell.y * 0.5) + 0.018;
+    let front = mix(timber * (0.70 + 0.34 * smoothstep(0.012, 0.004, abs(line))), vec3f(0.70, 0.52, 0.26), step(length(e), 0.016));
+    return front * step(0.06, q.y) * (0.72 + 0.28 * smoothstep(foot, foot - 0.10, q.y)) * (day * 0.22 + warm * (0.20 + 0.45 * q.y));
+  }
+  let board = floor((q.y - foot) / pitch);
+  let y = q.y - foot - board * pitch;
+  let main = fcTrade(s);
+  let trade = select(main, floor(fract(g.z * 7.3) * 6.0), g.z > 0.78);
+  let wide = mix(0.19, 0.31, fcHash(bay, board + 20.0, s).x);
+  let slot = floor((bx - 0.03) / wide);
+  let h = fcHash(slot + bay * 8.0, board, s);
+  let x = bx - 0.03 - (slot + 0.5) * wide;
+  let fits = step((slot + 1.0) * wide, 1.23);
+  // The case is darker in its corners and behind the goods.
+  var color = wall * 0.50 * (0.50 + 0.50 * smoothstep(0.0, 0.16, side)) * (0.55 + 0.45 * smoothstep(0.0, 0.16, y));
+  if (trade < 1.0) {
+    // Books of different width. Some lean, some lie in piles.
+    let lean = bx + y * select(0.0, 0.26, h.z > 0.74);
+    let at = lean / 0.046;
+    let k = fcHash(floor(at) + bay * 40.0, board, s + 3.0);
+    let bow = fract(at) * 2.0 - 1.0;
+    let tall = min(0.19 + 0.12 * k.x, pitch - 0.08);
+    var spine = fcInk(k.y) * (0.66 + 0.5 * k.w) * (0.40 + 0.60 * sqrt(1.0 - bow * bow));
+    spine = mix(spine, vec3f(0.72, 0.60, 0.36), step(abs(y - tall * 0.74), 0.008) * step(0.4, k.z));
+    let mean = mix(vec3f(0.27, 0.20, 0.13), color, smoothstep(0.20, 0.32, y));
+    var row = mix(mix(color, spine, step(y, tall)), mean, smoothstep(0.018, 0.05, pixel));
+    if (h.w < 0.32) {
+      let layer = floor(y / 0.044);
+      let c = fcHash(layer, slot + bay * 8.0, s + 9.0);
+      let e = abs(fract(y / 0.044) - 0.5) * 2.0;
+      row = mix(color, fcInk(c.y) * (0.45 + 0.55 * sqrt(1.0 - 0.9 * e * e)), fits * step(layer, floor(h.x * 5.0)) * step(abs(x + (c.x - 0.5) * 0.03), wide * (0.33 + 0.10 * c.z)));
+    }
+    color = row;
+  } else if (trade < 2.0) {
+    // Crates with fruit, or trays with loaves.
+    let half = wide * 0.46;
+    let bread = step(0.5, fract(s * 0.23 + 0.4 * step(0.8, h.z)));
+    let r = mix(0.030, 0.052, bread) * (0.9 + 0.3 * h.y);
+    let heap = 0.09 + (0.07 + 0.09 * h.x) * (1.0 - 0.8 * x * x / (half * half));
+    let line = floor((y - 0.06) / (r * 1.25));
+    let v = vec2f((fract(x / (r * 2.0) + 0.5 * line) - 0.5) * 2.0, (fract((y - 0.06) / (r * 1.25)) - 0.45) * 1.5);
+    let ball = 0.34 + 0.62 * sqrt(max(1.0 - dot(v, v) * 0.9, 0.0)) + 0.20 * v.y;
+    let ripe = mix(mix(mix(vec3f(0.72, 0.42, 0.10), vec3f(0.66, 0.13, 0.07), step(0.3, h.x)), vec3f(0.36, 0.48, 0.11), step(0.6, h.x)), vec3f(0.34, 0.14, 0.26), step(0.85, h.x));
+    let goods = mix(ripe, vec3f(0.64, 0.38, 0.17) * (0.85 + 0.3 * h.y), bread) * mix(ball, 0.72, smoothstep(0.02, 0.05, pixel));
+    let on = fits * step(h.w, 0.90) * step(abs(x), half);
+    color = mix(color, goods, on * step(y, heap));
+    let slat = 0.55 + 0.45 * step(0.22, fract(y / 0.036));
+    color = mix(color, vec3f(0.52, 0.35, 0.19) * slat * (1.0 - 1.2 * x), on * step(y, 0.075));
+  } else {
+    let size = wide / 0.34;
+    let on = fits * step(h.w, 0.88);
+    color *= 1.0 - 0.45 * on * smoothstep(0.16, 0.03, length(vec2f(x - 0.02, y * 1.6)));
+    let ware = fcWare(x / size, y / size, trade, fract(h * vec4f(1.0, 5.7, 3.1, 7.9)));
+    color = mix(color, ware.xyz, ware.w * on);
+  }
+  // A pot with leaves in some of the gaps.
+  if (h.w > 0.90) {
+    let l = vec2f(x, y - 0.21);
+    let crown = length(l / vec2f(0.115, 0.13)) + 0.22 * sin(atan2(l.y, l.x) * 8.0 + h.x * 9.0);
+    color = mix(color, vec3f(0.60, 0.36, 0.23) * (0.9 - 4.0 * x), step(abs(x), 0.045 + 0.10 * y) * step(y, 0.11));
+    color = mix(color, mix(vec3f(0.05, 0.16, 0.05), vec3f(0.24, 0.40, 0.10), clamp(h.z * 0.5 + l.y * 3.0, 0.0, 1.0)), smoothstep(1.0, 0.85, crown));
+  }
   // A strip of light under every board.
-  return color * (day * 0.27 + vec3f(1.0, 0.62, 0.30) * lamp * (0.22 + 1.1 * smoothstep(0.0, 0.46, y)));
+  let glow = day * 0.27 + warm * (0.20 + 1.1 * smoothstep(0.0, pitch, y));
+  color = mix(color, timber * 0.9, max(step(pitch - 0.032, y), step(side, 0.022)));
+  return color * glow;
 }
 
 /**
@@ -268,13 +422,14 @@ fn fcShelf(q: vec2f, pixel: f32, s: f32, wall: vec3f, day: f32, lamp: f32) -> ve
 fn fcGoods(q: vec2f, trade: f32, s: f32) -> vec4f {
   let slot = floor(q.x / 0.46);
   let h = fcHash(slot, 3.0, s);
-  if (h.w < 0.2 || q.y < 0.0 || q.y > 0.66) { return vec4f(0.0); }
-  let x = q.x - (slot + 0.5 + (h.z - 0.5) * 0.22) * 0.46;
-  let y = q.y;
-  var glaze = mix(vec3f(0.80, 0.74, 0.62), vec3f(0.62, 0.27, 0.15), step(0.30, h.y));
-  glaze = mix(glaze, vec3f(0.08, 0.30, 0.32), step(0.55, h.y));
-  glaze = mix(glaze, vec3f(0.72, 0.48, 0.14), step(0.80, h.y));
-  if (trade < 0.34) {
+  if (h.w < 0.24 || q.y < 0.0 || q.y > 0.80) { return vec4f(0.0); }
+  // Large and small things stand at irregular distances.
+  let size = 0.86 + 0.42 * fract(h.w * 9.7);
+  let x = (q.x - (slot + 0.5 + (h.z - 0.5) * 0.34) * 0.46) / size;
+  let y = q.y / size;
+  if (trade > 1.5) { return fcWare(x, y, trade, fract(h * vec4f(1.0, 5.7, 3.1, 7.9))); }
+  let glaze = fcInk(h.y);
+  if (trade < 1.0) {
     if (h.x < 0.45) {
       // A pile of books. The pages show at one end.
       let k = floor(y / 0.05);
@@ -294,49 +449,22 @@ fn fcGoods(q: vec2f, trade: f32, s: f32) -> vec4f {
     cover = mix(cover, vec3f(0.84, 0.72, 0.42), step(moon, 0.0) * step(0.0, length(vec2f(x - 0.018, y - tall * 0.62)) - 0.036));
     return vec4f(cover * (0.72 + 0.35 * y / tall), step(abs(x), 0.112) * step(y, tall));
   }
-  if (trade < 0.67) {
-    // Baskets with loaves or fruit, each lit like a ball.
-    let ripe = mix(mix(vec3f(0.74, 0.45, 0.18), vec3f(0.72, 0.16, 0.07), step(0.4, h.x)), vec3f(0.42, 0.54, 0.12), step(0.72, h.x));
-    var color = vec4f(0.0);
-    for (var i = 0; i < 5; i++) {
-      let k = f32(i);
-      let c = vec2f((select(k - 3.5, k - 1.0, i < 3)) * 0.098, select(0.262, 0.178, i < 3));
-      let r = (vec2f(x, y) - c) / vec2f(0.064, 0.060);
-      let d = dot(r, r);
-      if (d < 1.0) { color = vec4f(ripe * (0.55 + 0.38 * sqrt(1.0 - d) + 0.26 * r.y - 0.10 * r.x), 1.0); }
-    }
-    let w = 0.125 + 0.32 * y;
-    if (y < 0.165 && abs(x) < w) {
-      let weave = 0.70 + 0.30 * step(0.5, fract(x / 0.052 + 0.5 * floor(y / 0.027))) * step(0.18, fract(y / 0.027));
-      color = vec4f(vec3f(0.60, 0.40, 0.20) * weave * (0.55 + 0.45 * sqrt(1.0 - x * x / (w * w))) * (1.0 + 0.25 * step(0.143, y)), 1.0);
-    }
-    return color;
+  // Baskets with loaves or fruit, each lit like a ball.
+  let ripe = mix(mix(vec3f(0.74, 0.45, 0.18), vec3f(0.72, 0.16, 0.07), step(0.4, h.x)), vec3f(0.42, 0.54, 0.12), step(0.72, h.x));
+  var color = vec4f(0.0);
+  for (var i = 0; i < 5; i++) {
+    let k = f32(i);
+    let c = vec2f((select(k - 3.5, k - 1.0, i < 3)) * 0.098, select(0.262, 0.178, i < 3));
+    let r = (vec2f(x, y) - c) / vec2f(0.064, 0.060);
+    let d = dot(r, r);
+    if (d < 1.0) { color = vec4f(ripe * (0.55 + 0.38 * sqrt(1.0 - d) + 0.26 * r.y - 0.10 * r.x), 1.0); }
   }
-  // Vases and bowls, turned on a wheel.
-  let tall = 0.13 + 0.42 * h.x;
-  let t = y / tall;
-  if (t > 1.0) {
-    // Three twigs with leaves in some of the tall ones.
-    let u = y - tall;
-    let side = clamp(round(x / (u * 0.34 + 0.001)), -1.0, 1.0);
-    let off = x - side * u * 0.34;
-    // Slim leaves that point upwards, in turns on the left and the right.
-    let pair = floor(u / 0.034);
-    let hand = select(-1.0, 1.0, fract(pair * 0.5) < 0.25);
-    let l = vec2f(off * hand - 0.017, (fract(u / 0.034) - 0.5) * 0.034);
-    let leaf = length(vec2f((l.x - l.y * 0.6) / 0.019, (l.y + l.x * 0.35) / 0.0095));
-    let long = 0.22 - 0.05 * abs(side);
-    let has = step(0.45, h.x) * step(0.4, h.z) * step(u, long);
-    return vec4f(mix(vec3f(0.14, 0.28, 0.08), vec3f(0.34, 0.44, 0.14), h.y) * (0.75 + 0.25 * step(0.0, hand)), has * max(step(abs(off), 0.004), step(leaf, 1.0) * step(0.03, u)));
+  let w = 0.125 + 0.32 * y;
+  if (y < 0.165 && abs(x) < w) {
+    let weave = 0.70 + 0.30 * step(0.5, fract(x / 0.052 + 0.5 * floor(y / 0.027))) * step(0.18, fract(y / 0.027));
+    color = vec4f(vec3f(0.60, 0.40, 0.20) * weave * (0.55 + 0.45 * sqrt(1.0 - x * x / (w * w))) * (1.0 + 0.25 * step(0.143, y)), 1.0);
   }
-  let w = select(tall * (0.12 + 0.19 * sin(3.1416 * pow(t, 0.62)) + 0.06 * smoothstep(0.82, 1.0, t)), 0.055 + 0.105 * sqrt(t), h.x < 0.22);
-  if (abs(x) > w) { return vec4f(0.0); }
-  let n = x / w;
-  let line = 0.28 + 0.4 * h.z;
-  var color = mix(glaze, vec3f(0.80, 0.74, 0.62), smoothstep(0.02, 0.0, abs(t - line) - 0.045) * step(0.4, h.z));
-  color = mix(color, vec3f(0.42, 0.25, 0.15), step(t, 0.10));
-  let shine = smoothstep(0.16, 0.04, abs(n + 0.42)) * step(0.10, t);
-  return vec4f(color * (0.42 + 0.62 * sqrt(1.0 - n * n) - 0.14 * n) + 0.20 * shine, 1.0);
+  return color;
 }
 
 fn fcShop(p: vec2f, pixel: f32, dims: vec3f, dir: vec3f, a: vec4f, b: vec4f, day: f32, lamp: f32) -> vec3f {
@@ -391,11 +519,17 @@ fn fcShop(p: vec2f, pixel: f32, dims: vec3f, dir: vec3f, a: vec4f, b: vec4f, day
     // Boards on top, panels in front.
     let seam = mix(abs(fract(hit.z / 0.147) - 0.5), abs(fract(hit.x / 0.55) - 0.5), front);
     let panel = max(abs(fract(hit.x / 0.55) - 0.5) * 0.55 - 0.21, abs(hit.y - 0.25) - 0.17);
+    // Some fronts are painted, some have slats.
+    let coat = mix(wood, fcInk(fract(b.y * 7.0)) * 0.85, front * step(0.35, fract(b.y * 3.7)));
+    let slats = mix(1.0, 0.55 + 0.45 * smoothstep(0.10, 0.24, abs(fract(hit.x / 0.09) - 0.5) * 2.0), front * step(0.7, fract(b.y * 5.3)) * smoothstep(0.03, 0.012, pixel));
+    // The board on top throws a shadow.
+    let lip = mix(1.0, 0.45 + 0.55 * smoothstep(0.0, 0.09, high - 0.035 - hit.y) + 0.55 * step(high - 0.035, hit.y), front);
     let line = mix(smoothstep(0.5, 0.47, seam), 1.0 - 0.45 * smoothstep(0.012, 0.004, abs(panel)), front);
     // The goods keep the light away from the boards around their feet.
-    let near = abs(fract(hit.x / 0.46) - 0.5) * 0.46;
-    let foot = smoothstep(0.20, 0.06, length(vec2f(near, (hit.z - 0.30) * 0.8))) * (1.0 - front) * step(0.2, fcHash(floor(hit.x / 0.46), 3.0, floor(a.w * 97.0)).w);
-    light = wood * (0.72 + 0.28 * line) * (1.0 - 0.45 * foot) * show * mix(0.95, 0.62 + 0.5 * hit.y, front);
+    let own = fcHash(floor(hit.x / 0.46), 3.0, floor(a.w * 97.0));
+    let near = (fract(hit.x / 0.46) - 0.5 - (own.z - 0.5) * 0.34) * 0.46;
+    let foot = smoothstep(0.20, 0.06, length(vec2f(near, (hit.z - 0.30) * 0.8))) * (1.0 - front) * step(0.24, own.w);
+    light = coat * slats * lip * (0.72 + 0.28 * line) * (1.0 - 0.45 * foot) * show * mix(0.95, 0.62 + 0.5 * hit.y, front);
   }
   // Leaves in the window: some plants on the stage, some shoots from the ceiling.
   let z = 0.60;
@@ -407,7 +541,7 @@ fn fcShop(p: vec2f, pixel: f32, dims: vec3f, dir: vec3f, a: vec4f, b: vec4f, day
     light = mix(light, mix(vec3f(0.045, 0.14, 0.035), vec3f(0.20, 0.34, 0.08), leaf.z) * leaf.y * (day * 0.62 + warm * lamp * 0.42), leaf.x);
   }
 
-  let trade = fract(floor(a.w * 97.0) * 0.381);
+  let trade = fcTrade(floor(a.w * 97.0));
   let fade = smoothstep(0.034, 0.016, pixel);
   if (fade > 0.0) {
     for (var row = 1; row >= 0; row--) {
@@ -469,6 +603,64 @@ fn fcMirror(r: vec3f, s: f32, day: f32, dusk: f32) -> vec3f {
 }
 `);
 
+/** A round pool: a tiled floor seen through clear water that moves around the jets. */
+const POOL = wgsl(/* wgsl */ `
+fn fcPool(uv: vec2f, pixel: vec2f, dir: vec3f, r: f32, day: f32, dusk: f32, awake: f32) -> vec3f {
+  let size = max(pixel.x, pixel.y);
+  let near = smoothstep(0.30, 0.03, size);
+  // Slow swell, and rings where the twelve jets of the fountain fall into the water.
+  var bend = 0.055 * vec2f(sin(uv.y * 4.3 + 1.8 * sin(uv.x * 1.9)), sin(uv.x * 3.9 + 1.7 * sin(uv.y * 2.3)));
+  bend += 0.030 * near * vec2f(sin(uv.y * 13.0 + 2.1 * sin(uv.x * 5.3)), sin(uv.x * 11.0 + 2.3 * sin(uv.y * 6.1)));
+  let k = floor((atan2(uv.y, uv.x) / 6.28319 + 1.0) * 12.0);
+  let jet = (k + 0.5) * 0.523599;
+  let reach = 0.15 + (r - 0.39) * select(0.62, 0.44, fract(k * 0.5) > 0.25);
+  let off = uv - vec2f(cos(jet), sin(jet)) * reach;
+  let drop = length(off);
+  bend += off / max(drop, 0.02) * sin(drop * 34.0) * exp(-drop * 3.6) * 0.16 * near;
+
+  let d = normalize(vec3f(dir.xy + bend, max(dir.z, 0.03)));
+  let under = d.xy * 0.75;
+  let down = sqrt(1.0 - dot(under, under));
+  let path = 0.55 / down;
+  let q = uv + under * path;
+  let far = length(q);
+
+  // Glass tiles in rings, with petals around the lotus.
+  let turn = atan2(q.y, q.x);
+  let ring = floor(far / 0.16);
+  let count = max(6.0, floor(ring * 6.2832 * 0.9));
+  let along = (turn / 6.2832 + 0.5) * count + ring * 0.37;
+  let tile = fcHash(floor(along), ring, 3.0);
+  let petal = far / r - 0.60 - 0.17 * cos(turn * 8.0);
+  var floorColor = mix(vec3f(0.10, 0.42, 0.44), vec3f(0.07, 0.27, 0.40), smoothstep(-0.02, 0.02, petal));
+  floorColor = mix(floorColor, vec3f(0.78, 0.66, 0.38), smoothstep(0.045, 0.025, abs(petal)));
+  floorColor = mix(floorColor, vec3f(0.66, 0.72, 0.62), smoothstep(0.10, 0.06, abs(far / r - 0.26)));
+  let fine = smoothstep(0.05, 0.015, size);
+  floorColor *= mix(0.92, 0.66 + 0.52 * tile.x, fine);
+  let joint = min(0.5 - abs(fract(along) - 0.5), (0.5 - abs(fract(far / 0.16) - 0.5)) * 1.1);
+  floorColor = mix(floorColor, vec3f(0.44, 0.50, 0.46), smoothstep(0.08, 0.04, joint) * fine * 0.7);
+
+  // Bright lines of refracted sun wander over the floor.
+  let c = q * 2.7 + bend * 9.0;
+  let net = 1.0 - abs(sin(c.x + 1.3 * sin(c.y * 1.3)) + sin(c.y * 1.2 + 1.5 * sin(c.x * 0.9))) * 0.5;
+  let caustic = pow(max(net, 0.0), 7.0);
+  let shade = 0.40 + 0.60 * smoothstep(r + 0.12, r - 0.55, far);
+  let clear = exp(-path * vec3f(1.55, 0.36, 0.30));
+  let lit = day * (0.30 + 0.62 * caustic) * shade;
+  // Lamps under the rim at night.
+  let lamps = dusk * (0.25 + 0.75 * awake) * vec3f(0.42, 1.0, 0.82) * (0.10 + 0.95 * exp(-max(r - far, 0.0) * 1.1)) * (1.0 + 0.9 * caustic);
+  var light = floorColor * clear * (lit + lamps) + vec3f(0.010, 0.060, 0.062) * day * path;
+
+  // Water mirrors little from above and much at a flat angle. The material adds the sky, so this
+  // is mostly the houses and trees around the square.
+  let fresnel = 0.02 + 0.62 * pow(1.0 - d.z, 4.0);
+  let seen = fcMirror(normalize(vec3f(d.x, d.z * 0.5, d.y)), 0.37, day, dusk) * vec3f(0.62, 0.80, 0.82);
+  light = mix(light, seen, fresnel);
+  let foam = smoothstep(0.17, 0.03, drop + 0.05 * sin(atan2(off.y, off.x) * 5.0)) * near;
+  return mix(light, vec3f(0.78, 0.88, 0.86) * (day * 0.55 + dusk * 0.10), foam * 0.55);
+}
+`);
+
 type Args = [
   uv: import('three/webgpu').Node<'vec2'>,
   pixel: import('three/webgpu').Node<'vec2'>,
@@ -482,7 +674,8 @@ type Args = [
 /**
  * A single window. Its uv starts at 0 in the lower left corner of the pane. Curtains hang at
  * both ends of bays of 1.25 m. A seed from 2 marks panes that reach down to the floor, a seed
- * from 4 shops and a seed from 6 shops above a low sill.
+ * from 4 shops and a seed from 6 shops above a low sill. From 8 on it is no window but the water
+ * of a round pool, and the rest of the seed is its radius in metres.
  *
  * Result: light from inside with the reflection on the pane, and in w how much of the view a
  * curtain covers.
@@ -490,6 +683,7 @@ type Args = [
 export const windowRoom = wgslFn<Args>(
   /* wgsl */ `
 fn windowRoom(uv: vec2f, pixel: vec2f, dir: vec3f, mark: f32, day: f32, dusk: f32, awake: f32) -> vec4f {
+  if (mark >= 8.0) { return vec4f(fcPool(uv, pixel, dir, mark - 8.0, day, dusk, awake), 0.0); }
   let kind = floor(mark * 0.5);
   let seed = mark - kind * 2.0;
   let s = floor(seed * 4093.0);
@@ -534,17 +728,33 @@ fn windowRoom(uv: vec2f, pixel: vec2f, dir: vec3f, mark: f32, day: f32, dusk: f3
     light = mix(light, shine, cover);
   }
   if (far > 0.0) {
-    let mean = mix(fcWallColor(a.x), vec3f(0.46, 0.37, 0.27), 0.5) * (day * 0.17 + vec3f(1.0, 0.60, 0.30) * lamp * 0.50);
-    light = mix(light, mix(mean, cloth * (day * 0.26 + vec3f(1.0, 0.62, 0.32) * lamp * 0.55), 0.2), far);
+    // By day a room is a dark hole behind its glass. Here and there a pale curtain is drawn.
+    let drawn = step(0.84, a.z) * (0.35 + 0.65 * b.z);
+    let hole = mix(fcWallColor(a.x), vec3f(0.24, 0.42, 0.54), 0.8) * (0.06 + 0.16 * a.y * a.y);
+    let mean = hole * day + mix(fcWallColor(a.x), vec3f(0.46, 0.37, 0.27), 0.5) * vec3f(1.0, 0.60, 0.30) * lamp * 0.50;
+    light = mix(light, mix(mean, cloth * (day * 0.24 + vec3f(1.0, 0.62, 0.32) * lamp * 0.55), 0.06 + 0.8 * drawn), far);
   }
   // Panes are never flat: long waves bend what they mirror.
   let bend = (h.xy - 0.5) * 0.05 + sin(uv.yx * vec2f(1.9, 2.3) + s) * vec2f(0.012, 0.008);
   // In the evening a lit room outshines the dark sky in its panes.
   let gloss = (0.10 + 0.86 * pow(1.0 - facing, 2.6)) * (1.0 - 0.55 * dusk * on);
   let seen = fcMirror(normalize(vec3f(dir.xy + bend, max(dir.z, 0.02))), fract(seed * 7.0), day, dusk);
-  return vec4f(mix(light, seen, gloss), cover);
+  var view = mix(light, seen, gloss);
+  // Far houses have no bars of their own. The glass draws them, as wide as the pixel needs them.
+  let framed = smoothstep(0.05, 0.10, pixel.x);
+  if (framed > 0.0) {
+    let wide = select(0.075, 0.10, deep);
+    let post = fcStripe(uv.x + wide * 0.5, 1.25, wide, pixel.x);
+    // Tall panes of far houses run over several floors.
+    let level = uv.y - floor(uv.y / 3.4) * 3.4;
+    let bar = clamp((pixel.y * 0.5 + 0.045 - abs(level - select(1.42, 2.36, deep))) / pixel.y, 0.0, 0.09 / max(pixel.y, 0.09));
+    let foot = clamp((0.10 - level) / pixel.y + 0.5, 0.0, 1.0);
+    let wood = mix(mix(vec3f(0.20, 0.13, 0.085), vec3f(0.44, 0.28, 0.16), step(0.36, h.y)), vec3f(0.62, 0.59, 0.53), step(0.7, h.y));
+    view = mix(view, wood * (day * 0.40 + dusk * 0.05), max(max(post, bar), foot) * framed);
+  }
+  return vec4f(view, cover);
 }`,
-  [HELPERS, SHOP],
+  [HELPERS, SHOP, POOL],
 );
 
 /** Large leaves close behind greenhouse glass, with haze where the panes are steamed up. */

@@ -23,6 +23,7 @@ import {
   solarTree,
 } from './centre.ts';
 import { GREAT, type KindName } from './kinds.ts';
+import { CLOCKWORK } from './landmarks.ts';
 import { garland, island } from './overhead.ts';
 import { placeAll } from './place.ts';
 import { Boxes, TAU } from './shapes.ts';
@@ -195,7 +196,11 @@ const SHAPES: Partial<Record<KindName, Shaper>> = {
   },
   orrery: (b, r) => {
     b.ring(0, 0, r - 0.37, 0.35, 0, TAU, 14, -0.4, 0.44, true);
-    b.add(0, 0, 0.55, 0.55, 0, 4.2);
+    // The chart of the sky inside the ring lies higher than the square.
+    for (let k = 0; k < 3; k++)
+      b.add(0, 0, (r - 0.7) * 0.93, (r - 0.7) * 0.52, -0.4, 0.3, true, (k * Math.PI) / 3);
+    b.add(0, 0, 0.6, 0.6, 0, 4.2);
+    for (const [x, z] of CLOCKWORK) b.add(x, z, 0.2, 0.2, 0, 1.1);
   },
   ringbench: (b, r) => {
     b.ring(0, 0, r - 0.37, 0.36, 0, TAU, 10, -0.4, 0.45, true);

@@ -165,6 +165,22 @@ describe('parts of people', () => {
     }
   });
 
+  it('show the whole shoe below trousers, with a sock that closes the gap', () => {
+    const heights = (name: string, lod: number): number[] =>
+      Array.from(buildPart(name, lod)).filter((_, i) => i % VERTEX_FLOATS === 1);
+    const wrong: string[] = [];
+    for (const lod of [0, 1])
+      for (const body of BODIES)
+        for (const bottom of ['trousers', 'wide']) {
+          const hem = Math.min(...heights(`bottom ${bottom} ${body} 0 0`, lod));
+          for (const shoe of SHOES.filter((name) => name !== 'boots')) {
+            const top = Math.max(...heights(`shoes ${shoe} ${body} 0`, lod));
+            if (hem < 0.09 || top < hem + 0.03) wrong.push(`${lod} ${bottom} ${body} ${shoe}`);
+          }
+        }
+    expect(wrong).toEqual([]);
+  });
+
   it('cut other skirts for people who sit', () => {
     const dress = {
       ...crowd(1, 'sit')[0]!,

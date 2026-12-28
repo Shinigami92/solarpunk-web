@@ -36,6 +36,19 @@ import {
   type Profile,
 } from './shapes.ts';
 import { deckTable, greenhouseDoor, hive, loungerFrame, pergolaParts } from './garden.ts';
+import {
+  clockwork,
+  glassHouseParts,
+  glazedBand,
+  jet,
+  lotus,
+  lotusHeart,
+  ringMarks,
+  shoe,
+  skyChart,
+  theatreParts,
+  theatreWall,
+} from './landmarks.ts';
 import { ACCENTS, backrest, parasol, slats } from './small.ts';
 
 /** Part of a circle whose outer side points to the centre, for benches that embrace a place. */
@@ -75,6 +88,25 @@ function outside(
     if (part.length > 2) result.push(part);
   }
   return result;
+}
+
+/** The part of a line, from 0 to 1, that lies inside of one circle and outside of a smaller one. */
+function within(a: Point, b: Point, outer: number, inner: number): [number, number] {
+  const dx = b[0] - a[0];
+  const dz = b[1] - a[1];
+  const l = dx * dx + dz * dz || 1;
+  const middle = -(a[0] * dx + a[1] * dz) / l;
+  const gap = a[0] * a[0] + a[1] * a[1] - middle * middle * l;
+  const reach = (r: number): number => Math.sqrt(Math.max(0, r * r - gap) / l);
+  const wide = reach(outer);
+  let from = Math.max(0, middle - wide);
+  let to = Math.min(1, middle + wide);
+  const hole = reach(inner);
+  if (hole > 0) {
+    if (from > middle - hole) from = Math.max(from, middle + hole);
+    else to = Math.min(to, middle - hole);
+  }
+  return [from, to];
 }
 
 interface Weave {
@@ -149,6 +181,34 @@ const WEAVES: readonly Weave[] = [
   },
 ];
 
+/** Border of the paving along a street: distance from the cut, and what lies there. */
+const KERB: readonly (readonly [from: number, to: number, part: 'edge' | 'heart'])[] = [
+  [-0.03, 0.2, 'edge'],
+  [0.2, 0.42, 'heart'],
+  [0.42, 0.62, 'edge'],
+];
+
+/** Lies on the ground, with a texture that follows its own direction. */
+function slab(
+  d: Draft,
+  part: readonly Point[],
+  y: number,
+  uv: (x: number, z: number) => readonly [u: number, v: number],
+): void {
+  let area = 0;
+  for (let i = 0; i < part.length; i++) {
+    const a = part[i]!;
+    const b = part[(i + 1) % part.length]!;
+    area += (a[1] - b[1]) * (a[0] + b[0]);
+  }
+  const first = d.out.vertices;
+  for (const [x, z] of part) d.vertex(x, y, z, 0, 1, 0, ...uv(x, z));
+  for (let i = 2; i < part.length; i++) {
+    if (area > 0) d.out.triangle(first, first + i - 1, first + i);
+    else d.out.triangle(first, first + i, first + i - 1);
+  }
+}
+
 /**
  * Paving of a square: long petals that turn around the middle like a flower, with thin lines of
  * light between them. `cuts` holds the streets that run through: half the width that stays free,
@@ -166,11 +226,13 @@ export function floor(
   const y = d.by(0.016, 0.045, 0.14, 0.3);
   const from = Math.max(inner, 0.4);
   const rim = d.by(0.7, 0.7, 0, 0);
-  const put = (shape: readonly Point[], lift = 0): void => {
+  /** What the streets leave of a shape. `own` is a street that doesn't count. */
+  const carve = (shape: readonly Point[], own = -1): Point[][] => {
     let parts: Point[][] = [[...shape]];
     const x = shape.reduce((sum, p) => sum + p[0], 0) / shape.length;
     const z = shape.reduce((sum, p) => sum + p[1], 0) / shape.length;
-    for (const cut of cuts) {
+    for (const [index, cut] of cuts.entries()) {
+      if (index === own) continue;
       // The closest piece of the street stands for all of it.
       let best = Infinity;
       let at = 0;
@@ -194,7 +256,10 @@ export function floor(
       if ((at === 1 && along < -half) || (at === cut.length - 4 && along > l + half)) continue;
       parts = parts.flatMap((part) => outside(part, cut[at]!, cut[at + 1]!, -dz / l, dx / l, half));
     }
-    for (const part of parts)
+    return parts;
+  };
+  const put = (shape: readonly Point[], lift = 0): void => {
+    for (const part of carve(shape))
       face(
         d,
         part.map(([px, pz]): Vec3 => [px, y + lift, pz]),
@@ -277,6 +342,57 @@ export function floor(
       put([at(r0, a), at(r0, b), at(r1, b), at(r1, a)], 0.004);
     }
   };
+  // The same border runs along the streets, so that no slab ends in a raw cut.
+  const limit = outer - rim;
+  for (const [index, cut] of cuts.entries()) {
+    const points: Point[] = [];
+    for (let k = 1; k + 1 < cut.length; k += 2) points.push([cut[k]!, cut[k + 1]!]);
+    const normals = points.map((_, i): Point => {
+      const a = points[Math.max(0, i - 1)]!;
+      const b = points[Math.min(points.length - 1, i + 1)]!;
+      const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      return [(a[1] - b[1]) / l, (b[0] - a[0]) / l];
+    });
+    for (const side of [1, -1]) {
+      for (const [near, far, part] of d.lod ? ([[-0.03, 0.62, 'edge']] as const) : KERB) {
+        const beside = (i: number, offset: number): Point => [
+          points[i]![0] + normals[i]![0] * offset * side,
+          points[i]![1] + normals[i]![1] * offset * side,
+        ];
+        const half = cut[0]!;
+        let along = 0;
+        for (let i = 1; i < points.length; i++) {
+          const [a, b, c, e] = [
+            beside(i - 1, half + near),
+            beside(i, half + near),
+            beside(i, half + far),
+            beside(i - 1, half + far),
+          ];
+          const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+          const from0 = along;
+          along += l;
+          // Only the piece between the rim and the open middle.
+          const [t0, t1] = within(a, b, limit, inner);
+          if (t1 - t0 < 1e-3) continue;
+          const mix = (p: Point, q: Point, t: number): Point => [
+            p[0] + (q[0] - p[0]) * t,
+            p[1] + (q[1] - p[1]) * t,
+          ];
+          const tx = (b[0] - a[0]) / l;
+          const tz = (b[1] - a[1]) / l;
+          lay(part === 'edge' ? edge : heart, 40 + index);
+          for (const piece of carve(
+            [mix(a, b, t0), mix(a, b, t1), mix(e, c, t1), mix(e, c, t0)],
+            index,
+          ))
+            slab(d, piece, y + 0.004, (x, z) => [
+              from0 + (x - a[0]) * tx + (z - a[1]) * tz,
+              0.02 + Math.abs((z - a[1]) * tx - (x - a[0]) * tz),
+            ]);
+        }
+      }
+    }
+  }
   const around = d.by(arms * 6, arms * 2, 1, 1);
   lay(edge, 5);
   if (d.lod > 0) {
@@ -473,19 +589,22 @@ export function solarTree(d: Draft, rng: Random, seed: number, h: number): void 
   );
 }
 
-/** Still water: a dark glossy surface with soft rings. */
+/** Seeds from here on show a pool in the shader of the windows, see `windowRoom`. */
+const POOL = 8;
+
+/** Clear water over a tiled floor. The seed carries the radius of the pool. */
 function water(d: Draft, r: number, y: number, n: number): void {
-  d.use('ceramic', [0.05, 0.24, 0.25], 0, 0.3);
-  const rows = d.by(16, 4, 1, 1);
+  // Houses and trees around it keep a part of the sky off the water.
+  d.use('window', [1, 1, 1], 0, POOL + r, 0.12);
+  const rows = d.by(8, 4, 1, 1);
   d.grid(n, rows, true, (i, j, p) => {
     const a = -((i % n) / n) * TAU;
     const q = r * (1 - j / rows);
     p[0] = Math.cos(a) * q;
-    p[1] = y + (d.lod ? 0 : Math.sin(q * 5.2) * 0.008 * Math.min(1, j));
+    p[1] = y;
     p[2] = Math.sin(a) * q;
-    // All points share one place in the texture, because water has no seams.
-    p[3] = 0.55 + Math.cos(a) * q * 1e-3;
-    p[4] = 1.5 + Math.sin(a) * q * 1e-3;
+    p[3] = p[0];
+    p[4] = p[2];
   });
 }
 
@@ -519,8 +638,7 @@ export function basin(d: Draft, rng: Random, seed: number, r: number): void {
       10,
       { sharp: true },
     );
-    d.use('ceramic', [0.05, 0.24, 0.25], 0, 0.3);
-    disc(d, 0, 0.3, 0, r - 0.5, 10);
+    water(d, r - 0.5, 0.3, 10);
     return;
   }
   const n = d.by(64, 20, 8, 8);
@@ -579,52 +697,21 @@ export function basin(d: Draft, rng: Random, seed: number, r: number): void {
       sides,
     );
   }
-  // Lotus of two rings of petals around a glowing heart
-  const petals = d.by(8, 5, 3, 3);
-  for (let ring = 0; ring < 2; ring++) {
-    for (let k = 0; k < petals; k++) {
-      drawLeaf(
-        d,
-        {
-          x: 0,
-          y: 0.32,
-          z: 0,
-          angle: ((k + ring / 2) / petals) * TAU,
-          length: ring ? 0.75 : 1.25,
-          width: ring ? 0.6 : 0.82,
-          rise: ring ? 0.62 : 0.2,
-          tip: ring ? 1.35 : 0.72,
-          cup: 0.3,
-        },
-        d.by(4, 2, 1, 1),
-        d.by(6, 2, 1, 1),
-        0.03,
-        () => d.use('ceramic', ring ? [1, 0.9, 0.86] : [1, 1, 0.98], 0.05),
-        () => d.use('ceramic', [1, 0.94, 0.9], 0.05),
-      );
-    }
-  }
-  brass(d);
-  ball(d, 0, 0.85, 0, 0.3, d.by(14, 6, 4, 4), 1.1);
+  lotus(d, 0.32);
+  const heart = 1.12;
+  lotusHeart(d, heart, 12);
   if (d.lod > 0) return;
-  glow(d);
-  ball(d, 0, 1.24, 0, 0.12, 8);
-  coolLine(d, seed);
-  for (let k = 0; k < 12; k++) {
-    const a = ((k + 0.5) / 12) * TAU;
-    const far = k % 2 ? 0.44 : 0.62;
-    const high = k % 2 ? 1.15 : 1.9;
-    d.tube(
-      Array.from({ length: 12 }, (_, i): Vec3 => {
-        const t = i / 11;
-        const q = 0.15 + t * (r - 1) * far;
-        const y = 1.2 + (4 * high - 0.9 - 4 * high * t) * t;
-        return [Math.cos(a) * q, Math.max(0.3, y), Math.sin(a) * q];
-      }),
-      (t) => 0.007 + 0.009 * t,
-      3,
+  for (let k = 0; k < 12; k++)
+    jet(
+      d,
+      ((k + 0.5) / 12) * TAU,
+      [0.39, heart + 0.13],
+      0.15 + (r - 1) * (k % 2 ? 0.44 : 0.62),
+      k % 2 ? 2 : 2.7,
+      0.3,
     );
-  }
+  // Frieze below the line of light, on the slanted wall
+  glazedBand(d, r - 0.16, -0.03, 0.09, n);
   // Water lilies and reeds gather in two quiet corners.
   for (let k = 0; k < 10; k++) {
     const a = (k % 2 ? -1.35 : 1.75) + rng.range(-0.55, 0.55);
@@ -653,6 +740,13 @@ const TIER = 0.4;
 const OPEN = 1.85;
 
 /** Seats around a small round stage, in the shade of three leaves. */
+/** Colours of the tiles below the rows of seats. */
+const RISERS: readonly Vec3[] = [
+  [0.42, 0.82, 0.88],
+  [1, 0.8, 0.5],
+  [0.95, 0.55, 0.42],
+];
+
 export function amphitheatre(d: Draft, rng: Random, seed: number, r: number): void {
   const first = r - TIERS * 0.95 - 0.55;
   if (d.lod > 1) {
@@ -667,17 +761,35 @@ export function amphitheatre(d: Draft, rng: Random, seed: number, r: number): vo
     return;
   }
   const n = d.by(30, 9, 5, 5);
-  shell(d, seed);
   for (let k = 0; k < TIERS; k++) {
+    shell(d, seed);
     const inner = first + k * 0.95;
     const path = arc(0, 0, inner, Math.PI - OPEN, Math.PI + OPEN);
+    // Its back follows the lean of the next row, so that no gap shows at the ends.
+    const back = k < TIERS - 1 ? 0.06 : 0;
     sweep(d, path, n, [
-      [0.95, -0.4],
-      [0.95, (k + 1) * TIER],
+      [0.95 + back, -0.4],
+      [0.95 + (back * (TIER - 0.03)) / ((k + 2) * TIER + 0.37), (k + 1) * TIER],
       [0.03, (k + 1) * TIER],
       [0, (k + 1) * TIER - 0.03],
       [0.06, -0.4],
     ]);
+    if (d.lod > 0) continue;
+    // Tiles on the riser, which leans back a little
+    const lean = (y: number): number =>
+      (0.06 * ((k + 1) * TIER - 0.03 - y)) / ((k + 1) * TIER + 0.37);
+    const [low, high] = [k * TIER + 0.1, (k + 1) * TIER - 0.1];
+    d.use('mosaic', RISERS[k % RISERS.length]!, 0.1, 0.3);
+    sweep(
+      d,
+      path,
+      n,
+      [
+        [lean(high) - 0.006, high],
+        [lean(low) - 0.006, low],
+      ],
+      { caps: false },
+    );
   }
   for (let k = 0; k < TIERS; k++) {
     const inner = first + k * 0.95;
@@ -750,8 +862,8 @@ export function amphitheatre(d: Draft, rng: Random, seed: number, r: number): vo
     d.tube(
       curve(
         [
-          [c * foot, 0.4, s * foot],
-          [c * (foot + 0.25), 2.4, s * (foot + 0.25)],
+          [c * foot, TIERS * TIER + 0.4, s * foot],
+          [c * (foot + 0.1), 2.7, s * (foot + 0.1)],
           [c * (foot - 0.15), high - 0.6, s * (foot - 0.15)],
           [c * (foot - 1.3), high + 0.02, s * (foot - 1.3)],
           [c * (foot - 2.4), high + 0.2, s * (foot - 2.4)],
@@ -782,6 +894,7 @@ export function amphitheatre(d: Draft, rng: Random, seed: number, r: number): vo
       () => wood(d, seed),
     );
     if (d.lod > 0) continue;
+    shoe(d, c * foot, TIERS * TIER + 0.42, s * foot, 0.125, 0.24);
     warmLine(d, seed);
     for (const side of [-1, 1])
       d.tube(
@@ -793,10 +906,25 @@ export function amphitheatre(d: Draft, rng: Random, seed: number, r: number): vo
         3,
       );
   }
+  if (d.lod > 0) return;
+  theatreWall(d, rng, r, Math.PI - OPEN, Math.PI + OPEN, n);
+  const left = Array.from({ length: 6 }, (_, k) => {
+    const tier = k % TIERS;
+    const a = Math.PI - OPEN + 0.35 + ((OPEN * 2 - 0.7) * (k + rng.range(0.1, 0.6))) / 6;
+    return [first + tier * 0.95 + 0.36, (tier + 1) * TIER + 0.05, a] as const;
+  });
+  theatreParts(d, rng, left, stage, 0.17);
 }
 
 /** Glass house in the shape of a drop, with a crown of solar petals. */
-export function pavilion(d: Draft, rng: Random, seed: number, r: number): void {
+export function pavilion(
+  d: Draft,
+  rng: Random,
+  seed: number,
+  r: number,
+  /** The plan passes its item here. A site may ask for a house without pots and tools. */
+  { furnished = true }: { kind?: string; furnished?: boolean } = {},
+): void {
   const wide = r - 0.75;
   const skin: Profile = [
     [wide * 0.93, 0.22],
@@ -838,10 +966,10 @@ export function pavilion(d: Draft, rng: Random, seed: number, r: number): void {
         ? [0, 2, 4, 5].map((j) => at(a, skin[j]!, 0.02))
         : curve(
             skin.map((p) => at(a, p, 0.03)),
-            12,
+            10,
           ),
       0.06,
-      d.by(6, 3, 3, 3),
+      d.by(5, 3, 3, 3),
       [-Math.sin(a), 0, Math.cos(a)],
     );
   }
@@ -881,6 +1009,15 @@ export function pavilion(d: Draft, rng: Random, seed: number, r: number): void {
     return [wide + 0.2, 0.1 + Math.sin(a) ** 0.7 * 2.35, Math.cos(a) * 0.95];
   });
   d.tube(arch, 0.09, d.by(8, 3, 3, 3));
+  // Sides of the porch between the arch and the round glass
+  d.grid(bend, 1, false, (i, j, p) => {
+    const [, y, z] = arch[i]!;
+    p[0] = wide + (j ? -0.75 : 0.18);
+    p[1] = y;
+    p[2] = z;
+    p[3] = i * 0.3;
+    p[4] = j * 0.9;
+  });
   wood(d, seed);
   face(
     d,
@@ -919,6 +1056,10 @@ export function pavilion(d: Draft, rng: Random, seed: number, r: number): void {
     d.tube(hoop(0, 4.3, 0, wide * 0.31 + 0.065, 24), 0.014, 3);
     coolLine(d, seed);
     d.tube(hoop(0, 0.212, 0, wide * 0.93 + 0.1, 48), 0.014, 4);
+  }
+  if (d.lod === 0) {
+    glassHouseParts(d, rng, skin, wide, ribs, furnished);
+    glazedBand(d, r - 0.1, 0.02, 0.12, n);
   }
   const plants = d.by(18, 8, 1, 1);
   const mix = mixture(rng);
@@ -1019,6 +1160,17 @@ export function orrery(d: Draft, rng: Random, seed: number, r: number): void {
     glow(d);
     d.tube(hoop(0, high, 0, 0.79, 28, ...tilt(0)), 0.03, 4);
     d.tube(hoop(0, high, 0, 0.79, 28, ...tilt(2)), 0.03, 4);
+  }
+  // Shaft and wheels that turn the rings
+  clockwork(d, 0.3, high - 0.75);
+  if (d.lod === 0) {
+    skyChart(d, 0.304, r - 1.55);
+    glazedBand(d, r - 0.04, 0.08, 0.2, 48);
+    for (let k = 0; k < 3; k++) {
+      const a = (k / 3) * TAU + 0.1;
+      shoe(d, Math.cos(a) * (r - 1.08), 0.29, Math.sin(a) * (r - 1.08), 0.2, 0.17);
+      ringMarks(d, high, 3 - k * 0.62, 0.075 - k * 0.012, ...tilt(k));
+    }
   }
   wreath(d, rng, mixture(rng), 0, 0.28, 0, r - 1.08, d.by(12, 6, 1, 1), 0.36);
 }

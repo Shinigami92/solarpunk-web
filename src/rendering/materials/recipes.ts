@@ -100,23 +100,44 @@ const TERRACOTTA = /* wgsl */ `
   let b = block(m, vec2f(0.2), 0.0, 0.005, 0.006, 11u);
   let id = b.id;
   let face = smoothstep(0.0, 0.005, b.edge);
-  // Arcs around two opposite corners. They meet across the tiles and form flowing lines.
-  let flip = select(1.0, -1.0, hash(b.at, 71u).x > 0.5);
-  let q = vec2f(b.local.x * flip, b.local.y) / 0.2;
-  let d = min(length(q - vec2f(0.5)), length(q + vec2f(0.5)));
-  let band = smoothstep(0.17, 0.13, abs(d - 0.5));
-  let vein = smoothstep(0.045, 0.02, abs(d - 0.5));
+  // Every tile is laid with another turn. Half of them are plain, so that the others stand out.
+  let pick = hash(b.at, 71u);
+  var q = b.local / 0.2;
+  if (pick.x > 0.5) { q = vec2f(-q.y, q.x); }
+  if (pick.y > 0.5) { q = -q; }
+  let corner = length(q + vec2f(0.5));
+  var relief = 0.0;
+  var vein = 0.0;
+  if (pick.z > 0.90) {
+    // Four leaves between circles around the corners.
+    let star = length(abs(q) - vec2f(0.5));
+    relief = smoothstep(0.50, 0.56, star) * 0.30;
+    vein = smoothstep(0.035, 0.015, abs(star - 0.5)) + smoothstep(0.03, 0.012, min(abs(q.x), abs(q.y))) * step(0.56, star);
+  } else if (pick.z > 0.76) {
+    // A quarter of a flower that opens from one corner.
+    let ray = abs(fract(atan2(q.y + 0.5, q.x + 0.5) / TAU * 20.0) - 0.5);
+    let petal = smoothstep(0.40, 0.28, ray) * smoothstep(0.24, 0.30, corner) * smoothstep(0.84 - ray * 0.5, 0.78 - ray * 0.5, corner);
+    relief = petal * 0.28 + smoothstep(0.20, 0.17, corner) * 0.28;
+    vein = smoothstep(0.03, 0.012, abs(corner - 0.93));
+  } else if (pick.z > 0.50) {
+    // Arcs around two opposite corners, which meet across the tiles.
+    let d = min(corner, length(q - vec2f(0.5)));
+    relief = smoothstep(0.17, 0.13, abs(d - 0.5)) * 0.30;
+    vein = smoothstep(0.045, 0.02, abs(d - 0.5));
+  }
   let grain = noise(uv, vec2f(260.0), 9u);
-  let pool = fbm(uv + id.xy, vec2f(14.0), 4, 13u);
-  let relief = band * 0.32 - vein * 0.2;
-  let height = 0.48 + relief + (id.z - 0.5) * 0.06 + pool * 0.05 + grain * 0.006;
-  let clay = mix(rgb(0.74, 0.42, 0.28), rgb(0.82, 0.53, 0.36), id.x);
-  let glaze = mix(rgb(0.70, 0.36, 0.22), rgb(0.86, 0.60, 0.40), sat(relief * 2.0 + pool * 0.6 + 0.1));
-  var color = mix(clay, glaze, 0.75) * (1.0 + pool * 0.16 + grain * 0.02);
-  color = mix(color, color * 0.62, vein * 0.7);
-  let craze = cells(uv + id.zw, vec2f(110.0), 1.0, 21u);
-  color *= 1.0 - smoothstep(0.05, 0.0, craze.edge) * 0.10;
-  let rough = 0.32 + pool * 0.12 + (1.0 - sat(relief * 3.0)) * 0.08;
+  let pool = fbm(uv + id.xy, vec2f(18.0), 4, 13u);
+  // Hand-pressed clay bulges a little and burns darker at the rim.
+  let cushion = smoothstep(0.0, 0.045, b.edge);
+  let height = 0.40 + cushion * 0.12 + relief - vein * 0.18 + (id.z - 0.5) * 0.07 + pool * 0.06 + grain * 0.006;
+  var clay = mix(rgb(0.73, 0.41, 0.28), rgb(0.82, 0.53, 0.37), id.x);
+  clay = mix(clay, rgb(0.62, 0.33, 0.24), smoothstep(0.74, 0.96, id.y) * 0.85);
+  clay = mix(clay, rgb(0.89, 0.68, 0.49), smoothstep(0.78, 1.0, id.w) * 0.8);
+  var color = clay * (0.94 + relief * 0.75 + pool * 0.22 + grain * 0.02) * (0.86 + 0.14 * cushion);
+  color = mix(color, color * 0.62, vein * 0.55);
+  let craze = cells(uv + id.zw, vec2f(150.0), 1.0, 21u);
+  color *= 1.0 - smoothstep(0.05, 0.0, craze.edge) * 0.08;
+  let rough = 0.36 + pool * 0.14 + (id.z - 0.5) * 0.10 - relief * 0.12;
   return Px(mix(rgb(0.78, 0.71, 0.61), color, face), mix(0.2 + grain * 0.04, height, face), mix(0.92, rough, face));`;
 
 const TIMBER = /* wgsl */ `
@@ -560,7 +581,7 @@ export const RECIPES: Record<SurfaceName, Recipe> = {
   limestone: { period: [2.7, 2.4], relief: 0.022, rows: rowsOf(0.9, 0.4, 0.5), code: LIMESTONE },
   plaster: { period: [2.4, 2.4], relief: 0.012, code: PLASTER },
   brick: { period: [1.5, 1], relief: 0.014, rows: rowsOf(0.25, 1 / 12, 0.5), code: BRICK },
-  terracotta: { period: [1.6, 1.6], relief: 0.013, rows: rowsOf(0.2, 0.2), code: TERRACOTTA },
+  terracotta: { period: [2.4, 2.4], relief: 0.013, rows: rowsOf(0.2, 0.2), code: TERRACOTTA },
   timber: { period: [1.12, 2.24], relief: 0.012, rows: rowsOf(0, 0.14, 0, true), code: TIMBER },
   beam: { period: [1.6, 0.8], relief: 0.0035, rows: rowsOf(0, 0.04), code: BEAM },
   copper: {

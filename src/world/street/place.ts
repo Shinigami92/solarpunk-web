@@ -569,6 +569,55 @@ function furnishSquare(free: FreeGround, index: number): void {
   for (const other of others) wish(other);
 }
 
+/**
+ * Two more parts of the market, by hand: tables between stalls in the west, and a smaller row in
+ * the south. Goods look to the streets, and every way between them is at least two steps wide.
+ * Positions count from the middle of the square.
+ */
+const MARKET: readonly (readonly [
+  kind: KindName,
+  x: number,
+  z: number,
+  angle: number,
+  size?: number,
+])[] = [
+  ['stall', -13, 6.6, 0.43],
+  ['stall', -14.5, 9.9, 0.43],
+  ['stall', -16, 13.2, 0.43],
+  ['stall', -27.8, 8.8, 0.05],
+  ['stall', -26.9, 12.5, -0.2],
+  ['cafe', -19.2, 6.3, 0.9],
+  ['cafe', -22.8, 8.4, 2.2],
+  ['cafe', -19.4, 10, 0.2],
+  ['cafe', -22.4, 12.2, 1.2],
+  ['planter', -16.6, 6.2, 0.4],
+  ['planter', -17.3, 16.6, 1.1],
+  ['bins', -25, 15.6, -0.7],
+  ['spinner', -13.7, 17.4, 0, 1.2],
+  ['spinner', -14.5, 18.9, 0, 0.95],
+  ['stall', -0.2, 21.4, -2.71],
+  ['stall', -1.7, 24.7, -2.71],
+  ['stall', 8.6, 20.2, 2.75],
+  ['stall', 9.6, 16.6, 2.75],
+  ['cafe', 4.2, 21.2, 0.5],
+  ['cafe', 4.6, 24.8, 1.9],
+  ['crates', 1.9, 23.2, 0.43],
+  ['planter', 0.9, 19.2, 0.2],
+  ['planter', 11.8, 21.6, 0.8],
+  ['bins', 9.6, 23.2, 2.75],
+  ['stall', 21.6, -22, 1.72],
+  ['stall', 25, -20.2, 2.08],
+  ['crates', 23.4, -23.6, 1.8],
+  ['cafe', 27.6, -16.4, 1.1],
+  ['planter', 18.9, -23, 0.5],
+];
+
+function extendMarket(free: FreeGround): void {
+  const { x, z } = DISTRICTS.find(({ id }) => id === 'market')!;
+  const rng = new Random(hash(SEED + 9, 1));
+  for (const [kind, a, b, angle, size] of MARKET) free.put(kind, x + a, z + b, angle, rng, size);
+}
+
 /** A group along a street: kind, place along it, distance from the curb to the middle. */
 type Scene = readonly (readonly [kind: KindName, along: number, size?: number])[];
 
@@ -907,5 +956,7 @@ export function placeAll(plan: Ground): Furniture[] {
   furnishStreets(free);
   furnishStories(free);
   hangGarlands(free);
+  // Last, so that nothing else in the city moves.
+  extendMarket(free);
   return free.items;
 }

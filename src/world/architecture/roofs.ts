@@ -66,6 +66,7 @@ export function drawRoof(site: Site): void {
     drawDeck(site, roofSurface(d));
     drawFields(site);
     if (site.lod < 3) drawTerrace(site);
+    else drawFarLeaf(site);
     return;
   }
   switch (d.roofStyle) {
@@ -398,6 +399,32 @@ function drawInlay({ pen, d, plan }: Site): void {
   });
 }
 
+/** Outline of the solar leaf on a terrace, if it has one: middle and half size. */
+function leafOf({ hw, hd, seed }: Design): { x: number; o: number; half: Pair } | undefined {
+  const deep = hd - FREE;
+  const pick = (seed * 7.77) % 1;
+  if (deep <= 1.7 || pick >= 0.72) return undefined;
+  const half: Pair = [Math.min(hw - 0.5, 3.1 + 1.6 * seed), (deep - 0.15) / 2];
+  return { x: (hw - half[0] - 0.4) * (pick < 0.36 ? 1 : -1), o: -hd + half[1] + 0.1, half };
+}
+
+/** A tilted sheet instead of the leaf, so that far roofs keep something on top. */
+function drawFarLeaf({ pen, d, plan }: Site): void {
+  const leaf = leafOf(d);
+  if (!leaf) return;
+  const { x, o, half } = leaf;
+  const [w, h] = [half[0] * 0.9, half[1] * 0.9];
+  pen.on(plan, () => {
+    use(pen, paint('solar'), 1);
+    pen.quad(
+      [x - w, d.top + 2.6, o + h],
+      [x + w, d.top + 3.0, o + h],
+      [x + w, d.top + 2.4, o - h],
+      [x - w, d.top + 2.1, o - h],
+    );
+  });
+}
+
 /** Beds, canopies, a glass house and a small turbine at the edges of a walkable roof. */
 function drawTerrace(site: Site): void {
   const { pen, d, lod, plan } = site;
@@ -418,10 +445,9 @@ function drawTerrace(site: Site): void {
     }
   }
   const pick = (seed * 7.77) % 1;
-  if (deep > 1.7 && pick < 0.72) {
-    const half: Pair = [Math.min(hw - 0.5, 3.1 + 1.6 * seed), (deep - 0.15) / 2];
-    const x = (hw - half[0] - 0.4) * (pick < 0.36 ? 1 : -1);
-    const o = -hd + half[1] + 0.1;
+  const leaf = leafOf(d);
+  if (leaf) {
+    const { x, o, half } = leaf;
     const height = (s: number, z: number): number => {
       const a = (s - x) / half[0];
       const b = (z - o) / half[1];

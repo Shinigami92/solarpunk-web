@@ -2065,5 +2065,21 @@ function drawFar(site: Site): void {
       }
     });
   });
+  // One tall window per side wall, or the field of plants or solar glass that it has nearby.
+  sideWalls(site).forEach((side, i) => {
+    if (!side) return;
+    if (side.panel >= 0) {
+      drawPanel(site, side, i);
+      return;
+    }
+    const s = side.mural
+      ? i === 0
+        ? (side.mural[1] + side.to) / 2
+        : (side.from + side.mural[0]) / 2
+      : (side.from + side.to) / 2;
+    if (s <= side.from || s >= side.to || lot.floors < 2) return;
+    use(pen, paint('window'), 0.8, wobble(d.seed, 9 + i));
+    paneWall(pen, s - 0.7, s + 0.7, lot.y + FLOOR + 0.75, d.top - 0.6, 0.06);
+  });
   drawRoof(site);
 }
