@@ -132,18 +132,9 @@ export class Atmosphere {
     distant.disable(NEAR_LAYER);
     distant.enable(COARSE_SHADOW_LAYER);
     this.sun.shadow.radius = 1.6;
-    // The real sun disc is so bright that bloom would flood the picture with it.
-    const bright = (this.sky.skyNode as unknown as Node<'vec4'>).rgb.min(vec3(6, 5.4, 4.6));
-    // A camera that shows sunlit walls well would burn out the sky, so it gets darker by day.
-    const grey = dot(bright, vec3(0.2126, 0.7152, 0.0722));
-    // Clouds have hardly any colour. They stay white, or the sky would look like rain.
-    const most = max(bright.x, max(bright.y, bright.z));
-    const least = min(bright.x, min(bright.y, bright.z));
-    const cloud = smoothstep(0.42, 0.12, most.sub(least).div(max(most, 0.001)));
-    const deep = mix(vec3(grey), bright, 1.25)
-      .max(0)
-      .mul(mix(0.5, 0.74, cloud));
-    this.sky.material.colorNode = vec4(mix(deep, bright, smoothstep(0.1, 0.7, this.dusk)), 1);
+    const view = normalize(positionWorld.sub(cameraPosition)).toVar();
+    const sky = (this.sky.skyNode as unknown as Node<'vec4'>).rgb;
+    this.sky.material.colorNode = vec4(this.grade(sky, view), 1);
     scene.add(this.sky, this.sun);
     this.farShadow = new FarShadow(renderer, scene);
     (this.sun as unknown as { colorNode: Node }).colorNode = this.directSun.mul(
@@ -184,6 +175,45 @@ export class Atmosphere {
 
     scene.fogNode = this.createFog();
     this.setDusk(0);
+  }
+
+  /**
+   * How the sky looks in the picture. Reflections and far haze use it as well, so that they match.
+   * It turns the white hole around the sun into gold: brightness bends towards a limit, so that the
+   * sky keeps its colours there, and only a small core stays blinding.
+   */
+  grade(sky: Node<'vec3'>, view: Node<'vec3'>): Node<'vec3'> {
+    // The real sun disc is so bright that bloom would flood the picture with it.
+    const bright = sky.min(vec3(6, 5.4, 4.6)).toVar();
+    // A camera that shows sunlit walls well would burn out the sky, so it gets darker by day.
+    const grey = dot(bright, vec3(0.2126, 0.7152, 0.0722));
+    // Clouds have hardly any colour. They stay white, or the sky would look like rain.
+    const most = max(bright.x, max(bright.y, bright.z));
+    const least = min(bright.x, min(bright.y, bright.z));
+    const angle = max(dot(view, this.sunDirection), 0).toVar();
+    // The pale glow around the sun has no colour either, but it isn't a cloud.
+    const cloud = smoothstep(0.42, 0.12, most.sub(least).div(max(most, 0.001))).mul(
+      pow(angle, 5).mul(0.85).oneMinus(),
+    );
+    const deep = mix(vec3(grey), bright, 1.25)
+      .max(0)
+      .mul(mix(0.5, 0.74, cloud));
+    const color = mix(deep, bright, smoothstep(0.4, 0.95, this.dusk)).toVar();
+    const light = max(dot(color, vec3(0.2126, 0.7152, 0.0722)), 0.0001).toVar();
+    // Towards the sun even less is enough, everywhere else clouds have to stay white.
+    const wide = pow(angle, 4).toVar();
+    const knee = mix(float(0.6), float(0.4), wide);
+    const room = mix(mix(float(0.62), float(0.4), wide), float(1.1), smoothstep(0.6, 1, this.dusk));
+    const over = max(light.sub(knee), 0);
+    const bent = min(light, knee).add(exp(over.div(room).negate()).oneMinus().mul(room));
+    // Mixed and not multiplied, because blue times gold is green.
+    const halo = pow(angle, 14).mul(0.4).add(pow(angle, 60).mul(0.4));
+    const gold = mix(vec3(1.36, 0.92, 0.42), vec3(1.6, 0.78, 0.3), this.dusk);
+    const core = pow(angle, 260).mul(0.5).add(pow(angle, 1800).mul(3));
+    const rich = mix(vec3(light), color, wide.mul(0.7).add(1)).max(0);
+    return mix(rich.mul(bent.div(light)), gold.mul(bent), clamp(halo, 0, 1)).add(
+      vec3(1, 0.8, 0.5).mul(core),
+    );
   }
 
   /** Colour of the sky in a direction. Higher levels are blurrier. */
@@ -231,8 +261,9 @@ export class Atmosphere {
     // Haze never gets as bright as the sky around the sun, or it would swallow the skyline.
     // By day the air between the towers is blue. At dusk it takes the colours of the sky.
     const most = mix(vec3(0.56, 0.7, 0.88), vec3(1.05, 1.08, 1.1), this.dusk);
-    const air = min(this.radiance(flat, mix(float(4), float(1), last)), most).add(
-      this.sunColor.mul(this.sunGlow(direction)).mul(last.oneMinus().mul(0.05)),
+    const sky = this.radiance(flat, mix(float(4), float(1), last));
+    const air = min(mix(sky, this.grade(sky, flat), last), most).add(
+      this.sunColor.mul(this.sunGlow(direction)).mul(last.oneMinus().mul(0.03)),
     );
     return this.pulse.over(fog(air, amount) as unknown as Node<'vec4'>);
   }
@@ -253,7 +284,8 @@ export class Atmosphere {
     this.sun.position.copy(direction);
     const low = dusk ** 1.4;
     this.sun.color.setRGB(1, lerp(0.76, 0.42, low), lerp(0.48, 0.2, low));
-    this.sun.intensity = lerp(7.4, 0.85, dusk);
+    // The sun stays strong and shadows stay dark until shortly before it sets.
+    this.sun.intensity = lerp(7.4, 0.85, dusk ** 1.8);
     this.sunColor.value.copy(this.sun.color).multiplyScalar(this.sun.intensity);
     this.directSun.value.copy(this.sunColor.value);
     this.groundColor.value.setRGB(
@@ -262,7 +294,7 @@ export class Atmosphere {
       lerp(0.19, 0.045, dusk),
     );
     this.haze.value = lerp(0.00015, 0.00045, dusk);
-    this.scene.environmentIntensity = lerp(0.33, 1.8, dusk);
+    this.scene.environmentIntensity = lerp(0.33, 1.8, dusk ** 1.7);
     for (const sky of [this.sky as SkySettings, this.mapSky as SkySettings]) {
       sky.rayleigh.value = lerp(1.35, 2.1, dusk);
       sky.mieCoefficient.value = lerp(0.0009, 0.006, dusk);

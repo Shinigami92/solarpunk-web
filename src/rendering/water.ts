@@ -46,7 +46,7 @@ import {
 import { TERRAIN_HALF } from '../world/plan/layout.ts';
 import { Random } from '../world/random.ts';
 import type { Atmosphere } from './atmosphere.ts';
-import { breakers } from './surf.ts';
+import { breakers, offShore } from './surf.ts';
 import { windStrength, windTime } from './wind.ts';
 
 const SIZE = 256;
@@ -184,7 +184,7 @@ export function createWater(atmosphere: Atmosphere, { steps, depth, awake }: Wat
     const mirror = reflect(look, normal).toVar();
     mirror.y.assign(abs(mirror.y).add(0.002));
     mirror.assign(normalize(mirror));
-    const reflection = atmosphere.radiance(mirror, float(1)).toVar();
+    const reflection = atmosphere.grade(atmosphere.radiance(mirror, float(1)), mirror).toVar();
     if (steps > 0) {
       const heading = cameraViewMatrix.transformDirection(mirror) as unknown as Node<'vec3'>;
       const jitter = fract(interleavedGradientNoise(screenCoordinate.xy).add(windTime.mul(7.7)));
@@ -192,6 +192,8 @@ export function createWater(atmosphere: Atmosphere, { steps, depth, awake }: Wat
       const to = float(0.25).toVar();
       const found = float(0).toVar();
       const hit = vec2(0).toVar();
+      /** 1 if the ray has left the picture at its left or right side. */
+      const aside = float(0).toVar();
       Loop({ start: 0, end: steps, type: 'int', condition: '<' }, () => {
         const t = mix(from, to, jitter.mul(0.35).add(0.65)).toVar();
         const point = positionView.add(heading.mul(t)).toVar();
@@ -204,6 +206,7 @@ export function createWater(atmosphere: Atmosphere, { steps, depth, awake }: Wat
             .or(place.y.greaterThan(1))
             .or(point.z.greaterThan(-0.05)),
           () => {
+            aside.assign(place.x.lessThan(0).or(place.x.greaterThan(1)).select(float(1), float(0)));
             Break();
           },
         );
@@ -236,6 +239,11 @@ export function createWater(atmosphere: Atmosphere, { steps, depth, awake }: Wat
         .mul(smoothstep(1, 0.86, border.x))
         .mul(smoothstep(1, 0.86, border.y))
         .toVar();
+      // Beside the picture stand the banks and not the sky, except for the open sea.
+      const beside = aside.max(found.mul(smoothstep(0.86, 1, border.x)));
+      const bank = light.mul(vec3(0.17, 0.165, 0.125)).add(body.mul(0.3));
+      const low = smoothstep(0.5, 0.08, mirror.y).mul(smoothstep(960, 900, positionWorld.z));
+      reflection.assign(mix(reflection, bank, beside.mul(low).mul(0.9)));
       reflection.assign(mix(reflection, behind(hit), fade));
       found.assign(fade);
       // Sparkle only where the sun itself is not hidden by a reflected house.
@@ -257,9 +265,16 @@ export function createWater(atmosphere: Atmosphere, { steps, depth, awake }: Wat
   // Far out the sea fades into the sky, or it shines like a white strip behind the hills.
   const out = max(abs(positionWorld.x), abs(positionWorld.z));
   const away = positionWorld.sub(cameraPosition).length();
+  // On the beach it runs out softly. The wet sand below it shines by itself.
+  const beach = mix(
+    float(1),
+    smoothstep(0.1, 3.4, offShore(positionWorld.xz)),
+    smoothstep(930, 940, positionWorld.z),
+  );
   material.opacityNode = smoothstep(1100, 1900, away)
     .mul(smoothstep(TERRAIN_HALF, TERRAIN_HALF + 120, out))
-    .oneMinus();
+    .oneMinus()
+    .mul(beach);
 
   const water = new Mesh(new PlaneGeometry(5200, 5200).rotateX(-Math.PI / 2), material);
   water.renderOrder = 10;
