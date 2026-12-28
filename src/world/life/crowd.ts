@@ -18,6 +18,8 @@ const DORMANT = 0.27;
 export interface Resident {
   role: Role;
   look: Look;
+  /** Stands behind the counter of a market stall. */
+  sells: boolean;
   /** People with a low rank are out even while the city sleeps. */
   rank: number;
   route: Route | undefined;
@@ -131,12 +133,15 @@ export class Crowd {
     this.addGroups(rng, streets, free, Math.round(210 * amount));
     this.addSitting(rng, amount);
     this.addGardeners(rng, streets, free, Math.round(150 * amount));
+    // Last and with numbers of their own, so that nobody else moves because of them.
+    this.addSellers(new Random(5151), amount);
   }
 
   private add(rng: Random, role: Role, place: Partial<Resident>): Resident {
     const resident: Resident = {
       role,
       look: createLook(rng, role),
+      sells: false,
       rank: rng.next(),
       route: undefined,
       reverse: false,
@@ -321,6 +326,50 @@ export class Crowd {
         // Away from the street, towards the plants.
         yaw: Math.atan2(-place.dz * side, place.dx * side) + rng.range(-0.5, 0.5),
       });
+    }
+  }
+
+  /** Every stall has somebody behind the counter, and many have a customer. */
+  private addSellers(rng: Random, amount: number): void {
+    const { furniture, height } = this.plan;
+    for (const { kind, x, y, z, angle } of furniture) {
+      if (kind !== 'stall') continue;
+      const c = Math.cos(angle);
+      const s = Math.sin(angle);
+      const at = (front: number, along: number): { x: number; z: number } => ({
+        x: x + c * front - s * along,
+        z: z + s * front + c * along,
+      });
+      const seed = rng.next();
+      const visited = rng.chance(0.6);
+      const along = rng.range(-0.45, 0.45);
+      // Goods need somebody who looks after them, even while the city sleeps.
+      const rank = rng.next() * DORMANT;
+      const look = createLook(rng, 'tend');
+      if (rng.chance(0.5)) look.wears &= ~wearing('straw');
+      this.add(rng, visited ? 'talk' : 'stand', {
+        ...at(-0.2, along),
+        y,
+        yaw: Math.atan2(c, s) + rng.range(-0.12, 0.12),
+        look,
+        rank,
+        step: 0,
+        seed,
+        sells: true,
+      });
+      const shift = along + rng.range(-0.25, 0.25);
+      if (!visited || !rng.chance(amount)) continue;
+      const place = at(rng.range(1.4, 1.6), shift);
+      const customer = this.add(rng, 'talk', {
+        ...place,
+        y: height.sample(place.x, place.z),
+        yaw: Math.atan2(-c, -s) + rng.range(-0.2, 0.2),
+        rank: 0.2 + rng.next() * 0.6,
+        // The two take turns in talking.
+        step: 0.5,
+        seed,
+      });
+      customer.look.wears &= ~wearing('chair');
     }
   }
 

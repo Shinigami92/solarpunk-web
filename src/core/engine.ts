@@ -34,6 +34,7 @@ import { hallRay } from '../world/cistern/walk.ts';
 import { LiftHead } from '../rendering/cistern/head.ts';
 import { HallView, loadHall } from '../rendering/cistern/view.ts';
 import { Atmosphere } from '../rendering/atmosphere.ts';
+import { districtAt } from '../world/plan/streets.ts';
 import { BloomTexture } from '../rendering/bloom-texture.ts';
 import { Gear } from '../rendering/gear.ts';
 import { GoalView } from '../rendering/goal-view.ts';
@@ -998,11 +999,13 @@ export async function createGame(
         glided: progress.learned.glided,
         updrafts: progress.has('updrafts'),
         finale: progress.finale,
+        quarter: districtAt(x, z).id,
+        sells: person.sells,
       },
       person.seed + person.rank,
       talks++,
     );
-    toast(CALLED[person.role], line);
+    toast(person.sells ? 'At the market stall' : CALLED[person.role], line);
   };
 
   const deliverLetters = (step: number): void => {

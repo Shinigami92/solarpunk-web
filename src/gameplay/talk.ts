@@ -1,3 +1,4 @@
+import type { DistrictId } from '../world/plan/layout.ts';
 import { hash } from '../world/random.ts';
 import type { Hint } from './director.ts';
 
@@ -14,6 +15,10 @@ export interface TalkState {
   glided: number;
   updrafts: boolean;
   finale: boolean;
+  /** Quarter in which the two stand. */
+  quarter?: DistrictId;
+  /** The resident sells something on a market. */
+  sells?: boolean;
 }
 
 const WINDS = [
@@ -53,6 +58,41 @@ const TIPS = [
   'The airships land at the Sky Port, north of the towers. Take the lift at its foot. A ship comes about every minute.',
   'If you want to see everything, take the whale from the Sky Port. The pilot knows every corner.',
   'A bicycle is the best way along the avenues. Press B, there is always one nearby.',
+  'Take a deep breath and look down while you swim. The bed of the river is full of light.',
+  'In the south the city ends in sand. Children have built a small city there, with towers and all.',
+];
+/** What people tell about the place where they live. */
+const HOMES: Record<DistrictId, readonly string[]> = {
+  centre: [
+    'From the sky garden of my tower I see the elevator far out in the sea. It goes up to the stars, they say.',
+    'We grow our salad on the fourth floor. The lift smells of basil every morning.',
+  ],
+  canals: [
+    'My grandfather painted half of the house fronts here. The other half was painted by his sister.',
+    'At night one can hear stones singing, deep under the water channel. Nobody believes me.',
+  ],
+  terraces: [
+    'The oranges in this street belong to everybody. Take the ones that the sun has reached.',
+    'Up here every house has its own spring. In a good year, all of them meet at the river.',
+  ],
+  market: [
+    'What breaks in this city is repaired in this quarter. I have had my kettle for forty years.',
+    'My workshop has no lock. Whoever needs a tool brings it back in the evening.',
+  ],
+  energy: [
+    'On this hill the wind never really stops. You get used to leaning a little.',
+    'We used to send light to the whole city from here. The cables are still good.',
+  ],
+  wetlands: [
+    'The reeds clean our water, and the frogs tell us when it is ready.',
+    'Walk slowly here. The herons were in this place long before the houses.',
+  ],
+};
+const TRADE = [
+  'Try one! Everything on this table grew within an hour of here.',
+  'Nobody pays on this market. You bring something when you have too much of it.',
+  'I trade two of these for a good story. Do you have one?',
+  'My neighbour has the better bread, but do not tell anybody that I said so.',
 ];
 
 const PLACES: Partial<Record<Hint['kind'], string>> = {
@@ -82,11 +122,17 @@ export function answer(state: TalkState, seed: number, count: number): string {
     } else if (PLACES[hint.kind]) lines.push(`${PLACES[hint.kind]} It is ${where(hint)}.`);
   }
   // People alternate between a hint and something of their own.
-  const own = [...(state.bloom > 0.4 ? AWAKE : ASLEEP), ...TIPS];
+  const own = [
+    ...(state.quarter ? HOMES[state.quarter] : []),
+    ...(state.bloom > 0.4 ? AWAKE : ASLEEP),
+    ...TIPS,
+  ];
   if (state.finale) own.push('The whole city is awake. I still can not believe it.');
   if (state.updrafts) own.push('Birds circle over the flowers all day. The air carries them up.');
   else if (state.glided < 20) own.push('With a wing like yours I would start from a roof.');
   const turn = hash(Math.floor(seed * 1e6), 41) + count;
+  // Who sells something talks about that first.
+  if (state.sells && turn % 2 === 1) return TRADE[Math.floor(turn / 2) % TRADE.length]!;
   const list = turn % 2 === 0 && lines.length > 0 ? lines : own;
   return list[Math.floor(turn / 2) % list.length]!;
 }

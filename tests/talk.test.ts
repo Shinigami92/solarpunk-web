@@ -50,6 +50,34 @@ describe('talking to residents', () => {
     expect(lines).not.toContain(undefined);
   });
 
+  it('lets people tell about their quarter and their goods', () => {
+    const market = said({ ...state, quarter: 'market' });
+    const wetlands = said({ ...state, quarter: 'wetlands' });
+    expect([...market].some((line) => line.includes('kettle'))).toBe(true);
+    expect([...wetlands].some((line) => line.includes('kettle'))).toBe(false);
+    const seller = said({ ...state, quarter: 'market', sells: true });
+    expect([...seller].some((line) => line.includes('Nobody pays'))).toBe(true);
+    expect([...market].some((line) => line.includes('Nobody pays'))).toBe(false);
+  });
+
+  it('puts somebody behind the counter of every stall', () => {
+    const plan = createPlan();
+    const { residents } = new Crowd(plan, new Actors(), 1);
+    const stalls = plan.furniture.filter(({ kind }) => kind === 'stall');
+    const sellers = residents.filter(({ sells }) => sells);
+    expect(sellers).toHaveLength(stalls.length);
+    stalls.forEach(({ x, z, angle }, i) => {
+      const { x: px, z: pz, yaw } = sellers[i]!;
+      const front = (px - x) * Math.cos(angle) + (pz - z) * Math.sin(angle);
+      expect(front).toBeLessThan(0);
+      expect(Math.hypot(px - x, pz - z)).toBeLessThan(0.7);
+      // They look over the counter to the street.
+      expect(Math.sin(yaw) * Math.cos(angle) + Math.cos(yaw) * Math.sin(angle)).toBeGreaterThan(
+        0.95,
+      );
+    });
+  });
+
   it('makes a walker stop and turn, and go on afterwards', () => {
     const crowd = new Crowd(createPlan(), new Actors(), 1);
     const camera = { x: 0, y: 2, z: 0 };
