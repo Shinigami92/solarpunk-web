@@ -3,7 +3,7 @@ const CONTROLS = [
   ['Mouse', 'Look around'],
   ['W A S D', 'Walk'],
   ['Shift', 'Run'],
-  ['Space', 'Jump, again in the air to glide, or come up from a dive'],
+  ['Space', 'Jump, glide in the air, rise in the water'],
   ['E', 'Use'],
   ['B', 'Bicycle'],
   ['Q', 'Sense seeds, once the solar array runs'],

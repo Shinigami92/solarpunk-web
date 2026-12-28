@@ -54,11 +54,11 @@ const { values } = storeToRefs(useSettings());
       </button>
       <button type="button" class="button--quiet" @click="confirming = true">Start over</button>
     </div>
-    <p v-else>
-      This puts the whole city back to sleep.
+    <div v-else class="actions actions--question">
+      <p>This puts the whole city back to sleep.</p>
       <button type="button" class="button--quiet" @click="$emit('reset')">Yes, start over</button>
       <button type="button" class="button--quiet" @click="confirming = false">Keep my city</button>
-    </p>
+    </div>
     <RepoLink />
   </main>
 </template>

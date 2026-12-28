@@ -12,7 +12,7 @@
   line-height: 1.5;
   color-scheme: dark;
   /* Everything is sized in rem, so the whole interface grows with the window. */
-  font-size: calc(clamp(16px, 0.55vw + 0.7vh, 44px) * var(--ui-scale, 1));
+  font-size: calc(clamp(15px, 0.62vw + 0.85vh, 46px) * var(--ui-scale, 1));
 }
 * {
   box-sizing: border-box;
@@ -124,8 +124,8 @@ progress::-moz-progress-bar {
   background: linear-gradient(
     75deg,
     rgb(var(--night) / 82%) 0%,
-    rgb(var(--night) / 46%) 34%,
-    transparent 62%
+    rgb(var(--night) / 58%) 34%,
+    transparent 66%
   );
   backdrop-filter: none;
 }
@@ -219,6 +219,10 @@ kbd {
   margin: 0;
   font-size: 0.92rem;
 }
+.screen--start .controls {
+  max-width: 36rem;
+  text-shadow: 0 0 0.5rem rgb(var(--night) / 85%);
+}
 .controls div {
   display: flex;
   gap: 0.55rem;
@@ -233,6 +237,15 @@ kbd {
   flex-wrap: wrap;
   gap: 0.8rem;
   align-items: center;
+}
+/* A question stands alone above its two answers. */
+.actions--question {
+  justify-content: center;
+  max-width: 32rem;
+}
+.actions--question p {
+  flex-basis: 100%;
+  margin: 0;
 }
 .columns {
   display: flex;
@@ -661,12 +674,12 @@ kbd {
 .toasts {
   position: fixed;
   top: 8.5rem;
-  left: 50%;
+  right: 0;
+  left: 0;
   z-index: 1;
   display: grid;
   justify-items: center;
   gap: 0.6rem;
-  transform: translateX(-50%);
   pointer-events: none;
 }
 .toast {
@@ -682,12 +695,24 @@ kbd {
 }
 .toast--big {
   gap: 0.3rem;
-  padding: 1rem 3rem;
+  max-width: 92vw;
+  padding: 2.4rem 7rem;
+  margin-top: -1.4rem;
   border: 0;
   border-radius: 0;
   font-size: 1.1rem;
-  text-shadow: 0 0 1rem rgb(var(--night) / 80%);
-  background: radial-gradient(closest-side, rgb(var(--night) / 55%), transparent);
+  text-shadow:
+    0 0 0.3rem rgb(var(--night) / 55%),
+    0 0 1.2rem rgb(var(--night) / 90%);
+  /* Many small steps, or the edge would show in front of a bright sky. */
+  background: radial-gradient(
+    closest-side,
+    rgb(var(--night) / 40%),
+    rgb(var(--night) / 30%) 30%,
+    rgb(var(--night) / 13%) 60%,
+    rgb(var(--night) / 4%) 82%,
+    transparent
+  );
   backdrop-filter: none;
 }
 .toast--big strong {
@@ -741,6 +766,8 @@ kbd {
   opacity: 0.7;
 }
 aside.letter {
+  /* Above the marks of the goals */
+  z-index: 2;
   position: absolute;
   top: 24%;
   left: 2.4rem;
@@ -1232,6 +1259,26 @@ aside.letter {
   }
   .screen--map canvas {
     width: min(86vw, 60vh);
+  }
+}
+/* Everything in the menu should fit without scrolling on a small window. */
+@media (max-height: 60rem) {
+  .screen--menu {
+    gap: 0.75rem;
+    padding: 1rem 2rem;
+  }
+  .screen--menu h1 {
+    font-size: clamp(1.6rem, 3.6vw, 2.4rem);
+  }
+  .screen--menu button {
+    padding: 0.55rem 1.5rem;
+  }
+  .screen--menu .settings {
+    gap: 0.42rem;
+    padding: 0.9rem 1.3rem;
+  }
+  .columns .controls {
+    gap: 0.22rem;
   }
 }
 @media (prefers-reduced-motion: reduce) {
