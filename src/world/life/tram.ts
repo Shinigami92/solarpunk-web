@@ -42,6 +42,8 @@ export interface Track {
   length: number;
   /** Distances along the track where trams stop. */
   stops: number[];
+  /** Names of the stops, for lines that have their own. */
+  names?: readonly string[];
 }
 
 export interface TramPose {

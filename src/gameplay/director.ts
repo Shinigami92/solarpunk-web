@@ -11,6 +11,7 @@ import { BloomField } from './bloom.ts';
 import { BLOOM_RADIUS, ladderTest, wallTest, type Goals, type Heart, type Seed } from './goals.ts';
 import { LightChain, Basins, Shunting, VineTrail, WindRings } from './puzzles.ts';
 import type { CisternSave } from './cistern.ts';
+import type { ElevatorSave } from './harbour.ts';
 import { objective, thoughtsOf, type GoalKind, type Objective } from './guide.ts';
 import { solarStep, tramStep, waterStep, windStep } from './hints.ts';
 import { createDrops, type Drop } from './drops.ts';
@@ -316,6 +317,7 @@ export class Director {
       sites: progress.sites,
       riddles: Object.fromEntries(gardens.list.map(({ id, solved }) => [id, solved])),
       cistern: progress.cistern.solved,
+      elevator: progress.elevator.seen,
       finale: progress.finale,
     };
     const fresh = LETTERS.filter((letter) => !this.letters.has(letter.id) && letter.found(state));
@@ -326,6 +328,12 @@ export class Director {
   /** Remembers how far the singing stones are. Nothing else happens in the city meanwhile. */
   keepCistern(cistern: CisternSave, yaw: number): void {
     this.progress.cistern = cistern;
+    for (const letter of this.findLetters()) this.events.letter?.(letter);
+    this.save(yaw);
+  }
+
+  keepElevator(elevator: ElevatorSave, yaw: number): void {
+    this.progress.elevator = elevator;
     for (const letter of this.findLetters()) this.events.letter?.(letter);
     this.save(yaw);
   }

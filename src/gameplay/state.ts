@@ -9,6 +9,7 @@ import {
   type SiteId,
 } from '../world/plan/layout.ts';
 import type { CisternSave } from './cistern.ts';
+import type { ElevatorSave } from './harbour.ts';
 import { DROPS_PER_SEED, QUICK_DROPS } from './drops.ts';
 import { MAIN_LEVELS } from './gardens.ts';
 import type { Goals } from './goals.ts';
@@ -66,6 +67,8 @@ export interface SaveData {
   cards?: string[];
   /** The hall below the water channel. Older saves don't have it. */
   cistern?: CisternSave;
+  /** The journey to the end of the tether. Older saves don't have it. */
+  elevator?: ElevatorSave;
   /** Neighbours whose wish came true. */
   wishes?: string[];
   lessons?: LessonSave;
@@ -147,6 +150,11 @@ function cisternState(value: unknown): CisternSave {
   return { solved: solved === true, stones: Array.isArray(stones) ? stones : [] };
 }
 
+function elevatorState(value: unknown): ElevatorSave {
+  const { seen, planted } = (value ?? {}) as Partial<ElevatorSave>;
+  return { seen: seen === true, planted: seen === true && planted === true };
+}
+
 function sproutState(value: unknown, drops: number): Sprouts {
   const { seeds, drops: used } = (value ?? {}) as Partial<Sprouts>;
   const valid = positions([seeds, used], 2, drops + 1);
@@ -181,6 +189,7 @@ export class Progress {
   /** Motifs of the postcards that were taken. */
   readonly cards = new Set<MotifId>();
   cistern: CisternSave = { solved: false, stones: [] };
+  elevator: ElevatorSave = { seen: false, planted: false };
   readonly wishes = new Set<WishId>();
   lessons: LessonSave = { step: 0, since: NOTHING };
   readonly journey = new Journey();
@@ -308,6 +317,7 @@ export class Progress {
     this.puzzles = undefined;
     this.gardens = {};
     this.cistern = { solved: false, stones: [] };
+    this.elevator = { seen: false, planted: false };
     this.wishes.clear();
     this.lessons = { step: 0, since: NOTHING };
     this.journey.clear();
@@ -337,6 +347,7 @@ export class Progress {
       gear: [...this.gear],
       cards: [...this.cards],
       cistern: this.cistern,
+      ...(this.elevator.seen && { elevator: this.elevator }),
       wishes: [...this.wishes],
       lessons: this.lessons,
       journey: this.journey.save(),
@@ -372,6 +383,7 @@ export class Progress {
         if (isMotif(card)) this.cards.add(card);
       }
       this.cistern = cisternState(data.cistern);
+      this.elevator = elevatorState(data.elevator);
       for (const { id } of WISHES) if (data.wishes?.includes(id)) this.wishes.add(id);
       for (const { id } of SITES) if (data.sites?.includes(id)) this.sites.add(id);
       for (const ring of numbers(data.rings, 1000)) this.rings.add(ring);

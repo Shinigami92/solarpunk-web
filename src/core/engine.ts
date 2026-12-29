@@ -23,6 +23,7 @@ import { LESSONS } from '../gameplay/lessons.ts';
 import { Ride } from '../gameplay/ride.ts';
 import { Voyage } from '../gameplay/voyage.ts';
 import { Cistern } from '../gameplay/cistern.ts';
+import { Harbour } from '../gameplay/harbour.ts';
 import { Gaze } from '../player/gaze.ts';
 import { POST } from '../gameplay/riddles.ts';
 import { arrivalAt } from '../gameplay/travel.ts';
@@ -55,7 +56,12 @@ import { createPrepass, Pipeline } from '../rendering/pipeline.ts';
 import { Effects } from '../rendering/effects.ts';
 import { MoveView } from '../rendering/moves.ts';
 import { SkyLife } from '../rendering/sky-life.ts';
-import { createSpaceElevator, ELEVATOR } from '../rendering/elevator.ts';
+import { createSpaceElevator } from '../rendering/elevator.ts';
+import { ELEVATOR } from '../world/harbour/layout.ts';
+import { OrbitView } from '../rendering/harbour/orbit.ts';
+import { loadPart } from '../rendering/harbour/parts.ts';
+import { HarbourView } from '../rendering/harbour/view.ts';
+import { addPier } from '../player/pier.ts';
 import { createMaterialLibrary } from '../rendering/materials/index.ts';
 import { LampLight } from '../rendering/lamp-light.ts';
 import { PlantField } from '../rendering/plants/field.ts';
@@ -573,6 +579,7 @@ export async function createGame(
   const motion = new Motion();
   const moves = new MoveView(atmosphere.dusk);
   const turbines = new HillTurbines(city.plan);
+  const elevator = createSpaceElevator(atmosphere);
   scene.add(
     sky.group,
     signs.mesh,
@@ -582,7 +589,7 @@ export async function createGame(
     moves.group,
     drops.mesh,
     turbines.group,
-    createSpaceElevator(atmosphere),
+    elevator,
   );
   const life = new CityLife(renderer, city.plan, {
     awake: (place) => bloom.at(place),
@@ -655,7 +662,57 @@ export async function createGame(
     sound.audio.wagonStops(place, touches ? 0.5 : 0.22);
     if (right) sound.audio.seed(director.tram.coupled * 2, place);
   };
-  const movers = new Movers(physics, [...life.vehicles, ...view.shunting.bodies]);
+  /** The way to the space elevator, which opens after the finale. */
+  const harbour: Harbour = new Harbour(
+    player,
+    () => ({ awake: director.progress.sites.size, finale: director.progress.finale }),
+    (x, z) => physics.surround(x, z),
+    {
+      train: (event, inside) => {
+        if (event === 'close' || (event === 'depart' && !inside)) sound.audio.tramBell();
+      },
+      climb: () => sound.audio.tramBell(),
+      clear: () => sound.audio.heights?.arrive(),
+      arrive: (place, first) => {
+        if (place === 'pier') toast('Southern Pier', 'The city has kept your lamps on.');
+        else if (place === 'island')
+          toast('Space Elevator', first ? 'The end of the sea line, and the first step up.' : '');
+        else {
+          director.keepElevator({ ...harbour.save }, input.yaw);
+          if (first) toast('The garden in the sky', 'Somebody has waited for you.', true);
+          else toast('The garden in the sky');
+        }
+      },
+      planted: () => {
+        sound.audio.heights?.plant();
+        director.keepElevator({ ...harbour.save }, input.yaw);
+        toast('The last seed is planted', 'Now look down.', true);
+      },
+      say: (name, text) => {
+        sound.audio.uiClick();
+        toast(name, text);
+      },
+      far: () =>
+        toast(
+          'Too far to swim',
+          director.progress.finale
+            ? 'The sea line runs again. It starts at the Southern Pier, at the beach behind you.'
+            : 'The sea line goes there, once all five sites are awake. It starts at the Southern Pier.',
+        ),
+      step: (surface) => sound.audio.footstep(surface, 0.35),
+      jump: () => sound.audio.footstep('stone', 0.3),
+      land: () => sound.audio.footstep('stone', 0.5),
+      leap: () => rig.cut(),
+    },
+  );
+  harbour.load(director.progress.elevator);
+  sound.audio.journey = harbour.sound;
+  addPier(physics);
+  const movers = new Movers(physics, [
+    ...life.vehicles,
+    ...view.shunting.bodies,
+    ...harbour.bodies,
+  ]);
   const ride = new Ride(
     life.trams,
     planStations(city.plan),
@@ -783,7 +840,11 @@ export async function createGame(
     cistern.ready = true;
   };
   /** Trams, airships and the lift of the cistern take turns with the player. */
-  const carrier = (): Ride | Voyage | Cistern =>
+  const carrier = (): Ride | Voyage | Cistern | Harbour =>
+    harbour.inside || (harbour.prompt !== '' && !ride.inside && !voyage.inside && !cistern.inside)
+      ? harbour
+      : groundCarrier();
+  const groundCarrier = (): Ride | Voyage | Cistern =>
     cistern.inside || (!ride.inside && !voyage.inside && cistern.prompt !== '')
       ? cistern
       : cityCarrier();
@@ -791,9 +852,10 @@ export async function createGame(
     voyage.inside || (!ride.inside && voyage.prompt !== '') ? voyage : ride;
   player.cabin = {
     get inside() {
-      return ride.inside || voyage.inside || cistern.inside;
+      return ride.inside || voyage.inside || cistern.inside || harbour.inside;
     },
     step: (delta, intent, yaw) =>
+      harbour.step(delta, intent, yaw) ||
       cistern.step(delta, intent, yaw) ||
       ride.step(delta, intent, yaw) ||
       voyage.step(delta, intent, yaw),
@@ -816,6 +878,43 @@ export async function createGame(
   scene.add(underwater.group);
   const beacon = new Beacon();
   scene.add(view.group, riddles.group, beacon.group, water);
+  const harbourView = new HarbourView(harbour, {
+    structures,
+    dusk: atmosphere.dusk,
+    plants,
+    actors: life.actors,
+    far: elevator,
+    water,
+    ground: (x, z) => city.plan.height.sample(x, z),
+    prepare: () => pipeline.compileRest(renderer),
+  });
+  scene.add(harbourView.group);
+  /** The garden above the clouds is built on the way over the sea. */
+  let orbit: OrbitView | undefined;
+  let raising = false;
+  const raise = async (): Promise<void> => {
+    raising = true;
+    const built = new OrbitView(
+      renderer,
+      camera,
+      surfaces,
+      library,
+      city.plan,
+      harbour,
+      await loadPart('sky'),
+      {
+        occlusion: preset.occlusion,
+        bloom: preset.bloom,
+        effectScale: preset.effects,
+        shadows: preset.shadowSize,
+        plants: preset.plants,
+      },
+    );
+    await built.prepare();
+    built.settle(harbour.save.planted);
+    orbit = built;
+    harbour.ready = true;
+  };
   const off = new URLSearchParams(window.location.search).get('off')?.split(',') ?? [];
   const pipeline = new Pipeline(renderer, scene, camera, prepass, atmosphere, {
     occlusion: preset.occlusion && !off.includes('occlusion'),
@@ -909,6 +1008,7 @@ export async function createGame(
   let forcedDusk: number | undefined;
   const photo = new PhotoCamera({
     ground: (x, z) => {
+      if (harbour.away) return harbour.floor(x, z);
       const height = city.plan.height.sample(x, z);
       // A diver takes pictures below the surface.
       if (!cistern.deep) return player.diving ? height : Math.max(0, height);
@@ -916,6 +1016,7 @@ export async function createGame(
       return origin.y + Math.max(WATER, floorAt(x - origin.x, z - origin.z));
     },
     ray: (x, y, z, dx, dy, dz, max) => {
+      if (harbour.away) return null;
       if (!cistern.deep) return physics.ray(x, y, z, dx, dy, dz, max);
       const { origin } = cistern;
       const from = { x: x - origin.x, y: y - origin.y, z: z - origin.z };
@@ -1091,18 +1192,25 @@ export async function createGame(
   const publishHud = (now: number): void => {
     if (!running) return;
     const { lessons } = director;
-    const wish = cistern.inside || !lessons.finished ? undefined : wishes.task;
-    const goal = cistern.inside ? undefined : wish ? wish.goal : director.goal;
+    /** Below the ground or out at sea, nothing of the city matters. */
+    const apart = cistern.inside || harbour.inside;
+    const wish = apart || !lessons.finished ? undefined : wishes.task;
+    const call = apart || wish ? undefined : harbour.invitation;
+    const goal = apart
+      ? harbour.goal
+      : wish
+        ? wish.goal
+        : (director.goal ?? (director.objective ? undefined : call?.place));
     aim = goal;
     const { x: px, y: py, z: pz } = player.position;
     // One goal is enough while the player learns.
     const hints: { kind: string; x: number; z: number; distance: number }[] = [
       ...(goal ? [{ kind: 'goal', ...goal, distance: Math.hypot(goal.x - px, goal.z - pz) }] : []),
       // One goal is enough while the player learns.
-      ...(lessons.finished && !cistern.inside
+      ...(lessons.finished && !apart
         ? director.hints().filter(({ x, z }) => !goal || Math.hypot(x - goal.x, z - goal.z) > 1)
         : []),
-      ...(lessons.finished && !cistern.inside ? neighbourhood.near(player.position) : []),
+      ...(lessons.finished && !apart ? neighbourhood.near(player.position) : []),
     ];
     const marks: CompassMark[] = hints.map(({ kind, x, z, distance }) => {
       const angle = input.yaw - Math.atan2(px - x, pz - z);
@@ -1121,18 +1229,18 @@ export async function createGame(
         ? 'Ask the drone for a seed'
         : resident?.talk === 0
           ? 'Say hello'
-          : cistern.inside
+          : apart
             ? ''
             : lily.prompt);
     const passive =
       (guide === cabin.prompt && guide !== '' && !cabin.usable) ||
       (guide === director.prompt && !director.works);
-    const riddle = cistern.inside ? undefined : riddlePlan(director, input.yaw);
-    const lesson = cistern.inside ? undefined : lessons.current;
+    const riddle = apart ? undefined : riddlePlan(director, input.yaw);
+    const lesson = apart ? undefined : lessons.current;
     const next = {
       prompt,
       usable: !passive,
-      second: guide === director.prompt && !cistern.inside ? director.second : '',
+      second: guide === director.prompt && !apart ? director.second : '',
       seeds: progress.seeds.size,
       carried: progress.carried - (hall?.waiting ?? 0),
       growth: progress.growth,
@@ -1151,17 +1259,19 @@ export async function createGame(
       // The plan of a light garden brings its own hint.
       objective: cistern.inside
         ? cistern.objective
-        : riddle || !lessons.finished
-          ? undefined
-          : wish
-            ? {
-                title: wish.title,
-                text: wish.text,
-                state: wish.state,
-                stays: true,
-                help: wish.help !== undefined,
-              }
-            : director.objective,
+        : harbour.inside
+          ? harbour.objective
+          : riddle || !lessons.finished
+            ? undefined
+            : wish
+              ? {
+                  title: wish.title,
+                  text: wish.text,
+                  state: wish.state,
+                  stays: true,
+                  help: wish.help !== undefined,
+                }
+              : (director.objective ?? call),
       lesson: lesson && {
         id: lesson.id,
         title: lesson.title,
@@ -1306,6 +1416,47 @@ export async function createGame(
     publishStats(now);
   };
 
+  let wasAbove = false;
+  /** A frame above the clouds. The city far below rests in the meantime. */
+  const aboveClouds = (space: OrbitView, now: number, delta: number, step: number): void => {
+    if (running) harbour.update(step);
+    const { steps, alpha } = stepper.advance(running ? delta / 1000 : 0);
+    for (let i = 0; i < steps; i++) {
+      const intent = input.poll(CONFIG.loop.step);
+      if (debug?.frozen) continue;
+      if (photo.on) {
+        photo.steer(intent, input.flight, input.yaw, input.pitch);
+        if (input.device === 'gamepad' && intent.interact) input.onCamera('snap');
+        continue;
+      }
+      player.step(CONFIG.loop.step, intent, input.yaw, input.pitch);
+    }
+    motif = undefined;
+    rig.update(player, alpha, input.yaw, input.pitch, Math.min(delta / 1000, 0.1));
+    if (photo.on) {
+      photo.update(camera, player.position, input.yaw, input.pitch, step);
+      publishPhoto();
+    }
+    space.update(step);
+    publishHud(now);
+    deliverLetters(step);
+    const measure = !timing;
+    if (measure) {
+      timing = true;
+      timer.begin();
+    }
+    space.render(step);
+    if (snap) savePicture();
+    if (measure) {
+      void timer.end().then((result) => {
+        gpuTime = result?.delta ?? null;
+        timing = false;
+      });
+    }
+    sound.update(player, input.yaw, input.pitch, 1, step);
+    publishStats(now);
+  };
+
   /** Limit of the player for pictures a second, and when the next one may come. */
   let maxFps = 0;
   let due = 0;
@@ -1331,12 +1482,21 @@ export async function createGame(
     }
     if (cistern.wanted && !digging) void dig();
     director.entrance = cistern.inside ? LIFT_HEAD : undefined;
-    pipeline.exposure.value = cistern.deep ? 0 : cistern.exposure;
+    pipeline.exposure.value = cistern.deep ? 0 : Math.min(cistern.exposure, harbour.exposure);
     sound.audio.depth.inside = cistern.inside ? Math.min(1, (DEPTH - cistern.lift) / 2) : 0;
     sound.audio.depth.ride = cistern.inside && cistern.place !== 'below' ? 1 : 0;
     sound.audio.depth.awake = cistern.choir.solved;
     if (cistern.deep && hall) {
       belowGround(hall, now, delta, step);
+      return;
+    }
+    if (harbour.inside && !raising) void raise();
+    if (harbour.above !== wasAbove) {
+      wasAbove = harbour.above;
+      if (wasAbove && harbour.way > 0) orbit?.start(atmosphere.dusk.value);
+    }
+    if (harbour.above && orbit) {
+      aboveClouds(orbit, now, delta, step);
       return;
     }
     liftHead.update(step, camera.position, cistern.lift, director.progress.sites.has('water'));
@@ -1357,6 +1517,8 @@ export async function createGame(
     if (running) input.yaw += movers.update(player);
     if (running) input.yaw += ride.update(step, director.progress.sites.has('tram'));
     if (running) input.yaw += voyage.update(step);
+    if (running) input.yaw += harbour.update(step);
+    harbourView.update(step, camera.position);
     if (running && !rig.reducedMotion) {
       const { x, y, z } = player.position;
       input.yaw += gaze.update(
@@ -1397,7 +1559,7 @@ export async function createGame(
         continue;
       }
       player.step(CONFIG.loop.step, intent, input.yaw, input.pitch);
-      if (cistern.inside) continue;
+      if (cistern.inside || harbour.away) continue;
       director.step(
         CONFIG.loop.step,
         intent.interact && !player.cabin?.inside,
@@ -1650,6 +1812,8 @@ export async function createGame(
       ride,
       voyage,
       cistern,
+      harbour,
+      lead,
       airline: life.airline,
       start: resume,
       ground: (x, z) => city.plan.height.sample(x, z),
@@ -1774,6 +1938,8 @@ export async function createGame(
       director.reset();
       letters.length = 0;
       cistern.reset();
+      harbour.reset();
+      orbit?.settle(false);
       hall?.settle(cistern.choir);
       player.teleport(START.x, city.plan.height.sample(START.x, START.z) + 0.1, START.z);
       input.yaw = START.yaw;

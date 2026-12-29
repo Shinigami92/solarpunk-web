@@ -16,7 +16,9 @@ import {
   vec4,
 } from 'three/tsl';
 import {
+  CatmullRomCurve3,
   CylinderGeometry,
+  DoubleSide,
   Group,
   InstancedBufferAttribute,
   InstancedBufferGeometry,
@@ -24,17 +26,28 @@ import {
   MeshStandardNodeMaterial,
   SphereGeometry,
   TorusGeometry,
+  TubeGeometry,
+  Vector3,
 } from 'three/webgpu';
+import {
+  CORE,
+  DRUMS,
+  ELEVATOR,
+  HALOS,
+  RIB,
+  ribAt,
+  RIBS,
+  RIB_TURN,
+  TOP,
+} from '../world/harbour/layout.ts';
 import type { Atmosphere } from './atmosphere.ts';
 import { merged, turned } from './kit.ts';
 import { windTime } from './wind.ts';
 
-/** Far out at sea, next to the central tower when seen from the start terrace. */
-export const ELEVATOR = { x: 330, z: 4300 } as const;
 const HEIGHT = 11000;
-const HARBOUR_TOP = 760;
+const HARBOUR_TOP = TOP;
 
-/** A space elevator on the horizon: harbour, tether and climbers. Scenery only. */
+/** The space elevator as it is seen from the city: tower, tether and climbers. */
 export function createSpaceElevator(atmosphere: Atmosphere): Group {
   const { dusk } = atmosphere;
   // Lighter haze than for the city, so that the elevator stays visible 4 km away.
@@ -59,51 +72,66 @@ export function createSpaceElevator(atmosphere: Atmosphere): Group {
   const group = new Group();
   group.position.set(ELEVATOR.x, 0, ELEVATOR.z);
 
-  const shell = hazy(new MeshStandardNodeMaterial({ roughness: 0.4 }));
+  // The same tower as the one that is built when somebody travels there, with bolder lines.
   const height = positionWorld.y;
-  // Decks every 38 m, lit from inside at dusk.
-  const deck = smoothstep(0.42, 0.46, fract(height.div(38)).sub(0.5).abs());
-  shell.colorNode = mix(vec3(0.86, 0.85, 0.8), vec3(0.2, 0.32, 0.36), deck);
-  shell.emissiveNode = vec3(1, 0.7, 0.38).mul(deck).mul(dusk.mul(2.4).add(0.05));
-  const harbour = new Mesh(
-    turned(
-      [
-        [0, -20],
-        [330, -20],
-        [330, 6],
-        [300, 14],
-        [210, 26],
-        [120, 62],
-        [64, 150],
-        [36, 300],
-        [22, 520],
-        [15, HARBOUR_TOP],
-        [0, HARBOUR_TOP + 24],
-      ],
-      96,
-    ),
-    shell,
+  const frame = hazy(new MeshStandardNodeMaterial({ color: 0xf4f0e6, roughness: 0.35 }));
+  frame.emissiveNode = vec3(1, 0.7, 0.38).mul(dusk.mul(0.16));
+  const line = new CatmullRomCurve3(RIB.map(([r, y]) => new Vector3(r, y, 0)));
+  const ribs = Array.from({ length: RIBS }, (_, i) =>
+    new TubeGeometry(line, 40, 3.1, 6).rotateY(-RIB_TURN - (i / RIBS) * Math.PI * 2),
   );
   const rings = new Mesh(
     merged(
-      ...[
-        [190, 60, 7],
-        [120, 170, 6],
-        [84, 320, 5],
-        [62, 500, 4],
-        [46, 690, 3.4],
-      ].map(([radius, y, tube]) =>
-        new TorusGeometry(radius!, tube!, 12, 128).rotateX(Math.PI / 2).translate(0, y!, 0),
+      ...ribs,
+      ...HALOS.map(([radius, y, tube]) =>
+        new TorusGeometry(radius, tube * 1.5, 8, 96).rotateX(Math.PI / 2).translate(0, y, 0),
       ),
-      ...Array.from({ length: 6 }, (_, i) =>
-        new CylinderGeometry(1.6, 3.2, 640, 8)
-          .translate(0, 370, 0)
-          .rotateZ(0.2)
-          .translate(150, 0, 0)
-          .rotateY((i / 6) * Math.PI * 2),
+      new TorusGeometry(ribAt(96), 4, 8, 96).rotateX(Math.PI / 2).translate(0, 96, 0),
+    ),
+    frame,
+  );
+  // Rooms between the ribs, with floors that are lit from inside at dusk
+  const rooms = hazy(new MeshStandardNodeMaterial({ roughness: 0.3 }));
+  const deck = smoothstep(0.3, 0.4, fract(height.div(13)).sub(0.5).abs());
+  rooms.colorNode = mix(vec3(0.24, 0.38, 0.42), vec3(0.88, 0.86, 0.8), deck);
+  rooms.emissiveNode = vec3(1, 0.7, 0.38).mul(deck.oneMinus()).mul(dusk.mul(1.7).add(0.03));
+  const harbour = new Mesh(
+    merged(
+      ...DRUMS.map(([from, to]) =>
+        turned(
+          [
+            [ribAt(from) - 3, from],
+            [ribAt(from) + 2, from],
+            [ribAt((from + to) / 2) + 1.6, (from + to) / 2],
+            [ribAt(to) + 1.6, to],
+            [CORE, to],
+          ],
+          64,
+        ),
+      ),
+      turned(
+        [
+          [0, 22],
+          [CORE, 18],
+          [97, 3.5],
+          [97, -4],
+        ],
+        64,
       ),
     ),
-    hazy(new MeshStandardNodeMaterial({ color: 0xf4f0e6, roughness: 0.35 })),
+    rooms,
+  );
+  // The net of cables between the ribs is only a veil from here.
+  const veil = hazy(new MeshStandardNodeMaterial({ color: 0xf4f0e6, side: DoubleSide }));
+  veil.transparent = true;
+  veil.depthWrite = false;
+  veil.opacityNode = smoothstep(0, 220, height).mul(0.22).add(0.05);
+  const net = new Mesh(
+    turned(
+      line.getPoints(40).map(({ x, y }): [number, number] => [x, y]),
+      72,
+    ),
+    veil,
   );
 
   // Three ribbons that fade into the sky where the air ends.
@@ -162,7 +190,7 @@ export function createSpaceElevator(atmosphere: Atmosphere): Group {
   const station = new Mesh(new SphereGeometry(26, 16, 12), star);
   station.position.y = HEIGHT * 0.94;
 
-  group.add(harbour, rings, tether, climbers, station);
-  for (const mesh of [harbour, rings, tether, climbers, station]) mesh.frustumCulled = false;
+  group.add(harbour, rings, net, tether, climbers, station);
+  for (const mesh of [harbour, rings, net, tether, climbers, station]) mesh.frustumCulled = false;
   return group;
 }

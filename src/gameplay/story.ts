@@ -10,6 +10,8 @@ export interface StoryState {
   riddles: Partial<Record<GardenId, number>>;
   /** The stones of the old cistern sing again. */
   cistern: boolean;
+  /** The player has been in the garden at the end of the tether. */
+  elevator: boolean;
   finale: boolean;
 }
 
@@ -126,6 +128,13 @@ export const LETTERS: readonly Letter[] = [
     where: 'When every stone flower blooms',
     text: 'So many flowers. I planted the first one, and I never thought that somebody would wake the last. The city has a gardener again. That is you, in case nobody has told you yet.',
     found: ({ hearts, heartTotal }) => hearts === heartTotal,
+  },
+  {
+    id: 'tether',
+    title: 'At the end of the tether',
+    where: 'Where the space elevator ends',
+    text: 'So you came up. The eleven never forgot us. They watched our dark coast every night. I kept one seed for this bed, but it is not mine to plant. Put it into the ground, and then look down.',
+    found: ({ elevator }) => elevator,
   },
 ];
 

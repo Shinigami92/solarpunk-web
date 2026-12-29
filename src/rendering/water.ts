@@ -27,6 +27,7 @@ import {
   screenUV,
   smoothstep,
   texture,
+  uniform,
   vec2,
   vec3,
   viewportSharedTexture,
@@ -52,6 +53,9 @@ import type { Wake } from './wake.ts';
 import { windStrength, windTime } from './wind.ts';
 
 const SIZE = 256;
+
+/** How much farther the sea is visible. It grows with the height of the climber at the harbour. */
+export const seaReach = uniform(1);
 
 /** Tileable slopes of many small waves that run in all directions, stronger along the wind. */
 function createRipples(): DataTexture {
@@ -158,7 +162,7 @@ export function createWater(
 
   material.colorNode = Fn(() => {
     const surf = vec2(0).toVar();
-    If(positionWorld.z.greaterThan(930), () => {
+    If(positionWorld.z.greaterThan(930).and(abs(positionWorld.x).lessThan(TERRAIN_HALF)), () => {
       surf.assign(breakers(positionWorld.xz));
     });
     const slope = waves().toVar();
@@ -183,6 +187,13 @@ export function createWater(
       bentDepth.assign(viewDepth(screenUV));
     });
     const path = max(surface.sub(bentDepth), 0).toVar();
+    // From high above one sees where the shallow water of the map ends, so it gets deeper before.
+    path.addAssign(
+      smoothstep(TERRAIN_HALF - 230, TERRAIN_HALF - 10, max(abs(positionWorld.x), positionWorld.z))
+        .mul(smoothstep(960, 1040, positionWorld.z))
+        .mul(seaReach.sub(1).clamp(0, 1))
+        .mul(40),
+    );
     const absorption = mix(vec3(0.62, 0.42, 0.5), vec3(0.55, 0.13, 0.12), awake);
     const through = exp(absorption.mul(path).negate());
     const light = atmosphere.sunColor
@@ -257,7 +268,9 @@ export function createWater(
       // Beside the picture stand the banks and not the sky, except for the open sea.
       const beside = aside.max(found.mul(smoothstep(0.86, 1, border.x)));
       const bank = light.mul(vec3(0.17, 0.165, 0.125)).add(body.mul(0.3));
-      const low = smoothstep(0.5, 0.08, mirror.y).mul(smoothstep(960, 900, positionWorld.z));
+      const low = smoothstep(0.5, 0.08, mirror.y)
+        .mul(smoothstep(960, 900, positionWorld.z))
+        .mul(smoothstep(TERRAIN_HALF, TERRAIN_HALF - 40, abs(positionWorld.x)));
       reflection.assign(mix(reflection, bank, beside.mul(low).mul(0.9)));
       reflection.assign(mix(reflection, behind(hit), fade));
       found.assign(fade);
@@ -284,9 +297,12 @@ export function createWater(
   const beach = mix(
     float(1),
     smoothstep(0.1, 3.4, offShore(positionWorld.xz)),
-    smoothstep(930, 940, positionWorld.z),
+    // Beside the map the coast is only seen from far away.
+    smoothstep(930, 940, positionWorld.z).mul(
+      smoothstep(TERRAIN_HALF, TERRAIN_HALF - 40, abs(positionWorld.x)),
+    ),
   );
-  material.opacityNode = smoothstep(1100, 1900, away)
+  material.opacityNode = smoothstep(seaReach.mul(1100), seaReach.mul(1900), away)
     .mul(smoothstep(TERRAIN_HALF, TERRAIN_HALF + 120, out))
     .oneMinus()
     .mul(beach);

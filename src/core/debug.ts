@@ -9,6 +9,8 @@ import type { AudioEngine } from '../audio/engine.ts';
 import type { Ride } from '../gameplay/ride.ts';
 import type { Voyage } from '../gameplay/voyage.ts';
 import type { Cistern } from '../gameplay/cistern.ts';
+import type { Harbour } from '../gameplay/harbour.ts';
+import type { Lead } from '../gameplay/lead.ts';
 import type { Airline } from '../world/life/airline.ts';
 import { planStations } from '../world/life/stations.ts';
 import type { Input } from '../player/input.ts';
@@ -54,6 +56,8 @@ export interface DebugHost {
   ride: Ride;
   voyage: Voyage;
   cistern: Cistern;
+  harbour: Harbour;
+  lead: Lead;
   airline: Airline;
   start(): void;
   ground(x: number, z: number): number;
@@ -157,6 +161,9 @@ export function createDebugApi(host: DebugHost) {
     airline: () => host.airline,
     /** The old hall below the water channel, its lift and its singing stones. */
     cistern: () => host.cistern,
+    /** `harbour().visit('island' | 'climber' | 'sky')` and `line.rest(0 | 1)` for the train. */
+    harbour: () => host.harbour,
+    lead: () => host.lead,
     lessons: () => ({
       current: director.lessons.current?.id,
       progress: director.lessons.progress,

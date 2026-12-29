@@ -65,7 +65,7 @@ const PLACES: readonly (readonly [name: string, x: number, z: number])[] = [
 
 /** Every stop takes the closest name that is still free. */
 export function nameStops(tracks: readonly Track[]): string[][] {
-  const names = tracks.map(({ stops }) => stops.map(() => ''));
+  const names = tracks.map(({ stops, names: own }) => (own ? [...own] : stops.map(() => '')));
   const places = [
     ...[...SITES, ...DISTRICTS].map(({ name, x, z }) => [name, x, z] as const),
     ...PLACES,
@@ -104,7 +104,7 @@ export function planStations(plan: TrackGround): Station[] {
   return stations;
 }
 
-function planStation(
+export function planStation(
   plan: TrackGround,
   track: Track,
   number: number,

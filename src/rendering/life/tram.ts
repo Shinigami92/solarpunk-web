@@ -344,7 +344,7 @@ function createMaterial(dusk: Node<'float'>): MeshStandardNodeMaterial {
 }
 
 /** Four bands along the tracks: the rails, or the stone beds in which they lie. */
-function buildBands(tracks: readonly Track[], half: number, height: number): BufferGeometry {
+export function buildBands(tracks: readonly Track[], half: number, height: number): BufferGeometry {
   const position: number[] = [];
   const index: number[] = [];
   const pose: TramPose = { x: 0, y: 0, z: 0, dx: 1, dz: 0 };

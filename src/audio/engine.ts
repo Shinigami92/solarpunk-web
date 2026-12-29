@@ -1,6 +1,7 @@
 import { clamp, Random } from '../world/random.ts';
 import { Ambience } from './ambience.ts';
 import { Cave } from './cave.ts';
+import { Heights, type JourneySound } from './heights.ts';
 import { Cues, type ControlKind } from './cues.ts';
 import { SoundLibrary } from './library.ts';
 import { Mixer, type Place } from './mixer.ts';
@@ -84,6 +85,7 @@ interface Core {
   cues: Cues;
   cave: Cave;
   speech: Speech;
+  heights: Heights;
 }
 
 /** All sound of the game. Without audio in the browser every method does nothing. */
@@ -104,6 +106,15 @@ export class AudioEngine {
   private suspending: ReturnType<typeof setTimeout> | undefined;
   /** How deep the player is in the old cistern, its lift, and whether it is awake. */
   readonly depth = { inside: 0, ride: 0, awake: false };
+  /** The way to the space elevator. The caller keeps the object and changes its numbers. */
+  journey: JourneySound = {
+    island: 0,
+    rush: 0,
+    climb: 0,
+    air: 1,
+    high: 0,
+    planted: false,
+  };
 
   constructor(options: AudioOptions = {}) {
     this.options = options;
@@ -148,6 +159,7 @@ export class AudioEngine {
       cues: new Cues(mixer, music),
       cave: new Cave(mixer, music),
       speech: new Speech(mixer),
+      heights: new Heights(mixer, music),
     };
     this.sources.attach(mixer);
     const loading = this.library.load(context.sampleRate).then(() => mixer.openRooms());
@@ -161,6 +173,10 @@ export class AudioEngine {
   }
 
   /** Sounds of the old cistern, once there is any sound at all. */
+  get heights(): Heights | undefined {
+    return this.core?.heights;
+  }
+
   get cave(): Cave | undefined {
     return this.core?.cave;
   }
@@ -227,6 +243,7 @@ export class AudioEngine {
     core.mixer.setOpenness(this.depth.inside > 0.5 ? 0.35 : state.openness);
     core.ambience.update(state, elapsed);
     core.cave.update(this.depth.inside, this.depth.ride, this.depth.awake, elapsed);
+    core.heights.update(this.journey, elapsed);
     this.sources.update(state, core.music.chord, elapsed);
   }
 
