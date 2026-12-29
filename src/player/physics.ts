@@ -422,6 +422,20 @@ export class Physics {
     );
   }
 
+  /** Distance to an upright wall in a direction, and how directly it is faced, from 0 to 1. */
+  wall(
+    { x, y, z }: { x: number; y: number; z: number },
+    dx: number,
+    dz: number,
+    max: number,
+  ): { far: number; nx: number; nz: number; facing: number } | null {
+    const ray = new Ray({ x, y, z }, { x: dx, y: 0, z: dz });
+    const hit = this.world.castRayAndGetNormal(ray, max, true, undefined, undefined, this.body);
+    if (!hit || Math.abs(hit.normal.y) > 0.35) return null;
+    const { x: nx, z: nz } = hit.normal;
+    return { far: hit.timeOfImpact, nx, nz, facing: -(nx * dx + nz * dz) };
+  }
+
   dispose(): void {
     this.world.free();
   }

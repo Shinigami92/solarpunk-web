@@ -78,6 +78,7 @@ export function createMapPainter(
   director: Director,
   yaw: number,
   wishes: MapWishes,
+  mark: () => Point | undefined,
 ): MapPainter {
   const ground = new OffscreenCanvas(GROUND, GROUND);
   const paint = ground.getContext('2d');
@@ -97,7 +98,7 @@ export function createMapPainter(
       const top = size / 2 + (drawn.z - view.z) * pixels - side / 2;
       context.drawImage(ground, left, top, side, side);
     }
-    drawCity(context, size, plan, streets, director, yaw, view, showWay, wishes);
+    drawCity(context, size, plan, streets, director, yaw, view, showWay, wishes, mark());
   };
 }
 
@@ -169,6 +170,7 @@ function drawCity(
   view: MapView,
   showWay: boolean,
   wishes: MapWishes,
+  mark: Point | undefined,
 ): void {
   const scale = (size * view.zoom) / (2 * VIEW);
   const atX = (x: number): number => (x - view.x) * scale + size / 2;
@@ -344,6 +346,29 @@ function drawCity(
     context.lineWidth = 2 * unit;
     context.strokeStyle = '#0c2224';
     context.stroke();
+  }
+
+  if (mark) {
+    // The player's own mark is a small flag. Its foot stands at the place.
+    context.save();
+    context.translate(atX(mark.x), atZ(mark.z));
+    context.scale(unit * 1.15, unit * 1.15);
+    context.lineJoin = 'round';
+    context.beginPath();
+    context.moveTo(0, 0);
+    context.lineTo(0, -22);
+    context.lineTo(14, -16.5);
+    context.lineTo(0, -11);
+    for (const [wide, style] of [
+      [5.5, '#0c2224'],
+      [2.4, '#ff9ad5'],
+    ] as const) {
+      context.lineWidth = wide;
+      context.strokeStyle = context.fillStyle = style;
+      context.stroke();
+      context.fill();
+    }
+    context.restore();
   }
 
   context.save();

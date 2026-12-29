@@ -20,6 +20,9 @@ const visited = props.game.visited();
 /** Place under the pointer that the player can travel to. */
 const aim = shallowRef<VisitedPlace>();
 let dragged = 0;
+/** The player's own mark, or null while the lessons lead the way. */
+const mark = shallowRef(props.game.ownMark());
+let marking = 0;
 
 let frame = 0;
 let settle = 0;
@@ -30,7 +33,7 @@ function draw(sharp: boolean): void {
   }
 }
 watch(
-  [view, size, () => settings.value.showWay],
+  [view, size, mark, () => settings.value.showWay],
   () => {
     window.cancelAnimationFrame(frame);
     window.clearTimeout(settle);
@@ -43,6 +46,7 @@ watch(
 onBeforeUnmount(() => {
   window.cancelAnimationFrame(frame);
   window.clearTimeout(settle);
+  window.clearTimeout(marking);
 });
 
 /** Metres that one pixel of the page covers. */
@@ -79,21 +83,47 @@ useEventListener(canvas, 'pointerdown', (event) => {
   dragged = 0;
 });
 
-function placeAt({ clientX, clientY }: MouseEvent): VisitedPlace | undefined {
+/** The place in the city under the pointer. */
+function groundAt({ clientX, clientY }: MouseEvent): { x: number; z: number } | undefined {
   const box = canvas.value?.getBoundingClientRect();
   if (!box) return undefined;
   const { x, z, zoom } = view.value;
   const step = metres(zoom);
-  const px = x + (clientX - box.left - box.width / 2) * step;
-  const pz = z + (clientY - box.top - box.height / 2) * step;
+  return {
+    x: x + (clientX - box.left - box.width / 2) * step,
+    z: z + (clientY - box.top - box.height / 2) * step,
+  };
+}
+
+function placeAt(event: MouseEvent): VisitedPlace | undefined {
+  const ground = groundAt(event);
+  if (!ground) return undefined;
+  const { x: px, z: pz } = ground;
+  const step = metres(view.value.zoom);
   const away = (place: VisitedPlace): number => Math.hypot(place.x - px, place.z - pz) / step;
   const near = visited.filter((place) => away(place) < 14);
   return near.toSorted((a, b) => away(a) - away(b))[0];
 }
 
+/** Sets the player's own mark, or takes it away with a click on it. */
+function toggleMark(place: { x: number; z: number }): void {
+  const old = mark.value;
+  const step = metres(view.value.zoom);
+  // The flag stands above its place.
+  const hit = old && Math.hypot(place.x - old.x, place.z - old.z + 9 * step) < 16 * step;
+  props.game.setMark(hit ? undefined : place);
+  mark.value = props.game.ownMark();
+}
+
 useEventListener(canvas, 'click', (event) => {
+  window.clearTimeout(marking);
+  if (dragged >= 6) return;
   const place = placeAt(event);
-  if (place && dragged < 6) emit('travel', place.id);
+  if (place) emit('travel', place.id);
+  const ground = groundAt(event);
+  if (place || !ground || mark.value === null || event.detail > 1) return;
+  // A second click soon after means a closer look, not a mark.
+  marking = window.setTimeout(() => toggleMark(ground), 260);
 });
 useEventListener(canvas, 'pointermove', (event) => {
   aim.value = placeAt(event);
@@ -142,6 +172,13 @@ useEventListener(window, 'keydown', ({ key, metaKey, ctrlKey }) => {
           skyscrapers with a lift. The whale marks the port of the airships.
         </p>
         <p>Scroll or pinch to zoom, drag to move.</p>
+        <p v-if="mark !== null">
+          {{
+            mark
+              ? 'The pink flag is your own mark. Click it to take it away.'
+              : 'Click any other place to set your own mark there.'
+          }}
+        </p>
         <p v-if="visited.length > 0" class="aim">
           {{ aim ? `Travel here: ${aim.name}` : 'Click a green dot to travel there.' }}
         </p>

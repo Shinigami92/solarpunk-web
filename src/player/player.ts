@@ -831,7 +831,8 @@ export class Player {
     const turn = Math.atan2(Math.sin(yaw - this.heading), Math.cos(yaw - this.heading));
     const agility = ride.turn / (1 + Math.abs(this.speed) * 0.05);
     const rate = clamp(turn * 5 - intent.moveX * 1.6, -agility, agility);
-    const grip = clamp(Math.abs(this.speed) / 1.5, 0, 1);
+    // Whoever starts right at a wall can still turn away from it.
+    const grip = clamp(Math.abs(this.speed) / 1.5, intent.moveZ === 0 ? 0 : 0.6, 1);
     this.heading += rate * grip * delta;
     this.lean = lerp(
       this.lean,
@@ -840,6 +841,7 @@ export class Player {
     );
     velocity.x = -Math.sin(this.heading) * this.speed;
     velocity.z = -Math.cos(this.heading) * this.speed;
+    this.clearWheel(delta, yaw);
     if (this.skills.has('leap') && this.wind(delta, intent)) return;
     if (this.jump(ride.hop * this.gift('spring', 1.2))) return;
     if (intent.jump && this.airTime > 0.2) {
@@ -847,6 +849,26 @@ export class Player {
       return;
     }
     velocity.y = Math.max(-50, velocity.y - walk.gravity * delta);
+  }
+
+  /** Keeps the front of the bicycle out of walls. It still slips along them. */
+  private clearWheel(delta: number, yaw: number): void {
+    const { velocity, position } = this;
+    // The bicycle is drawn in the direction of the view, which matters when it stands.
+    const way = Math.abs(this.speed) < 1.5 ? yaw : this.heading;
+    const [dx, dz] = [-Math.sin(way), -Math.cos(way)];
+    const eye = { x: position.x, y: position.y + 1, z: position.z };
+    const wall = this.physics.wall(eye, dx, dz, ride.length + 0.3 + Math.abs(this.speed) * delta);
+    if (!wall || wall.facing < 0.1) return;
+    // Measured at a right angle to the wall. Whoever rides along it needs less room.
+    const room = (wall.far - ride.length) * wall.facing;
+    const into = -(velocity.x * wall.nx + velocity.z * wall.nz);
+    const most = Math.max(-1.6, room * 7);
+    if (into <= most) return;
+    velocity.x += wall.nx * (into - most);
+    velocity.z += wall.nz * (into - most);
+    // A wall right ahead stops the wheels, and one at the side only slows them down.
+    this.speed *= Math.exp(-delta * (wall.facing > 0.8 ? 12 : 2.5 * wall.facing));
   }
 
   /** Winds the bicycle up while the key for jumping is held. True when it leaps. */

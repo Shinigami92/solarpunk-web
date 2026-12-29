@@ -47,7 +47,16 @@ export const CONFIG = {
       eye: 0.62,
     },
   },
-  ride: { speed: 10, sprint: 15, acceleration: 6, brake: 14, drag: 0.35, turn: 2.6, hop: 5.2 },
+  ride: {
+    speed: 10,
+    sprint: 15,
+    acceleration: 6,
+    brake: 14,
+    drag: 0.35,
+    turn: 2.6,
+    hop: 5.2,
+    length: 1.05,
+  },
   glide: {
     launch: 9,
     min: 6,

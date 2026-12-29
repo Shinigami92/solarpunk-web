@@ -8,6 +8,8 @@ const FAN = 0.46;
 const REACH = 2.3;
 /** Seconds between two notes when Noor plays. */
 const BEAT = 0.62;
+/** Colours of the bells, from the lowest to the highest. */
+const NAMES = ['red', 'yellow', 'green', 'blue', 'violet'] as const;
 
 /** Short tunes from the lowest bell to the highest. They end where one likes to end. */
 const TUNES: readonly (readonly (readonly number[])[])[] = [
@@ -54,6 +56,8 @@ export class Tune implements Task {
   private wait = 1.6;
   private phase: 'plays' | 'listens' = 'plays';
   private aim: number | undefined;
+  /** The player has turned to the bells. The first tune waits for that. */
+  private ready = false;
 
   constructor(bells: readonly Spot[], stage: Stage, seed: number) {
     this.bells = bells;
@@ -63,6 +67,7 @@ export class Tune implements Task {
   }
 
   get text(): string {
+    if (!this.ready) return 'Turn around to the glass bells, then the tune begins.';
     return this.phase === 'plays'
       ? 'Listen, and watch which bells light up.'
       : 'Your turn. Play the same tune.';
@@ -80,6 +85,10 @@ export class Tune implements Task {
     this.glow.forEach((glow, i) => (this.glow[i] = Math.max(0, glow - delta * 1.7)));
     this.aim = undefined;
     this.prompt = '';
+    if (!this.ready) {
+      this.ready = this.facing(this.bells[(BELLS - 1) / 2]!, body) > 0.75;
+      return 'going';
+    }
     this.wait -= delta;
     if (this.phase === 'plays') {
       if (this.wait > 0) return 'going';
@@ -93,21 +102,25 @@ export class Tune implements Task {
       if (this.wait > 0) return 'going';
       if (this.round === this.tunes.length - 1) return 'done';
       this.round++;
-      this.replay(0.6);
+      // Time to step back, so that all bells can be seen.
+      this.replay(2);
       return 'going';
     }
     let best = -Infinity;
     this.bells.forEach((bell, i) => {
       const away = far(bell, body);
       if (away > REACH || Math.abs(bell.y - body.y) > 2) return;
-      const [dx, dz] = [bell.x - body.x, bell.z - body.z];
-      const facing = -(dx * Math.sin(body.yaw) + dz * Math.cos(body.yaw)) / Math.max(away, 0.2);
-      const fit = facing * 3 - away;
-      if (facing < 0.3 || fit < best) return;
+      const facing = this.facing(bell, body);
+      // Whoever looks at a bell means that one, even if another one is closer.
+      const fit = facing * 14 - away;
+      if (facing < 0.5 || fit < best) return;
       best = fit;
       this.aim = i;
-      this.prompt = 'Touch the bell';
     });
+    if (this.aim !== undefined) {
+      this.prompt = `Ring the ${NAMES[this.aim]!} bell`;
+      this.glow[this.aim] = Math.max(this.glow[this.aim]!, 0.22);
+    }
     return 'going';
   }
 
@@ -130,6 +143,12 @@ export class Tune implements Task {
 
   help(): void {
     if (this.phase === 'listens' && this.played < this.tune.length) this.replay(0.4);
+  }
+
+  /** 1 for somebody who looks straight at a bell, and -1 if it stands behind them. */
+  private facing(bell: Spot, body: Body): number {
+    const [dx, dz] = [bell.x - body.x, bell.z - body.z];
+    return -(dx * Math.sin(body.yaw) + dz * Math.cos(body.yaw)) / Math.max(Math.hypot(dx, dz), 0.2);
   }
 
   private replay(wait: number): void {

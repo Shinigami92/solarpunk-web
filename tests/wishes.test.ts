@@ -131,9 +131,15 @@ describe('neighbours with a wish', () => {
         z: z + (dz / far) * 1.2,
         yaw: Math.atan2(dx, dz),
       });
-      expect(tune.prompt).not.toBe('');
+      expect(tune.prompt).toMatch(/^Ring the .* bell$/);
       expect(tune.use()).toBe(true);
     };
+    // The bells stand behind somebody who talks to Noor, so the first tune waits.
+    const { x, y, z, yaw } = wishes.of('noor');
+    const place = { x: x + Math.sin(yaw) * 1.5, y, z: z + Math.cos(yaw) * 1.5 };
+    for (let i = 0; i < 300; i++) step({ ...place, yaw });
+    expect(tune.text).toMatch(/^Turn around/);
+    step({ ...place, yaw: yaw + Math.PI });
     const listen = (): void => {
       for (let i = 0; i < 900 && !tune.text.startsWith('Your turn'); i++) step();
       expect(tune.text).toMatch(/^Your turn/);
@@ -147,6 +153,21 @@ describe('neighbours with a wish', () => {
       step({}, 1);
     }
     expect(log.at(-1)).toBe('granted tune true');
+  });
+
+  it('rings the bell that the player looks at, not the closest one', () => {
+    const { wishes, step, log } = begin('noor');
+    const tune = wishes.task as Tune;
+    const noor = wishes.of('noor');
+    step({ x: noor.x, y: noor.y, z: noor.z, yaw: noor.yaw + Math.PI });
+    for (let i = 0; i < 900 && !tune.text.startsWith('Your turn'); i++) step();
+    const [near, meant] = [wishes.bells[3]!, wishes.bells[4]!];
+    // One metre in front of the blue bell
+    const x = near.x + (noor.x - near.x) * 0.3;
+    const z = near.z + (noor.z - near.z) * 0.3;
+    step({ x, y: near.y, z, yaw: Math.atan2(x - meant.x, z - meant.z) });
+    expect(tune.prompt).toBe('Ring the violet bell');
+    expect(log).not.toContain('wrong');
   });
 
   it('keeps soup in the bowl for somebody who moves gently, but not for a hurry', () => {

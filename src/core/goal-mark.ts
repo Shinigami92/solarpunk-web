@@ -10,6 +10,7 @@ export function goalMark(
   camera: PerspectiveCamera,
   goal: { x: number; y: number; z: number } | undefined,
   feet: number,
+  own = false,
 ): GoalMark | undefined {
   if (!goal) return undefined;
   const distance = Math.hypot(goal.x - camera.position.x, goal.z - camera.position.z);
@@ -29,5 +30,5 @@ export function goalMark(
     x *= scale;
     y *= scale;
   }
-  return { x, y, visible, distance: Math.hypot(distance, goal.y - feet) };
+  return { x, y, visible, distance: Math.hypot(distance, goal.y - feet), own };
 }

@@ -25,6 +25,7 @@ const NAMES = {
   tram: 'Tram stop',
   riddle: 'Light garden',
   goal: 'Your next step',
+  mark: 'Your mark',
   wish: 'Somebody with a wish',
 };
 const KINDS = Object.keys(NAMES) as (keyof typeof NAMES)[];
@@ -59,6 +60,7 @@ onMounted(() => {
     if (!goal) return;
     element.style.transform = `translate(${goal.x * 50}vw, ${-goal.y * 50}vh) translate(-50%, -50%)`;
     element.classList.toggle('marker--away', !goal.visible);
+    element.classList.toggle('marker--own', goal.own === true);
     element.style.setProperty('--turn', `${Math.atan2(goal.x, goal.y)}rad`);
     const text = `${Math.round(goal.distance)} m`;
     const label = element.lastElementChild!;

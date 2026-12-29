@@ -81,6 +81,22 @@ describe('player', () => {
     expect(peak(false)).toBeLessThan(peak(true) * 0.75);
   });
 
+  it('keeps the bicycle out of walls, but lets it slip along them', () => {
+    const [x, z] = [-300, 12];
+    const y = plan.height.sample(x, z);
+    const wall = physics.addMover(ColliderDesc.cuboid(0.2, 3, 60).setTranslation(x - 12, y + 2, z));
+    const far = (player: Player): number => player.position.x - (x - 11.8);
+    const player = spawn(x, z);
+    for (let i = 0; i < 300; i++)
+      player.step(STEP, intent({ moveZ: 1, bicycle: i === 0 }), Math.PI / 2, 0);
+    expect(far(player)).toBeGreaterThan(0.95);
+    expect(far(player)).toBeLessThan(1.3);
+    const from = player.position.z;
+    for (let i = 0; i < 180; i++) player.step(STEP, intent({ moveZ: 1 }), Math.PI / 6, 0);
+    expect(from - player.position.z).toBeGreaterThan(6);
+    wall.setTranslation({ x, y: -500, z });
+  });
+
   it('rides faster than it runs', () => {
     expect(fastest(false)).toBeCloseTo(7.6, 0);
     expect(fastest(true)).toBeGreaterThan(11);

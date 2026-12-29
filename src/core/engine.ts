@@ -632,6 +632,8 @@ export async function createGame(
   scene.add(lilyView.group);
   /** The place that the compass points at, and the light that runs there. */
   let aim: { x: number; y: number; z: number } | undefined;
+  /** A place that the player has marked on the map. */
+  let mark: { x: number; y: number; z: number } | undefined;
   const lead = new Lead(new Ways(city.plan), city.plan);
   const leadLight = new LeadLight();
   scene.add(leadLight.group);
@@ -1196,16 +1198,26 @@ export async function createGame(
     const apart = cistern.inside || harbour.inside;
     const wish = apart || !lessons.finished ? undefined : wishes.task;
     const call = apart || wish ? undefined : harbour.invitation;
+    const own = apart || wish || !lessons.finished ? undefined : mark;
+    if (own && Math.hypot(own.x - player.position.x, own.z - player.position.z) < 9) {
+      mark = undefined;
+      sound.audio.uiClick();
+      toast('Your mark', 'You are there.');
+    }
     const goal = apart
       ? harbour.goal
-      : wish
-        ? wish.goal
-        : (director.goal ?? (director.objective ? undefined : call?.place));
+      : own
+        ? own
+        : wish
+          ? wish.goal
+          : (director.goal ?? (director.objective ? undefined : call?.place));
     aim = goal;
     const { x: px, y: py, z: pz } = player.position;
     // One goal is enough while the player learns.
     const hints: { kind: string; x: number; z: number; distance: number }[] = [
-      ...(goal ? [{ kind: 'goal', ...goal, distance: Math.hypot(goal.x - px, goal.z - pz) }] : []),
+      ...(goal
+        ? [{ kind: own ? 'mark' : 'goal', ...goal, distance: Math.hypot(goal.x - px, goal.z - pz) }]
+        : []),
       // One goal is enough while the player learns.
       ...(lessons.finished && !apart
         ? director.hints().filter(({ x, z }) => !goal || Math.hypot(x - goal.x, z - goal.z) > 1)
@@ -1216,7 +1228,11 @@ export async function createGame(
       const angle = input.yaw - Math.atan2(px - x, pz - z);
       return { kind, distance, bearing: Math.atan2(Math.sin(angle), Math.cos(angle)) };
     });
-    events.emit('compass', { yaw: input.yaw, marks, goal: goalMark(camera, goal, py) });
+    events.emit('compass', {
+      yaw: input.yaw,
+      marks,
+      goal: goalMark(camera, goal, py, own !== undefined),
+    });
     if (now - hudAt < 100) return;
     hudAt = now;
     const { progress } = director;
@@ -1869,7 +1885,13 @@ export async function createGame(
       rig.fov = fov;
       rig.reducedMotion = reducedMotion;
     },
-    openMap: () => createMapPainter(city.plan, director, input.yaw, neighbourhood.forMap),
+    openMap: () =>
+      createMapPainter(city.plan, director, input.yaw, neighbourhood.forMap, () => mark),
+    setMark(place) {
+      mark = place && { ...place, y: Math.max(0, city.plan.height.sample(place.x, place.z)) };
+      sound.audio.uiClick();
+    },
+    ownMark: () => (lessonsOver() ? mark : null),
     skills: () => ({
       crystals: director.progress.crystals,
       taken: [...director.progress.skills],
@@ -1948,6 +1970,7 @@ export async function createGame(
       day.reset();
       gridPower.value = power = talks = 0;
       wishes.stop();
+      mark = undefined;
       lily.stop();
       lead.stop();
       passenger = false;

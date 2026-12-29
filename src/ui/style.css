@@ -485,13 +485,17 @@ kbd {
   opacity: var(--clear, 1);
 }
 /* While one goal leads the way, everything else steps back. */
-.compass:not(.compass--free) .mark:not(.mark--goal) {
+.compass:not(.compass--free) .mark:not(.mark--goal, .mark--mark) {
   opacity: calc(var(--clear, 1) * 0.72);
 }
-.mark--goal {
+.mark--goal,
+.mark--mark {
   z-index: 1;
   color: var(--amber);
   scale: 1.18;
+}
+.mark--mark {
+  color: #ff9ad5;
 }
 .point {
   top: -1rem;
@@ -1067,6 +1071,10 @@ aside.letter {
   stroke: rgb(var(--night) / 80%);
   stroke-width: 1.4;
   filter: drop-shadow(0 0 0.5rem rgb(255 200 107 / 70%));
+}
+.marker--own svg {
+  fill: #ff9ad5;
+  filter: drop-shadow(0 0 0.5rem rgb(255 154 213 / 70%));
 }
 .marker--quiet svg {
   width: 1.4rem;

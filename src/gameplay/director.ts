@@ -1136,10 +1136,15 @@ export class Director {
     const { x, y, z } = this.player.position;
     const flying = this.player.mode === 'glide';
     if (!flying && y - this.plan.height.sample(x, z) <= 20) return this.awakeLifts();
-    return this.rings.filter(
+    const open = this.rings.filter(
       (ring) =>
         !this.progress.rings.has(ring.id) && ring.y < y + (flying ? 3 : 8) && ring.y > y - 60,
     );
+    if (!flying) return open;
+    // Nobody turns around for a missed ring, because that costs too much height.
+    const { x: vx, z: vz } = this.player.velocity;
+    const ahead = open.filter((ring) => (ring.x - x) * vx + (ring.z - z) * vz > 0);
+    return ahead.length > 0 ? ahead : open;
   }
 
   private placesFor(kind: GoalKind): Spot[] {

@@ -83,6 +83,8 @@ export interface GoalMark {
   /** False behind the player or outside of the picture. Then `x` and `y` lie on the edge. */
   visible: boolean;
   distance: number;
+  /** The player has set this mark on the map. */
+  own?: boolean;
 }
 
 /** A light garden from above. Cells count from 0, north is up. */
@@ -285,6 +287,10 @@ export interface GameCommands {
   apply(settings: Settings): void;
   /** The city as the player knows it at this moment. */
   openMap(): MapPainter;
+  /** Sets the player's own mark on the map, or takes it away. */
+  setMark(place: { x: number; z: number } | undefined): void;
+  /** The player's own mark. `null` while the lessons decide where to go. */
+  ownMark(): { x: number; z: number } | undefined | null;
   /** Restored sites and blooming flowers. The player can go back to them at any time. */
   visited(): VisitedPlace[];
   skills(): SkillState;
