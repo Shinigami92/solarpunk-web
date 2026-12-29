@@ -199,11 +199,13 @@ class Finder {
 /** Messenger drones that wait at the side of the streets and lead whoever asks to a hidden seed. */
 export class Couriers {
   readonly drones: readonly Courier[];
+  /** Jun's drone, which flies races. Whoever holds the race moves it. */
+  readonly racer: Courier;
   private readonly minds: Mind[];
   private readonly surface: Surface;
   private readonly finder: Finder;
 
-  constructor(plan: CityPlan, free: FreeSpace) {
+  constructor(plan: CityPlan, free: FreeSpace, racer: Point = { x: 0, y: -100, z: 0 }) {
     this.surface = new Surface(plan);
     this.finder = new Finder(plan, free);
     const rng = new Random(6113);
@@ -223,7 +225,16 @@ export class Couriers {
       blink: rng.range(1, 5),
       cheer: 0,
     }));
-    this.drones = this.minds.map(({ drone }) => drone);
+    this.racer = {
+      ...racer,
+      yaw: 0,
+      pitch: 0,
+      roll: 0,
+      eyes: 1,
+      glow: 1,
+      state: 'leads',
+    };
+    this.drones = [...this.minds.map(({ drone }) => drone), this.racer];
   }
 
   /** Free places beside the streets, all over the city. */
@@ -278,20 +289,26 @@ export class Couriers {
       .toSorted((a, b) => a.far - b.far)
       .slice(0, 6);
     for (const { goal } of near) {
-      const way = this.finder.find(drone, goal);
-      if (!way) continue;
-      const path = this.smooth(drone, way, goal);
-      const run = [0];
-      for (let i = 1; i < path.length; i++)
-        run.push(
-          run[i - 1]! + Math.hypot(path[i]!.x - path[i - 1]!.x, path[i]!.z - path[i - 1]!.z),
-        );
-      if (run.at(-1)! > LONGEST) continue;
-      mind.trip = { goal, path, run, at: 0, speed: 0, lost: 0 };
+      const way = this.wayTo(drone, goal);
+      if (!way || way.run.at(-1)! > LONGEST) continue;
+      mind.trip = { goal, ...way, at: 0, speed: 0, lost: 0 };
       drone.state = 'leads';
       return true;
     }
     return false;
+  }
+
+  /** Shortest way through the streets, with the metres up to each of its points. */
+  wayTo(from: Point, to: Point): { path: Point[]; run: number[] } | undefined {
+    const way = this.finder.find(from, to);
+    if (!way) return undefined;
+    const path = this.smooth(from, way, to);
+    const run = [0];
+    for (let i = 1; i < path.length; i++) {
+      const [a, b] = [path[i - 1]!, path[i]!];
+      run.push(run[i - 1]! + Math.hypot(b.x - a.x, b.z - a.z));
+    }
+    return { path, run };
   }
 
   private smooth(drone: Point, way: { x: number; z: number }[], goal: Point): Point[] {

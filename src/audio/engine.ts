@@ -5,6 +5,7 @@ import { Cues, type ControlKind } from './cues.ts';
 import { SoundLibrary } from './library.ts';
 import { Mixer, type Place } from './mixer.ts';
 import { Music } from './music.ts';
+import { playWish, type WishSound } from './wishes.ts';
 import { Sources, type SourceHandle, type SourceKind } from './sources.ts';
 
 export type { ControlKind } from './cues.ts';
@@ -372,6 +373,11 @@ export class AudioEngine {
       near: 8,
       priority: 2,
     });
+  }
+
+  /** Sounds of the neighbours and their wishes. */
+  wish(kind: WishSound, place?: Place, value = 0): void {
+    if (this.core) playWish(this.core.mixer, kind, place, value);
   }
 
   // Goals

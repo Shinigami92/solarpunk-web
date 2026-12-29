@@ -37,7 +37,14 @@ export interface HudState {
   climbed: number;
   /** The next thing worth doing. */
   objective:
-    | { title: string; text: string; goal?: string; stays?: boolean; help?: boolean }
+    | {
+        title: string;
+        text: string;
+        goal?: string;
+        stays?: boolean;
+        help?: boolean;
+        state?: string;
+      }
     | undefined;
   /** What the player learns at this moment. */
   lesson: LessonCard | undefined;

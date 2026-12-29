@@ -57,8 +57,27 @@ export function clampView({ x, z, zoom }: MapView): MapView {
   };
 }
 
+/** What the neighbours add to the map. */
+export interface MapWishes {
+  /** Those who hope for help and whom the player has seen. */
+  friends: readonly Point[];
+  /** Whether a wish decides about the golden mark, and where that is. */
+  active: boolean;
+  goal: Point | undefined;
+}
+
+interface Point {
+  x: number;
+  z: number;
+}
+
 /** The city like a glowing model, from above. */
-export function createMapPainter(plan: CityPlan, director: Director, yaw: number): MapPainter {
+export function createMapPainter(
+  plan: CityPlan,
+  director: Director,
+  yaw: number,
+  wishes: MapWishes,
+): MapPainter {
   const ground = new OffscreenCanvas(GROUND, GROUND);
   const paint = ground.getContext('2d');
   let drawn: MapView | undefined;
@@ -76,7 +95,7 @@ export function createMapPainter(plan: CityPlan, director: Director, yaw: number
       const top = size / 2 + (drawn.z - view.z) * pixels - side / 2;
       context.drawImage(ground, left, top, side, side);
     }
-    drawCity(context, size, plan, director, yaw, view, showWay);
+    drawCity(context, size, plan, director, yaw, view, showWay, wishes);
   };
 }
 
@@ -88,6 +107,7 @@ function drawCity(
   yaw: number,
   view: MapView,
   showWay: boolean,
+  wishes: MapWishes,
 ): void {
   const scale = (size * view.zoom) / (2 * VIEW);
   const atX = (x: number): number => (x - view.x) * scale + size / 2;
@@ -130,7 +150,8 @@ function drawCity(
     context.restore();
   }
 
-  const { goals, progress, player, goal } = director.forMap();
+  const { goals, progress, player, goal: next } = director.forMap();
+  const goal = wishes.active ? wishes.goal : next;
   if (showWay) {
     context.lineCap = context.lineJoin = 'round';
     const legs = progress.journey.legs();
@@ -183,6 +204,26 @@ function drawCity(
     context.fillStyle = done ? '#4fe0a0' : '#8fe6ff';
     context.fill();
     context.stroke();
+  }
+
+  // Hearts for neighbours with a wish
+  context.fillStyle = '#ff7d6b';
+  for (const { x, z } of wishes.friends) {
+    context.save();
+    context.translate(atX(x), atZ(z));
+    context.scale(unit * 0.95, unit * 0.95);
+    context.beginPath();
+    context.moveTo(0, 8);
+    context.bezierCurveTo(-12, -1, -8, -9, -3.6, -8);
+    context.bezierCurveTo(-1.6, -7.6, -0.4, -6, 0, -4.6);
+    context.bezierCurveTo(0.4, -6, 1.6, -7.6, 3.6, -8);
+    context.bezierCurveTo(8, -9, 12, -1, 0, 8);
+    context.closePath();
+    context.fill();
+    context.lineWidth = 1.6;
+    context.strokeStyle = '#fffdf6';
+    context.stroke();
+    context.restore();
   }
 
   // A small whale at the port of the airships

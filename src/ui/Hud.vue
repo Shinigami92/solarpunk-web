@@ -24,6 +24,7 @@ const NAMES = {
   tram: 'Tram stop',
   riddle: 'Light garden',
   goal: 'Your next step',
+  wish: 'Somebody with a wish',
 };
 const KINDS = Object.keys(NAMES) as (keyof typeof NAMES)[];
 /** Half of the horizontal angle that the compass shows. */
@@ -117,6 +118,7 @@ const task = computed(() => {
     text: solved ? '' : `${goal} ${hint}`,
     goal: undefined,
     stays: true,
+    state: undefined,
     help: helps,
   };
 });
@@ -172,7 +174,7 @@ const bloom = computed(() =>
     </div>
     <Transition name="objective" mode="out-in">
       <div v-if="state && task" :key="task.title" class="objective">
-        <strong>{{ task.title }}</strong>
+        <strong>{{ task.title }} <i v-if="task.state">{{ task.state }}</i></strong>
         <span :class="{ gone: !explained }">{{ task.text }}</span>
         <small v-if="task.help"><kbd>{{ keysOf(state.device, 'hint')[0] }}</kbd> Hint</small>
       </div>

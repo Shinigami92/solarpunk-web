@@ -17,6 +17,7 @@ import { LESSONS, NOTHING, type Gear, type LessonSave, type Since } from './less
 import { FIRST_CITY, follow, pointsOf } from './moved.ts';
 import type { GardenSave } from './riddles.ts';
 import { costOf, isSkill, offer, type SkillId } from './skills.ts';
+import { WISHES, type WishId } from './wishes/index.ts';
 
 export type Ability = 'sense' | 'updrafts' | 'vines' | 'lifts' | 'tram';
 
@@ -60,6 +61,8 @@ export interface SaveData {
   cards?: string[];
   /** The hall below the water channel. Older saves don't have it. */
   cistern?: CisternSave;
+  /** Neighbours whose wish came true. */
+  wishes?: string[];
   lessons?: LessonSave;
   /** The way through the city, see `Journey`. */
   journey?: number[];
@@ -159,6 +162,7 @@ export class Progress {
   /** Motifs of the postcards that were taken. */
   readonly cards = new Set<MotifId>();
   cistern: CisternSave = { solved: false, stones: [] };
+  readonly wishes = new Set<WishId>();
   lessons: LessonSave = { step: 0, since: NOTHING };
   readonly journey = new Journey();
   position: SaveData['position'] = null;
@@ -170,8 +174,9 @@ export class Progress {
 
   /** Seeds in the bag. */
   get carried(): number {
-    const gifts = this.thanks + this.cards.size + (this.cistern.solved ? HALL_SEEDS : 0);
-    return this.seeds.size + this.grown + gifts - this.hearts.size;
+    const gifts = this.thanks + this.cards.size + this.wishes.size;
+    const hall = this.cistern.solved ? HALL_SEEDS : 0;
+    return this.seeds.size + this.grown + gifts + hall - this.hearts.size;
   }
 
   /** Sun drops that a seed needs. */
@@ -254,6 +259,7 @@ export class Progress {
     this.puzzles = undefined;
     this.gardens = {};
     this.cistern = { solved: false, stones: [] };
+    this.wishes.clear();
     this.lessons = { step: 0, since: NOTHING };
     this.journey.clear();
     this.position = null;
@@ -281,6 +287,7 @@ export class Progress {
       gear: [...this.gear],
       cards: [...this.cards],
       cistern: this.cistern,
+      wishes: [...this.wishes],
       lessons: this.lessons,
       journey: this.journey.save(),
       finale: this.finale,
@@ -318,6 +325,7 @@ export class Progress {
         if (isMotif(card)) this.cards.add(card);
       }
       this.cistern = cisternState(data.cistern);
+      for (const { id } of WISHES) if (data.wishes?.includes(id)) this.wishes.add(id);
       for (const seed of follow(read('seeds'), seeds)) this.seeds.add(seed);
       for (const drop of numbers(data.drops, 20000)) this.drops.add(drop);
       for (const heart of follow(read('hearts'), hearts)) {

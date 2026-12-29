@@ -1,0 +1,102 @@
+import type { CityPlan } from '../plan/plan.ts';
+import { START } from '../plan/layout.ts';
+import { hash, Random } from '../random.ts';
+import type { Look } from './actors.ts';
+import { createLook, has, wearing } from './people.ts';
+import type { FreeSpace } from './places.ts';
+
+export type NeighbourId = 'tilda' | 'noor' | 'oskar' | 'ilse' | 'jun' | 'ada' | 'lea' | 'emil';
+
+/** Somebody with a name who always stands at the same place and has a small wish. */
+export interface Neighbour {
+  id: NeighbourId;
+  name: string;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  look: Look;
+  /** The free space in front of somebody who stands at its edge. */
+  middle?: { x: number; y: number; z: number };
+}
+
+interface Spec {
+  id: NeighbourId;
+  name: string;
+  /** The place is searched from here outwards. */
+  near: readonly [x: number, z: number];
+  /** Free space around the place. */
+  room: number;
+  /** All of the free space lies on paving, as in the middle of a square. */
+  open?: boolean;
+  /** Stands so far away from the middle of the free space, and looks at it. */
+  edge?: number;
+  fits(look: Look): boolean;
+}
+
+const grown = (look: Look): boolean => look.scale > 0.9 && look.stoop === 0;
+const old = (look: Look): boolean => look.stoop > 0;
+
+/** New ones only at the end, so that nobody gets another face. */
+const SPECS: readonly Spec[] = [
+  {
+    id: 'tilda',
+    name: 'Tilda',
+    near: [START.x - 2, START.z - 16],
+    room: 1.1,
+    fits: ({ scale }) => scale < 0.8,
+  },
+  { id: 'noor', name: 'Noor', near: [6.5, 24.5], room: 4.4, open: true, fits: grown },
+  { id: 'oskar', name: 'Oskar', near: [400, 246], room: 1, fits: grown },
+  { id: 'ilse', name: 'Ilse', near: [560, 400], room: 1, fits: old },
+  { id: 'jun', name: 'Jun', near: [-418, -572], room: 1.4, fits: grown },
+  { id: 'ada', name: 'Ada', near: [-200, 348], room: 1, fits: old },
+  { id: 'lea', name: 'Lea', near: [40, 498], room: 6.5, open: true, edge: 6, fits: grown },
+  { id: 'emil', name: 'Emil', near: [-58, 60], room: 1.2, fits: (look) => has(look, 'chair') },
+];
+
+function lookFor(spec: Spec, seed: number): Look {
+  const rng = new Random(seed);
+  for (let i = 0; i < 4000; i++) {
+    // Only somebody who walks can be a child.
+    const look = createLook(rng, 'walk');
+    if (spec.fits(look) && (spec.id === 'emil' || !has(look, 'chair'))) return look;
+  }
+  throw new Error(`Nobody looks like ${spec.name}.`);
+}
+
+/** Finds a place for each of them, and keeps everybody else away from it. */
+export function planNeighbours(plan: CityPlan, free: FreeSpace): Neighbour[] {
+  const { height, streetEdge } = plan;
+  return SPECS.map((spec) => {
+    const fits = (x: number, z: number): boolean => {
+      const edge = streetEdge.sample(x, z);
+      // Only on paving, because nothing here knows where trees and bushes grow.
+      const place = spec.open ? edge < -spec.room : edge < -0.7 && edge > -1.7;
+      return place && free.isFree(x, z, spec.room) && free.slope(x, z) < 0.06;
+    };
+    for (let ring = 0; ring < 60; ring++) {
+      const count = Math.max(1, ring * 5);
+      for (let k = 0; k < count; k++) {
+        const a = (k / count) * Math.PI * 2 + ring;
+        const x = spec.near[0] + Math.cos(a) * ring * 1.3;
+        const z = spec.near[1] + Math.sin(a) * ring * 1.3;
+        if (!fits(x, z)) continue;
+        free.take(x, z, spec.room + 0.6);
+        // They look to the street, because somebody may come by.
+        const step = 3;
+        const dx = streetEdge.sample(x + step, z) - streetEdge.sample(x - step, z);
+        const dz = streetEdge.sample(x, z + step) - streetEdge.sample(x, z - step);
+        const look = lookFor(spec, hash(SPECS.indexOf(spec), 9191));
+        look.wears &= ~wearing('parasol', 'basket');
+        const { id, name, edge } = spec;
+        const yaw = Math.atan2(-dx, -dz);
+        if (!edge) return { id, name, x, y: height.sample(x, z), z, yaw, look };
+        const [px, pz] = [x - Math.sin(yaw) * edge, z - Math.cos(yaw) * edge];
+        const middle = { x, y: height.sample(x, z), z };
+        return { id, name, x: px, y: height.sample(px, pz), z: pz, yaw, look, middle };
+      }
+    }
+    throw new Error(`There is no place for ${spec.name}.`);
+  });
+}

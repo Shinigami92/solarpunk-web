@@ -94,6 +94,8 @@ export class CityLife {
   /** Drones that lead the player to seeds. */
   readonly couriers: Couriers;
   private readonly courierView: CourierView;
+  /** Where nothing stands yet, for whoever wants to add something. */
+  readonly free: FreeSpace;
   /** Whether a seed has been found. Set by the game. */
   found: (seed: number) => boolean = () => false;
   private readonly eye = { x: 0, y: 0, z: 0 };
@@ -145,6 +147,7 @@ export class CityLife {
     this.shoals = new Shoals(plan, amount);
     this.fish = new FishView(this.shoals);
     this.couriers = new Couriers(plan, free);
+    this.free = free;
     this.courierView = new CourierView(this.couriers, dusk);
     this.group.add(
       this.people.group,

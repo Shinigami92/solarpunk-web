@@ -21,7 +21,7 @@ Collect glowing seeds and plant them in the sleeping stone flowers. Each one bri
 
 Five sites wait for somebody who solves their riddles: solar array, wind turbine, rooftop garden, water channel and tram stop. Each one gives the city, and you, something new. Three gardens of light have 36 more riddles, and below the water channel sleeps something older than the city.
 
-In between you can fly through rings, take the lifts to the sky gardens, dive in the river, travel with trams and airships, follow messenger drones, talk to people, read the letters of the last gardener, and collect postcards in photo mode.
+In between you can fly through rings, take the lifts to the sky gardens, dive in the river, travel with trams and airships, follow messenger drones, help neighbours with their small wishes, talk to people, read the letters of the last gardener, and collect postcards in photo mode.
 
 | Key               | Action                                        |
 | ----------------- | --------------------------------------------- |

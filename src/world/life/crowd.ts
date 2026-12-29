@@ -8,6 +8,7 @@ import { districtAt } from '../plan/streets.ts';
 import { clamp, hash, Random, smoothstep } from '../random.ts';
 import type { Actors, Look } from './actors.ts';
 import { createLook, has, wearing, type Role } from './people.ts';
+import { planNeighbours, type Neighbour } from './neighbours.ts';
 import { FreeSpace } from './places.ts';
 import { CHAIR_STRIDE, clip, STRIDE } from './poses.ts';
 import { emptySample, RoutePlanner, sampleRoute, type Route } from './routes.ts';
@@ -62,6 +63,8 @@ export interface Resident {
   /** Grows from 0 to 1 when somebody appears. */
   shown: number;
   seed: number;
+  /** Id of somebody with a name. */
+  neighbour?: string;
 }
 
 export interface Point {
@@ -113,6 +116,10 @@ function steepest({ y, step }: Route): number {
 /** Where people live, walk and rest. Only those near the player are simulated in detail. */
 export class Crowd {
   readonly residents: Resident[] = [];
+  /** Those with a name and a wish. */
+  readonly neighbours: readonly Neighbour[];
+  /** Children who play hide and seek. They only exist while somebody plays with them. */
+  private readonly children: Resident[] = [];
   /** Trams that people wait for. */
   hazards: readonly Hazard[] = [];
   private readonly active: Resident[] = [];
@@ -133,6 +140,7 @@ export class Crowd {
   ) {
     this.plan = plan;
     this.actors = actors;
+    this.neighbours = planNeighbours(plan, free);
     const rng = new Random(8808);
     const streets = pickStreets(plan, rng);
     this.addWalkers(rng, streets, planner, Math.round(1900 * amount));
@@ -143,6 +151,46 @@ export class Crowd {
     this.addSellers(new Random(5151), amount);
     this.addBeach(new Random(6262), amount);
     this.addBridges(new Random(7373), amount);
+    this.addNeighbours(new Random(8484));
+  }
+
+  private addNeighbours(rng: Random): void {
+    for (const { id, name, x, y, z, yaw, look } of this.neighbours) {
+      this.add(rng, 'stand', { x, y, z, yaw, look, rank: 0, seed: 0.3, neighbour: id });
+      if (name !== 'Tilda') continue;
+      while (this.children.length < 3) {
+        const child = createLook(rng, 'walk');
+        if (child.scale >= 0.8) continue;
+        child.wears &= ~wearing('chair', 'parasol', 'basket');
+        // Nobody is out with a rank above 1.
+        this.children.push(this.add(rng, 'tend', { look: child, rank: 2, seed: 0.1 }));
+      }
+    }
+  }
+
+  /** Children crouch at these places. Without any places they go home. */
+  hide(places: readonly Point[], from: { x: number; z: number } = { x: 0, z: 0 }): void {
+    this.children.forEach((child, i) => {
+      const place = places[i];
+      child.rank = place ? -1 : 2;
+      child.role = 'tend';
+      if (place)
+        Object.assign(child, place, {
+          // They peep in the direction of the one who counts.
+          yaw: Math.atan2(from.x - place.x, from.z - place.z),
+          turn: 0,
+          head: 0,
+        });
+    });
+  }
+
+  /** A child was found, jumps up and is happy. */
+  discover(index: number, { x, z }: { x: number; z: number }): void {
+    const child = this.children[index];
+    if (!child) return;
+    child.role = 'stand';
+    this.rejoice(child, x, z, 0);
+    child.joy = JOY_TIME;
   }
 
   private add(rng: Random, role: Role, place: Partial<Resident>): Resident {
@@ -590,7 +638,7 @@ export class Crowd {
     for (let i = active.length - 1; i >= 0; i--) {
       const r = active[i]!;
       const distance = Math.hypot(r.x - camera.x, r.z - camera.z);
-      if (distance > KEEP) {
+      if (distance > KEEP || (r.rank > 1 && distance > 12)) {
         this.actors.remove(r.slot);
         r.slot = -1;
         r.seen = this.time;
@@ -607,10 +655,13 @@ export class Crowd {
     let best: Resident | undefined;
     let nearest = TALK_REACH;
     for (const r of this.active) {
+      // Nobody else comes first when somebody with a name stands there as well.
+      if (best?.neighbour && !r.neighbour) continue;
       const dx = r.x - x;
       const dz = r.z - z;
       const gap = Math.hypot(dx, dz);
-      if (gap >= nearest || Math.abs(r.y - y) > 1.6 || r.shown < 1) continue;
+      const first = r.neighbour !== undefined && !best?.neighbour && gap < TALK_REACH;
+      if ((gap >= nearest && !first) || Math.abs(r.y - y) > 1.6 || r.shown < 1) continue;
       if (-Math.sin(yaw) * dx - Math.cos(yaw) * dz < gap * 0.8) continue;
       nearest = gap;
       best = r;

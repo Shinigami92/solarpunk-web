@@ -939,6 +939,36 @@ add('gull', FULL, 4, (random, rate) =>
   }),
 );
 
+add('giggle', HALF, 3, (random, rate) =>
+  tail(1.2, rate, (out) => {
+    // A child that tries to be quiet: short breaths of "hi", which sink and get softer.
+    const voice = random.range(0.92, 1.1);
+    const count = random.int(4, 6);
+    let at = 0.03;
+    for (let i = 0; i < count; i++) {
+      const t = i / count;
+      const base = (560 - t * 120 + random.range(-25, 25)) * voice;
+      const length = 0.085 + random.range(0, 0.02);
+      const loud = 0.95 - t * 0.55;
+      for (let k = 1; k <= 7; k++) {
+        const f = base * k;
+        // The two resonances of an "i"
+        const near = (centre: number, width: number): number =>
+          Math.exp(-(((f - centre * voice) / width) ** 2));
+        const level = loud * (near(520, 300) * 0.8 + near(2750, 620) * 0.42 + 0.05 / k);
+        const line: Point[] = [
+          [0, f * 0.9, 0],
+          [0.014, f * 1.05, level],
+          [length * 0.6, f, level * 0.7],
+          [length, f * 0.86, 0],
+        ];
+        whistle(out, rate, at, line, 0.12, 0.3);
+      }
+      at += length + 0.05 + t * 0.03 + random.range(0, 0.015);
+    }
+  }),
+);
+
 add('bird-tit', FULL, 3, (random, rate) =>
   tail(1.5, rate, (out) => {
     // Great tit: tea-cher, tea-cher, tea-cher.

@@ -1,3 +1,4 @@
+import type { Wishes } from '../gameplay/wishes/index.ts';
 import type { Scene } from 'three/webgpu';
 import type { Bird } from '../world/life/birds.ts';
 import type { Courier } from '../world/life/couriers.ts';
@@ -68,6 +69,7 @@ export interface DebugHost {
   critters(): readonly Critter[];
   couriers(): readonly Courier[];
   audio: AudioEngine;
+  wishes: Wishes;
   /** For measurements of single parts of the picture. */
   scene: Scene;
   /** Triangles of the last frame, with all shadows and passes. */
@@ -84,6 +86,7 @@ export function createDebugApi(host: DebugHost) {
   const { input, player, director } = host;
   const api = {
     scene: host.scene,
+    wishes: host.wishes,
     triangles: () => host.triangles(),
     start: () => host.start(),
     teleport(x: number, z: number, up = 0): void {

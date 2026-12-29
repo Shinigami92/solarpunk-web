@@ -81,6 +81,7 @@ import { BlossomSigns } from '../rendering/blossom-sign.ts';
 import { Emitter } from './events.ts';
 import { Soundscape } from './soundscape.ts';
 import { FixedStepper } from './loop.ts';
+import { bodyOf, Neighbourhood } from './wishes.ts';
 
 declare global {
   interface Window {
@@ -522,6 +523,22 @@ export async function createGame(
   });
   // The sky port is no part of a chunk, so its plants get a key that no chunk has.
   plants.setChunk(-1, life.port.plants);
+  const neighbourhood = new Neighbourhood({
+    plan: city.plan,
+    free: life.free,
+    crowd: life.crowd,
+    couriers: life.couriers,
+    progress: director.progress,
+    motion,
+    play: (kind, place, value) => sound.audio.wish(kind, place, value),
+    toast,
+    granted: (_, all) => {
+      director.save(input.yaw);
+      if (all) toast('A friend of the whole city', 'Everybody knows your name now.', true);
+    },
+  });
+  const { wishes } = neighbourhood;
+  scene.add(neighbourhood.things);
   life.birds.onScare = (place, count) => sound.audio.flutter(place, count);
   // Nobody walks through what carries the levers and wheels of the riddles.
   const solid = (id: SiteId, places: readonly { x: number; z: number }[], radius: number): void => {
@@ -978,7 +995,8 @@ export async function createGame(
   const publishHud = (now: number): void => {
     if (!running) return;
     const { lessons } = director;
-    const goal = cistern.inside ? undefined : director.goal;
+    const wish = cistern.inside || !lessons.finished ? undefined : wishes.task;
+    const goal = cistern.inside ? undefined : wish ? wish.goal : director.goal;
     const { x: px, y: py, z: pz } = player.position;
     // One goal is enough while the player learns.
     const hints: { kind: string; x: number; z: number; distance: number }[] = [
@@ -987,6 +1005,7 @@ export async function createGame(
       ...(lessons.finished && !cistern.inside
         ? director.hints().filter(({ x, z }) => !goal || Math.hypot(x - goal.x, z - goal.z) > 1)
         : []),
+      ...(lessons.finished && !cistern.inside ? neighbourhood.near(player.position) : []),
     ];
     const marks: CompassMark[] = hints.map(({ kind, x, z, distance }) => {
       const angle = input.yaw - Math.atan2(px - x, pz - z);
@@ -999,7 +1018,9 @@ export async function createGame(
     const cabin = carrier();
     const guide = cabin.inside ? cabin.prompt : director.prompt || cabin.prompt;
     const prompt =
-      guide || (courier ? 'Ask the drone for a seed' : resident?.talk === 0 ? 'Say hello' : '');
+      guide ||
+      wish?.prompt ||
+      (courier ? 'Ask the drone for a seed' : resident?.talk === 0 ? 'Say hello' : '');
     const passive =
       (guide === cabin.prompt && guide !== '' && !cabin.usable) ||
       (guide === director.prompt && !director.works);
@@ -1029,7 +1050,15 @@ export async function createGame(
         ? cistern.objective
         : riddle || !lessons.finished
           ? undefined
-          : director.objective,
+          : wish
+            ? {
+                title: wish.title,
+                text: wish.text,
+                state: wish.state,
+                stays: true,
+                help: wish.help !== undefined,
+              }
+            : director.objective,
       lesson: lesson && {
         id: lesson.id,
         title: lesson.title,
@@ -1068,6 +1097,11 @@ export async function createGame(
     const { progress } = director;
     life.crowd.greet(person, player.position);
     sound.audio.uiClick();
+    const wished = lessonsOver() ? neighbourhood.talk(person) : undefined;
+    if (wished) {
+      if (wished.line) toast(wished.name, wished.line);
+      return;
+    }
     const line = answer(
       {
         hints: director.hints(),
@@ -1227,9 +1261,13 @@ export async function createGame(
         CONFIG.loop.step,
         intent.interact && !player.cabin?.inside,
         intent.sense,
-        intent.hint,
+        intent.hint && !wishes.task?.help,
         input.yaw,
       );
+      const body = bodyOf(player, input.yaw);
+      neighbourhood.step(CONFIG.loop.step, body);
+      if (intent.hint) wishes.task?.help?.(body);
+      if (intent.interact && wishes.task?.use?.()) continue;
       if (intent.interact && courier) follow(courier);
       else if (intent.interact && resident && resident.talk === 0) talk(resident);
     }
@@ -1264,6 +1302,7 @@ export async function createGame(
     signs.update(running ? Math.min(delta / 1000, 0.1) : 0);
     effects.update(Math.min(delta / 1000, 0.1));
     view.update(running ? Math.min(delta / 1000, 0.1) : 0, camera.position.x, camera.position.z);
+    neighbourhood.update(step, camera.position, !lessonsOver() || photo.on);
     const { target } = director;
     riddles.update(
       running ? Math.min(delta / 1000, 0.1) : 0,
@@ -1272,10 +1311,11 @@ export async function createGame(
       target && 'site' in target && target.site === 'riddle' ? target.id : '',
     );
     // The column of light helps where no street leads to the goal.
-    const guided = !lessonsOver() || director.objective?.goal === 'blossom';
+    const { task } = wishes;
+    const guided = !lessonsOver() || task || director.objective?.goal === 'blossom';
     beacon.update(
       running ? delta / 1000 : 0,
-      guided && !photo.on ? director.goal : undefined,
+      guided && !photo.on ? (task ? task.goal : director.goal) : undefined,
       player.position,
     );
     publishHud(now);
@@ -1421,6 +1461,7 @@ export async function createGame(
       release: () => sky.release(),
       vehicles: life.vehicles,
       people: () => life.actors.where(),
+      wishes,
       birds: () => life.birds.birds,
       critters: () => [
         ...life.butterflies.critters,
@@ -1460,7 +1501,7 @@ export async function createGame(
       rig.fov = fov;
       rig.reducedMotion = reducedMotion;
     },
-    openMap: () => createMapPainter(city.plan, director, input.yaw),
+    openMap: () => createMapPainter(city.plan, director, input.yaw, neighbourhood.forMap),
     skills: () => ({
       crystals: director.progress.crystals,
       taken: [...director.progress.skills],
@@ -1534,6 +1575,7 @@ export async function createGame(
       for (const { id } of director.gardens.list) setPosts(id);
       day.reset();
       gridPower.value = power = talks = 0;
+      wishes.stop();
       passenger = false;
       sound.audio.setSites(0);
       effects.showSeeds();
