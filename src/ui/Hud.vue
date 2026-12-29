@@ -7,6 +7,7 @@ import GardenPlan from './GardenPlan.vue';
 import { keysOf } from './keys.ts';
 import LessonCard from './LessonCard.vue';
 import LetterCard from './LetterCard.vue';
+import SkillNews from './SkillNews.vue';
 
 const props = defineProps<{ game: GameHandle; state: HudState | undefined }>();
 
@@ -183,8 +184,16 @@ const bloom = computed(() =>
       <span v-if="state.rings > 0" title="Sky rings">
         <GameIcon name="ring" /> {{ state.rings }}<i>/{{ state.ringTotal }}</i>
       </span>
-      <span v-if="state.crystals > 0" title="Light crystals to spend">
-        <GameIcon name="riddle" /> {{ state.crystals }}
+      <span
+        v-if="state.crystals > 0"
+        title="Light crystals to spend"
+        class="crystals"
+        :class="{ 'crystals--ready': state.learnable }"
+      >
+        <template v-if="state.learnable">
+          <kbd>{{ keysOf(state.device, 'skills')[0] }}</kbd> <small>Skill tree</small>
+        </template>
+        <GameIcon name="riddle" /> <b :key="state.crystals">{{ state.crystals }}</b>
       </span>
       <span title="Seeds you carry" class="bag__seeds">
         <svg viewBox="0 0 40 40" aria-hidden="true">
@@ -235,7 +244,15 @@ const bloom = computed(() =>
     <Transition name="plan">
       <GardenPlan v-if="state?.riddle" :plan="state.riddle" />
     </Transition>
+    <SkillNews :game="game" :device="state?.device ?? 'keyboard'" />
     <div class="reticle" />
+    <p
+      v-if="state?.offer && !state.prompt"
+      class="offer"
+      :class="{ 'offer--spent': !state.offer.ready }"
+    >
+      <kbd>{{ keysOf(state.device, state.offer.action)[0] }}</kbd> {{ state.offer.text }}
+    </p>
     <p v-if="state?.prompt" class="prompt" aria-live="polite">
       <kbd v-if="state.usable">{{ keysOf(state.device, 'use')[0] }}</kbd>
       {{ state.prompt }}

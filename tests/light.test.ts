@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { LIGHT_LEVELS, parse } from '../src/gameplay/gardens.ts';
 import { analyse, BLUE, GREEN, LightRiddle, RED, trace, WHITE } from '../src/gameplay/light.ts';
 import { MORE_LEVELS } from '../src/gameplay/more-levels.ts';
-import { BRANCHES, costOf, offer, type SkillId } from '../src/gameplay/skills.ts';
 
 describe('light', () => {
   it('is reflected by both sides of a mirror', () => {
@@ -77,17 +76,5 @@ describe('light gardens', () => {
       }
       expect(drawings.size).toBe(8);
     }
-  });
-
-  it('give enough crystals for every skill, and skills follow each other', () => {
-    const crystals = LIGHT_LEVELS.reduce((sum, { levels }) => sum + levels.length, 0);
-    const all = BRANCHES.flatMap(({ skills }) => skills.map(({ id }) => id));
-    expect(costOf(all)).toBe(crystals);
-    const none = new Set<SkillId>();
-    expect(offer('wings', none, 1)).toBe('free');
-    expect(offer('wings', none, 0)).toBe('costly');
-    expect(offer('gust', none, 9)).toBe('locked');
-    expect(offer('turns', new Set<SkillId>(['wings']), 1)).toBe('free');
-    expect(offer('wings', new Set<SkillId>(['wings']), 1)).toBe('taken');
   });
 });

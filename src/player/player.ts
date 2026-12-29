@@ -3,6 +3,7 @@ import type { Gear } from '../gameplay/lessons.ts';
 import type { SkillId } from '../gameplay/skills.ts';
 import { clamp, lerp } from '../world/random.ts';
 import type { Intent } from './input.ts';
+import { findEdge, MOVES, PetalWhirl, throwSpeed, VineRide, type Move } from './moves.ts';
 import { BODY, type Physics } from './physics.ts';
 
 /** Something that moves the player while they are inside of it, for example a tram. */
@@ -29,6 +30,16 @@ export interface PlayerEvents {
   mode(mode: Mode): void;
   /** The player wants to use something that they don't have yet. */
   missing(gear: Gear): void;
+  /** One of the moves that the skill tree teaches. */
+  move(move: Move, place: Place): void;
+  /** The player asks for a vine, but there is no edge for it. */
+  noEdge(): void;
+}
+
+interface Place {
+  x: number;
+  y: number;
+  z: number;
 }
 
 const { walk, ride, glide, swim } = CONFIG;
@@ -58,6 +69,26 @@ export class Player {
   /** One gust per jump. It is ready again after touching the ground. */
   private gustReady = true;
   private gustTime = 0;
+  private gustRise: number = glide.gust.rise;
+  /** The wing is folded for a dive. */
+  folded = false;
+  private foldedTime = 0;
+  /** The key for running does nothing in the air until it was up once. */
+  private foldReady = false;
+  /** Seconds that the speed of a dive still lasts. */
+  private swing = 0;
+  /** One whirl of petals per flight, and a new one from every ring. */
+  petalsReady = true;
+  readonly whirls: PetalWhirl[] = [];
+  /** How far the leap of the bicycle is wound up, from 0 to 1. */
+  windUp = 0;
+  /** Lily pads carry the player over the water. */
+  floating = false;
+  private lilyWay = 0;
+  /** Thrown into the air. Until the highest point, no key makes the way shorter. */
+  private flung = false;
+  /** The vine that pulls the player up to an edge. */
+  rope: VineRide | undefined;
   private routeDuration = 1;
   grounded = false;
   /** Sideways tilt from cycling or gliding, for the camera and the bicycle. */
@@ -124,8 +155,10 @@ export class Player {
     this.speed = 0;
     this.airTime = 0;
     this.gustTime = 0;
-    this.gustReady = true;
-    this.dripping = false;
+    this.gustReady = this.petalsReady = true;
+    this.swing = this.windUp = 0;
+    this.dripping = this.floating = this.flung = false;
+    this.rope = undefined;
     this.setMode('walk');
   }
 
@@ -202,6 +235,8 @@ export class Player {
     if (this.mode === mode) return;
     this.mode = mode;
     if (mode !== 'swim') this.diving = false;
+    if (mode !== 'ride') this.windUp = 0;
+    if (mode !== 'glide') this.folded = false;
     this.events.mode?.(mode);
   }
 
@@ -214,6 +249,13 @@ export class Player {
     if (this.mode !== 'glide') this.carried = this.climbed = 0;
     if (this.cabin?.step(delta, intent, yaw)) return;
 
+    for (const whirl of this.whirls) whirl.age += delta;
+    if (this.whirls[0] && this.whirls[0].age > MOVES.petals.life) this.whirls.shift();
+    if (intent.reach) this.reach(yaw, pitch);
+    if (this.rope) {
+      this.stepRope(delta, intent, this.rope);
+      return;
+    }
     if (this.mode === 'climb') {
       this.stepClimb(delta);
       return;
@@ -253,6 +295,8 @@ export class Player {
     if (movement.y > fall * delta + 1e-4 && fall < 0) velocity.y = Math.max(fall, -2);
     if (fall > 0 && movement.y < fall * delta * 0.5) velocity.y = 0;
 
+    this.floating = this.floats(intent);
+    if (this.floating) this.stepLilies(delta);
     this.updateGround(delta, fall);
     if (this.mode === 'walk' && !this.grounded && intent.moveZ > 0.3) this.tryClimb(yaw);
     this.keepSafe(delta);
@@ -282,8 +326,10 @@ export class Player {
     }
     if (this.mode === 'swim') return;
     const wasGrounded = this.grounded;
-    this.grounded = this.physics.grounded && fall <= 0.01;
+    this.grounded = (this.physics.grounded || this.floating) && fall <= 0.01;
     if (this.grounded) {
+      this.petalsReady = true;
+      this.flung = false;
       if (!wasGrounded && this.airTime > 0.12) this.events.land?.(-fall);
       if (this.mode === 'glide') this.setMode('walk');
       this.sinceGround = 0;
@@ -294,12 +340,131 @@ export class Player {
       this.stride += this.groundSpeed * delta;
       if (this.mode === 'walk' && this.stride > 2.1 + this.groundSpeed * 0.08) {
         this.stride = 0;
-        this.events.step?.();
+        // Pads have a sound of their own.
+        if (!this.floating) this.events.step?.();
       }
     } else {
       this.sinceGround += delta;
       this.airTime += delta;
     }
+  }
+
+  /** Throws the player straight up from a stone flower. */
+  launch(height: number, flower: Place = this.position): void {
+    const { velocity } = this;
+    velocity.y = throwSpeed(height, walk.gravity);
+    velocity.x *= 0.3;
+    velocity.z *= 0.3;
+    this.fly();
+    this.events.move?.('catapult', flower);
+  }
+
+  /** Free metres above the head, up to a limit. */
+  headroom(limit: number): number {
+    const { x, y, z } = this.position;
+    return this.physics.ray(x, y + BODY.height, z, 0, 1, 0, limit) ?? limit;
+  }
+
+  /** In the air at once. The next press of the key for jumping opens the wing. */
+  private fly(): void {
+    this.flung = true;
+    this.grounded = this.floating = this.dripping = false;
+    this.sinceGround = this.sinceJump = Infinity;
+    this.airTime = 0.2;
+    this.setMode('walk');
+  }
+
+  /** The edge that a vine would catch now. */
+  edge(yaw: number, pitch: number): Place | undefined {
+    const free = this.mode === 'walk' || this.mode === 'glide' || this.mode === 'ride';
+    if (!free || this.rope || !this.skills.has('vine') || this.cabin?.inside) return undefined;
+    return findEdge(this.physics, this.position, yaw, pitch);
+  }
+
+  private reach(yaw: number, pitch: number): void {
+    if (this.rope || !this.skills.has('vine')) return;
+    const edge = this.edge(yaw, pitch);
+    if (!edge) {
+      this.events.noEdge?.();
+      return;
+    }
+    this.rope = new VineRide(this.position, edge);
+    this.speed = 0;
+    this.lean = 0;
+    this.grounded = false;
+    this.setMode('climb');
+    this.events.move?.('vine', edge);
+  }
+
+  private stepRope(delta: number, intent: Intent, rope: VineRide): void {
+    const { position, previous, velocity } = this;
+    const arrived = rope.step(delta, position);
+    this.physics.place(position.x, position.y, position.z);
+    this.physics.surround(position.x, position.z);
+    velocity.x = (position.x - previous.x) / delta;
+    velocity.y = (position.y - previous.y) / delta;
+    velocity.z = (position.z - previous.z) / delta;
+    const hanging = rope.time > MOVES.vine.throw;
+    if (!arrived && !(hanging && intent.jump)) return;
+    this.rope = undefined;
+    this.events.move?.('release', position);
+    this.fly();
+    if (!arrived) {
+      // Whoever lets go keeps the swing, and a little more.
+      velocity.y = Math.max(velocity.y, 4) + 3;
+      return;
+    }
+    velocity.x *= 0.3;
+    velocity.z *= 0.3;
+    velocity.y = 0;
+    this.airTime = 0;
+  }
+
+  /** Whether lily pads carry the player at this moment. */
+  private floats(intent: Intent): boolean {
+    const { position, velocity, mode } = this;
+    const { height, sink, run, ride: wheels } = MOVES.lilies;
+    if (!this.skills.has('lilies') || !intent.sprint || velocity.y > 0) return false;
+    if (mode !== 'walk' && mode !== 'ride') return false;
+    if (this.groundSpeed < (mode === 'ride' ? wheels : run)) return false;
+    if (Math.max(Math.abs(position.x), Math.abs(position.z)) > swim.limit) return false;
+    // Nothing but water lies this low. Where the bed comes up, the feet walk on it.
+    return position.y <= height && position.y > height - sink && !this.physics.grounded;
+  }
+
+  private stepLilies(delta: number): void {
+    const { position, velocity } = this;
+    velocity.y = 0;
+    position.y = MOVES.lilies.height;
+    this.physics.place(position.x, position.y, position.z);
+    this.lilyWay += this.groundSpeed * delta;
+    if (this.grounded && this.lilyWay < MOVES.lilies.gap) return;
+    this.lilyWay = 0;
+    const { x, z } = position;
+    this.events.move?.('lily', { x: x + velocity.x * 0.09, y: 0, z: z + velocity.z * 0.09 });
+  }
+
+  /** Calls a whirl of petals below the wing. False if there is none left in this flight. */
+  callPetals(): boolean {
+    if (this.mode !== 'glide' || !this.petalsReady || !this.skills.has('petals')) return false;
+    const { petals } = MOVES;
+    const { position, velocity } = this;
+    this.petalsReady = false;
+    this.gustTime = petals.time;
+    this.gustRise = petals.rise;
+    this.speed = Math.max(this.speed, petals.speed);
+    const ahead = { x: position.x + velocity.x, y: position.y, z: position.z + velocity.z };
+    this.whirls.push(new PetalWhirl(ahead));
+    this.events.move?.('petals', ahead);
+    return true;
+  }
+
+  /** Rising air at a place, from the city or from petals. */
+  private airAt(x: number, y: number, z: number): number {
+    return this.whirls.reduce(
+      (most, whirl) => Math.max(most, whirl.at(x, y, z)),
+      this.updraft(x, y, z),
+    );
   }
 
   private jump(speed: number): boolean {
@@ -362,7 +527,9 @@ export class Player {
       return;
     }
     // Releasing the button early gives a shorter jump.
-    const gravity = velocity.y > 0 && !intent.jumpHeld ? walk.gravity * 1.9 : walk.gravity;
+    if (velocity.y <= 0) this.flung = false;
+    const short = velocity.y > 0 && !intent.jumpHeld && !this.flung;
+    const gravity = short ? walk.gravity * 1.9 : walk.gravity;
     velocity.y = Math.max(-50, velocity.y - gravity * delta);
   }
 
@@ -394,7 +561,11 @@ export class Player {
       return;
     }
     this.swimTime += delta;
-    const speed = (intent.sprint ? swim.sprint : swim.speed) * this.gift('strokes', 1.45);
+    const dolphin = this.diving && intent.sprint && this.skills.has('dolphin');
+    const speed =
+      (intent.sprint ? swim.sprint : swim.speed) *
+      this.gift('strokes', 1.45) *
+      (dolphin ? MOVES.dolphin.speed : 1);
     const sin = Math.sin(yaw);
     const cos = Math.cos(yaw);
     const level = this.diving ? Math.cos(pitch) : 1;
@@ -419,10 +590,30 @@ export class Player {
       velocity.y = lerp(velocity.y, rise, 1 - Math.exp(-4 * delta));
       if (position.y < surface || velocity.y <= 0) return;
       this.diving = false;
+      if (dolphin && velocity.y > MOVES.dolphin.enough) {
+        this.leaveWater(yaw);
+        return;
+      }
       this.events.dive?.(false);
+    }
+    if (intent.jump && intent.sprint && intent.moveZ > 0 && this.skills.has('lilies')) {
+      this.leaveWater(yaw, MOVES.lilies.hop);
+      return;
     }
     const rise = clamp((surface - position.y) * 4, -2, 2.4);
     velocity.y = lerp(velocity.y, rise, 1 - Math.exp(-10 * delta));
+  }
+
+  /** Leaps out of the water like a dolphin, or hops onto the first lily pad. */
+  private leaveWater(yaw: number, jump: number = MOVES.dolphin.jump): void {
+    const { velocity } = this;
+    const { onward } = MOVES.dolphin;
+    const speed = Math.max(this.groundSpeed, onward);
+    velocity.x = -Math.sin(yaw) * speed;
+    velocity.z = -Math.cos(yaw) * speed;
+    velocity.y = jump;
+    this.fly();
+    this.events.move?.('dolphin', this.position);
   }
 
   /** Whether there is room to dive here. */
@@ -513,7 +704,9 @@ export class Player {
     this.speed = clamp(Math.max(this.groundSpeed, glide.launch), glide.min, glide.max);
     velocity.y = Math.max(velocity.y, -3);
     this.sinceJump = Infinity;
-    this.gustTime = 0;
+    this.gustTime = this.swing = 0;
+    this.foldReady = false;
+    this.gustRise = glide.gust.rise * this.gift('gust', 1.4);
     if (this.gustReady && this.awake(this.position.x, this.position.z) > 0.35) {
       this.gustTime = glide.gust.time;
       this.speed = Math.max(this.speed, glide.gust.speed);
@@ -530,20 +723,26 @@ export class Player {
       return;
     }
     const { velocity, position } = this;
-    const dive = clamp(pitch + 0.06, -1.05, 0.62);
+    this.fold(delta, intent);
+    const { falcon } = MOVES;
+    const aim = clamp(pitch + 0.06, -1.05, 0.62);
+    const dive = this.folded ? Math.min(aim, falcon.dive) : aim;
+    const drag = this.folded ? falcon.drag : this.swing > 0 ? falcon.swingDrag : 1;
     const turn = Math.atan2(Math.sin(yaw - this.heading), Math.cos(yaw - this.heading));
     const agile = this.gift('turns', 1.5);
     const rate = clamp(turn * 3.2 * agile, -glide.turn * agile, glide.turn * agile);
     this.heading += rate * delta;
     this.lean = lerp(this.lean, rate * 0.24, 1 - Math.exp(-5 * delta));
-    this.speed -= Math.sin(dive) * glide.lift * delta;
-    this.speed -= this.speed * this.speed * glide.drag * this.gift('wings', 0.8) * delta;
+    this.speed -= Math.sin(dive) * (this.folded ? falcon.pull : glide.lift) * delta;
+    this.speed -= this.speed * this.speed * glide.drag * this.gift('wings', 0.8) * drag * delta;
     if (intent.moveZ > 0) this.speed += 1.4 * delta * intent.moveZ;
     if (intent.moveZ < 0) this.speed += 7 * delta * intent.moveZ;
     this.sinceBoost += delta;
-    const top = glide.max * (this.sinceBoost < 2 ? 1.15 : 1);
+    const usual = glide.max * (this.sinceBoost < 2 ? 1.15 : 1);
+    const fast = this.folded ? 1 : clamp(this.swing, 0, 1);
+    const top = lerp(usual, Math.max(usual, falcon.top), fast);
     this.speed = clamp(this.speed, glide.min * 0.6, top);
-    const air = this.updraft(position.x, position.y, position.z);
+    const air = this.airAt(position.x, position.y, position.z);
     // Rising air keeps the wing flying, so that nobody falls out of it by looking up.
     const carried = clamp(air / 3, 0, 1);
     if (this.speed < glide.launch) this.speed += (glide.launch - this.speed) * carried * 2 * delta;
@@ -560,11 +759,7 @@ export class Player {
     velocity.x = lerp(velocity.x, -Math.sin(this.heading) * flat + pullX, response);
     velocity.z = lerp(velocity.z, -Math.cos(this.heading) * flat + pullZ, response);
     this.gustTime = Math.max(0, this.gustTime - delta);
-    velocity.y = lerp(
-      velocity.y,
-      this.gustTime > 0 ? glide.gust.rise * this.gift('gust', 1.4) : rise,
-      response,
-    );
+    velocity.y = lerp(velocity.y, this.gustTime > 0 ? this.gustRise : rise, response);
 
     this.carried = lerp(this.carried, clamp(air / 7, 0, 1), 1 - Math.exp(-3 * delta));
     this.sinceWarm = air > 1 ? 0 : this.sinceWarm + delta;
@@ -573,13 +768,28 @@ export class Player {
     else if (air > 1) this.climbed += Math.max(0, velocity.y) * delta;
   }
 
+  /** Folds the wing while the key for running is held, and opens it again. */
+  private fold(delta: number, { sprint }: Intent): void {
+    if (!sprint) this.foldReady = true;
+    const folded = sprint && this.foldReady && this.skills.has('falcon');
+    this.swing = Math.max(0, this.swing - delta);
+    if (folded) this.foldedTime += delta;
+    if (folded === this.folded) return;
+    this.folded = folded;
+    if (folded) {
+      this.foldedTime = 0;
+      this.gustTime = 0;
+    } else this.swing = Math.min(MOVES.falcon.swing, this.foldedTime * 2.4);
+    this.events.move?.(folded ? 'fold' : 'unfold', this.position);
+  }
+
   /** Rising air draws the glider gently to its middle, where it is strongest. */
   private pull(air: number): readonly [x: number, z: number] {
     if (air <= 0) return [0, 0];
     const { x, y, z } = this.position;
     const { reach, strength } = glide.pull;
-    const dx = this.updraft(x + reach, y, z) - this.updraft(x - reach, y, z);
-    const dz = this.updraft(x, y, z + reach) - this.updraft(x, y, z - reach);
+    const dx = this.airAt(x + reach, y, z) - this.airAt(x - reach, y, z);
+    const dz = this.airAt(x, y, z + reach) - this.airAt(x, y, z - reach);
     const steep = Math.hypot(dx, dz);
     // Weaker in the middle, so that nobody is thrown from side to side.
     const share = steep > 0 ? (strength * Math.min(1, steep / 3)) / steep : 0;
@@ -630,12 +840,38 @@ export class Player {
     );
     velocity.x = -Math.sin(this.heading) * this.speed;
     velocity.z = -Math.cos(this.heading) * this.speed;
+    if (this.skills.has('leap') && this.wind(delta, intent)) return;
     if (this.jump(ride.hop * this.gift('spring', 1.2))) return;
     if (intent.jump && this.airTime > 0.2) {
       this.startGlide(yaw);
       return;
     }
     velocity.y = Math.max(-50, velocity.y - walk.gravity * delta);
+  }
+
+  /** Winds the bicycle up while the key for jumping is held. True when it leaps. */
+  private wind(delta: number, intent: Intent): boolean {
+    const { leap } = MOVES;
+    if (this.sinceGround > walk.coyote) {
+      this.windUp = 0;
+      return false;
+    }
+    if (intent.jumpHeld) {
+      this.windUp = Math.min(1, this.windUp + delta / leap.windUp);
+      this.sinceJump = Infinity;
+      return false;
+    }
+    if (this.windUp === 0) return false;
+    // A short press is still a small hop.
+    const power = this.windUp ** 1.3;
+    this.windUp = 0;
+    this.velocity.y = lerp(ride.hop, leap.jump, power) * this.gift('spring', 1.12);
+    this.sinceGround = Infinity;
+    this.grounded = this.floating = false;
+    this.jumps++;
+    if (power > 0.3) this.events.move?.('leap', this.position);
+    else this.events.jump?.();
+    return true;
   }
 
   /** Pulls the player over an edge that is just too high to jump on. */

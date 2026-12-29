@@ -49,6 +49,7 @@ import { Movers } from '../player/movers.ts';
 import { DropView } from '../rendering/drops.ts';
 import { createPrepass, Pipeline } from '../rendering/pipeline.ts';
 import { Effects } from '../rendering/effects.ts';
+import { MoveView } from '../rendering/moves.ts';
 import { SkyLife } from '../rendering/sky-life.ts';
 import { createSpaceElevator, ELEVATOR } from '../rendering/elevator.ts';
 import { createMaterialLibrary } from '../rendering/materials/index.ts';
@@ -69,7 +70,14 @@ import { HillTurbines } from '../rendering/turbines.ts';
 import { updateWind } from '../rendering/wind.ts';
 import { DISTRICTS, SITES, START, type SiteId } from '../world/plan/layout.ts';
 import { crownsOf, trunksOf } from '../world/vegetation/kinds.ts';
-import type { CompassMark, FrameStats, GameEvents, GameHandle, Settings } from './bridge.ts';
+import type {
+  CompassMark,
+  FrameStats,
+  GameEvents,
+  GameHandle,
+  HudState,
+  Settings,
+} from './bridge.ts';
 import { DayCycle } from './day.ts';
 import { createDebugApi, type DebugApi } from './debug.ts';
 import { createMapPainter } from './map.ts';
@@ -79,6 +87,7 @@ import { Beacon } from '../rendering/beacon.ts';
 import { RiddleView } from '../rendering/riddle-view.ts';
 import { BlossomSigns } from '../rendering/blossom-sign.ts';
 import { Emitter } from './events.ts';
+import { canLearn } from '../gameplay/skills.ts';
 import { Soundscape } from './soundscape.ts';
 import { FixedStepper } from './loop.ts';
 import { bodyOf, Neighbourhood } from './wishes.ts';
@@ -221,7 +230,23 @@ export async function createGame(
       if (gear === 'bicycle') toast('No bicycle yet', 'Wake the first stone flower.');
       else toast('No wing yet', 'It waits in the sky garden of the first skyscraper.');
     },
+    move: (move, place) => {
+      moves.show(move, place, player.velocity);
+      if (move === 'fold') motion.gust();
+      if (move === 'dolphin') motion.spark(place.x, 0.3, place.z, 0xc4f1ff, 1.2);
+      pads = move === 'lily' ? pads + 1 : 0;
+      sound.audio.move(move, pads);
+    },
+    noEdge: () => {
+      sound.audio.move('nothing');
+      toast(
+        'No edge in reach',
+        'Look at the edge of a roof or a terrace above you, up to 30 m away.',
+      );
+    },
   });
+  /** Lily pads one after the other, for the melody. */
+  let pads = 0;
   let missedAt = -Infinity;
   /** Letters wait until the messages about the same event are gone. */
   const letters: { letter: Letter; wait: number }[] = [];
@@ -371,17 +396,10 @@ export async function createGame(
       atmosphere.pulse.send(spec.x, spec.z, 0x9fe8ff, done ? 420 : 160, done ? 6 : 3.5, 0.9);
       effects.burst(spec.x, garden.y, spec.z, 40);
       life.crowd.celebrate(spec.x, spec.z, 90, 40);
-      const { crystals } = director.progress;
+      // The crystal of the first riddles has a message of its own.
       if (over) toast('Nothing left to solve', `The ${spec.name} bows to you.`, true);
       else if (extra > 0) toast('Solved', 'The garden thanks you with a seed.');
       else if (done) toast(`${spec.name} shines`, 'Harder riddles follow, if you like.', true);
-      else
-        toast(
-          'Light crystal',
-          crystals === 1
-            ? 'Your first one. The pause menu shows what it can teach you.'
-            : `You have ${crystals}. The pause menu shows what they can teach you.`,
-        );
     },
     helped: (garden, mirror) => {
       if (mirror === undefined) {
@@ -396,7 +414,33 @@ export async function createGame(
       setPosts(id);
       sound.audio.control('turbine', 0, { x, y: player.position.y, z });
     },
-    learned: () => sound.audio.seed(3),
+    learned: () => sound.audio.move('learn'),
+    pruned: () => sound.audio.move('prune'),
+    crystal: ({ title }, first) => {
+      const { crystals } = director.progress;
+      const { x, y, z } = player.position;
+      motion.spark(x, y + 1.3, z, 0x9fe8ff, first ? 1.8 : 1);
+      sound.audio.move('crystal');
+      events.emit('crystal', { title, crystals, first });
+    },
+    thrown: (flight) => {
+      moves.throw(flight);
+      sound.audio.move('throw');
+    },
+    whistle: () => {
+      sound.audio.move('whistle');
+      const seeds = goals.seeds.filter(
+        ({ id, x, y, z }) =>
+          !director.progress.seeds.has(id) && y - city.plan.height.sample(x, z) < 1.6,
+      );
+      if (!life.couriers.call(player.position, input.yaw, seeds)) {
+        toast('No answer', 'Another drone is already on its way with you.');
+      }
+    },
+    blocked: () => {
+      sound.audio.move('nothing');
+      toast('No way up here', 'Something hangs over this flower.');
+    },
     lesson: (_, last) => {
       sound.audio.seed(last ? 6 : 2);
       if (last)
@@ -504,6 +548,7 @@ export async function createGame(
   for (const id of director.progress.drops) if (director.drops[id]) drops.take(id, true);
   const gear = new Gear();
   const motion = new Motion();
+  const moves = new MoveView(atmosphere.dusk);
   const turbines = new HillTurbines(city.plan);
   scene.add(
     sky.group,
@@ -511,6 +556,7 @@ export async function createGame(
     effects.group,
     gear.group,
     motion.group,
+    moves.group,
     drops.mesh,
     turbines.group,
     createSpaceElevator(atmosphere),
@@ -523,6 +569,17 @@ export async function createGame(
   });
   // The sky port is no part of a chunk, so its plants get a key that no chunk has.
   plants.setChunk(-1, life.port.plants);
+  director.sees = (from, to) => {
+    const [dx, dy, dz] = [to.x - from.x, to.y - from.y, to.z - from.z];
+    const far = Math.hypot(dx, dy, dz) || 1;
+    return physics.ray(from.x, from.y, from.z, dx / far, dy / far, dz / far, far - 1) === null;
+  };
+  life.couriers.onVisit = (leads) => {
+    sound.audio.drop(leads ? 7 : 0);
+    if (leads) toast('Follow the drone', 'It heard you, and knows a seed that nobody has found.');
+    else
+      toast('The drone shakes its head', 'It knows no seeds around here. Whistle somewhere else.');
+  };
   const neighbourhood = new Neighbourhood({
     plan: city.plan,
     free: life.free,
@@ -992,6 +1049,13 @@ export async function createGame(
   let hudAt = 0;
   let hudKey = '';
 
+  /** Moves from the skill tree that need the right moment. */
+  const offerNow = (): HudState['offer'] => {
+    if (player.edge(input.yaw, input.pitch)) return { action: 'reach', text: 'Vine', ready: true };
+    if (player.mode !== 'glide' || !director.progress.skills.has('petals')) return undefined;
+    return { action: 'use', text: 'Petals', ready: player.petalsReady };
+  };
+
   const publishHud = (now: number): void => {
     if (!running) return;
     const { lessons } = director;
@@ -1071,6 +1135,8 @@ export async function createGame(
       scene: cinema.running,
       device: input.device,
       crystals: progress.crystals,
+      learnable: !cistern.inside && canLearn(progress.skills, progress.crystals),
+      offer: cistern.inside ? undefined : offerNow(),
       riddle,
     };
     const key = JSON.stringify(next);
@@ -1092,6 +1158,8 @@ export async function createGame(
       toast('Follow the drone', 'It knows a seed that nobody has picked up. It waits for you.');
     else toast('The drone shakes its head', 'It knows no more seeds around here. Ask another one.');
   };
+  /** People who have given all their sun drops. */
+  const thanked = new Set<Resident>();
   const talk = (person: Resident): void => {
     const { x, z } = player.position;
     const { progress } = director;
@@ -1119,6 +1187,12 @@ export async function createGame(
       talks++,
     );
     toast(person.sells ? 'At the market stall' : CALLED[person.role], line);
+    if (!progress.skills.has('friends') || thanked.has(person)) return;
+    const gifts = director.gather();
+    if (gifts === 0) return;
+    thanked.add(person);
+    sound.audio.move('thanks');
+    toast('Good neighbour', `${gifts} sun ${gifts === 1 ? 'drop flies' : 'drops fly'} to you.`);
   };
 
   const deliverLetters = (step: number): void => {
@@ -1241,6 +1315,7 @@ export async function createGame(
       player.mode === 'walk';
     courier = free ? life.couriers.inFront(player.position, input.yaw) : undefined;
     resident = free && !courier ? life.crowd.inFront(player.position, input.yaw) : undefined;
+    director.occupied = Boolean(courier || resident || voyage.usable || cistern.usable);
     const { steps, alpha } = stepper.advance(running ? delta / 1000 : 0);
     for (let i = 0; i < steps; i++) {
       const intent = input.poll(CONFIG.loop.step);
@@ -1263,6 +1338,7 @@ export async function createGame(
         intent.sense,
         intent.hint && !wishes.task?.help,
         input.yaw,
+        input.pitch,
       );
       const body = bodyOf(player, input.yaw);
       neighbourhood.step(CONFIG.loop.step, body);
@@ -1298,6 +1374,10 @@ export async function createGame(
     gear.update(camera, player, input.yaw, Math.min(delta / 1000, 0.1));
     drops.update(step);
     motion.update(player, Math.min(delta / 1000, 0.1), rig.reducedMotion);
+    moves.update(player, camera, running ? Math.min(delta / 1000, 0.1) : 0);
+    if (player.mode === 'glide' && director.progress.skills.has('eyes')) {
+      effects.sense.value = Math.max(effects.sense.value, 0.8);
+    }
     sky.update(running ? Math.min(delta / 1000, 0.1) : 0);
     signs.update(running ? Math.min(delta / 1000, 0.1) : 0);
     effects.update(Math.min(delta / 1000, 0.1));
@@ -1377,11 +1457,13 @@ export async function createGame(
     events.emit('deviceLost', { message: info.message ?? '' });
   };
 
-  const pause = (): void => {
+  const pause = (quiet = false): void => {
+    // The skill tree can also be opened from the pause menu.
+    if (quiet) sound.audio.hush();
     if (!running) return;
     running = false;
     closePhoto();
-    sound.audio.pause();
+    if (!quiet) sound.audio.pause();
     input.release();
     // It stores the last safe place, so it is also right in the air and in a lift.
     director.save(input.yaw);
@@ -1396,7 +1478,11 @@ export async function createGame(
     void sound.audio.unlock();
     sound.audio.resume();
   };
-  input.onPause = pause;
+  input.onPause = () => pause();
+  input.onSkills = () => {
+    // The gamepad has another use for the same button there.
+    if (!photo.on && !cinema.running) events.emit('skills', undefined);
+  };
   input.onMap = () => {
     director.lessons.practice.maps++;
     events.emit('map', undefined);
@@ -1417,7 +1503,10 @@ export async function createGame(
     toast('Hold the mouse button to look around', 'The browser keeps the mouse pointer.');
   };
   const onVisibility = (): void => {
-    if (document.hidden) pause();
+    if (!document.hidden) return;
+    pause();
+    // The skill tree lets the city go on quietly.
+    sound.audio.pause();
   };
   document.addEventListener('visibilitychange', onVisibility);
 
@@ -1505,8 +1594,10 @@ export async function createGame(
     skills: () => ({
       crystals: director.progress.crystals,
       taken: [...director.progress.skills],
+      sources: director.progress.sources,
     }),
     learn: (skill) => director.learn(skill),
+    prune: (skill) => director.prune(skill),
     postcards: () =>
       MOTIFS.map(({ id, title, text, hint }) => ({
         id,
@@ -1581,6 +1672,7 @@ export async function createGame(
       effects.showSeeds();
       drops.reset();
       album.clear();
+      thanked.clear();
       signs.show([], true);
       view.refresh(true);
       sky.reset();

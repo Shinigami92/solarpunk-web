@@ -4,6 +4,7 @@ import { Cave } from './cave.ts';
 import { Cues, type ControlKind } from './cues.ts';
 import { SoundLibrary } from './library.ts';
 import { Mixer, type Place } from './mixer.ts';
+import { playMove, type MoveSound } from './moves.ts';
 import { Music } from './music.ts';
 import { playWish, type WishSound } from './wishes.ts';
 import { Sources, type SourceHandle, type SourceKind } from './sources.ts';
@@ -186,6 +187,12 @@ export class AudioEngine {
     this.suspending = setTimeout(() => {
       context.suspend().catch(() => undefined);
     }, 380);
+  }
+
+  /** The city goes on quietly behind a screen that has sounds of its own. */
+  hush(): void {
+    this.resume();
+    this.core?.mixer.fade(0.55, 0.6);
   }
 
   resume(): void {
@@ -373,6 +380,11 @@ export class AudioEngine {
       near: 8,
       priority: 2,
     });
+  }
+
+  /** One of the moves from the skill tree, or the tree itself. */
+  move(kind: MoveSound, step = 0): void {
+    if (this.core) playMove(this.core.mixer, this.core.music, kind, step);
   }
 
   /** Sounds of the neighbours and their wishes. */

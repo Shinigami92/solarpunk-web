@@ -16,8 +16,9 @@ import { Journey } from './journey.ts';
 import { LESSONS, NOTHING, type Gear, type LessonSave, type Since } from './lessons.ts';
 import { FIRST_CITY, follow, pointsOf } from './moved.ts';
 import type { GardenSave } from './riddles.ts';
-import { costOf, isSkill, offer, type SkillId } from './skills.ts';
+import { earnedBy, sourcesOf, type CrystalSource } from './crystals.ts';
 import { WISHES, type WishId } from './wishes/index.ts';
+import { costOf, cutWith, grow, isSkill, offer, type SkillId } from './skills.ts';
 
 export type Ability = 'sense' | 'updrafts' | 'vines' | 'lifts' | 'tram';
 
@@ -31,6 +32,8 @@ export const ABILITY_OF: Record<SiteId, Ability> = {
 
 /** Seeds that the bud of the old cistern gives. */
 const HALL_SEEDS = 3;
+
+const NO_SPROUTS: Sprouts = { seeds: 0, drops: 0 };
 
 const VERSION = 2;
 const KEY = 'solarpunk-city';
@@ -56,6 +59,8 @@ export interface SaveData {
   /** Levels that were solved in the light gardens, and the mirrors of the next one. */
   gardens?: Partial<Record<GardenId, GardenSave>>;
   skills?: SkillId[];
+  /** Seeds from sun drops before the price of a seed has changed, see `Progress.sprouts`. */
+  sprouts?: Sprouts;
   /** Bicycle and glider. Older saves don't have this and own both. */
   gear?: Gear[];
   cards?: string[];
@@ -68,6 +73,12 @@ export interface SaveData {
   journey?: number[];
   finale: boolean;
   position: [x: number, y: number, z: number, yaw: number] | null;
+}
+
+/** Seeds that have grown already, and the drops that they needed. */
+export interface Sprouts {
+  seeds: number;
+  drops: number;
 }
 
 export interface Storage {
@@ -136,6 +147,12 @@ function cisternState(value: unknown): CisternSave {
   return { solved: solved === true, stones: Array.isArray(stones) ? stones : [] };
 }
 
+function sproutState(value: unknown, drops: number): Sprouts {
+  const { seeds, drops: used } = (value ?? {}) as Partial<Sprouts>;
+  const valid = positions([seeds, used], 2, drops + 1);
+  return valid && seeds! * QUICK_DROPS <= used! ? { seeds: seeds!, drops: used! } : NO_SPROUTS;
+}
+
 /** How far the puzzles are, as the positions of all their parts. */
 export interface PuzzleState {
   solar: number[];
@@ -158,6 +175,8 @@ export class Progress {
   puzzles: PuzzleState | undefined;
   gardens: Partial<Record<GardenId, GardenSave>> = {};
   readonly skills = new Set<SkillId>();
+  /** Counted at the old price. A skill can change it, and nobody may lose a seed by that. */
+  private sprouts: Sprouts = NO_SPROUTS;
   readonly gear = new Set<Gear>();
   /** Motifs of the postcards that were taken. */
   readonly cards = new Set<MotifId>();
@@ -186,32 +205,61 @@ export class Progress {
 
   /** Seeds that grew from sun drops. */
   get grown(): number {
-    return Math.floor(this.drops.size / this.dropsPerSeed);
+    const { seeds, drops } = this.sprouts;
+    return seeds + Math.floor((this.drops.size - drops) / this.dropsPerSeed);
   }
 
   /** Seeds that the light gardens gave for riddles beyond the crystals. */
   get thanks(): number {
-    return this.riddles((solved) => Math.max(0, solved - MAIN_LEVELS));
+    return Object.values(this.gardens).reduce(
+      (sum, { solved }) => sum + Math.max(0, solved - MAIN_LEVELS),
+      0,
+    );
   }
 
-  private riddles(count: (solved: number) => number): number {
-    return Object.values(this.gardens).reduce((sum, { solved }) => sum + count(solved), 0);
+  /** Where light crystals come from, and how many of them the player has. */
+  get sources(): CrystalSource[] {
+    return sourcesOf(this);
+  }
+
+  /** All light crystals so far. */
+  get earned(): number {
+    return earnedBy(this);
   }
 
   /** Light crystals that were not spent yet. */
   get crystals(): number {
-    return this.riddles((solved) => Math.min(solved, MAIN_LEVELS)) - costOf(this.skills);
+    return this.earned - costOf(this.skills);
   }
 
   learn(skill: SkillId): boolean {
     if (offer(skill, this.skills, this.crystals) !== 'free') return false;
-    this.skills.add(skill);
+    this.keepSprouts(() => this.skills.add(skill));
     return true;
+  }
+
+  /** Gives a skill back, together with all that grew only from it. Returns what is gone. */
+  prune(skill: SkillId): SkillId[] {
+    const gone = cutWith(skill, this.skills);
+    this.keepSprouts(() => {
+      for (const id of gone) this.skills.delete(id);
+    });
+    return gone;
+  }
+
+  /** Seeds stay what they are when their price changes. Only the next ones cost more or less. */
+  private keepSprouts(change: () => void): void {
+    const { grown: seeds, dropsPerSeed } = this;
+    change();
+    if (this.dropsPerSeed === dropsPerSeed) return;
+    const used = (this.drops.size - this.sprouts.drops) % dropsPerSeed;
+    this.sprouts = { seeds, drops: this.drops.size - used };
   }
 
   /** How far the next one has grown, from 0 to 1. */
   get growth(): number {
-    return (this.drops.size % this.dropsPerSeed) / this.dropsPerSeed;
+    const { dropsPerSeed } = this;
+    return ((this.drops.size - this.sprouts.drops) % dropsPerSeed) / dropsPerSeed;
   }
 
   has(ability: Ability): boolean {
@@ -255,6 +303,7 @@ export class Progress {
     const { seeds, hearts, sites, rings, drops, best, skills, gear, cards, learned } = this;
     for (const all of [seeds, hearts, sites, rings, drops, best, skills, gear, cards]) all.clear();
     learned.glided = learned.lifts = 0;
+    this.sprouts = NO_SPROUTS;
     this.finale = false;
     this.puzzles = undefined;
     this.gardens = {};
@@ -284,6 +333,7 @@ export class Progress {
       ...(this.puzzles && { puzzles: this.puzzles }),
       gardens: this.gardens,
       skills: [...this.skills],
+      ...(this.sprouts.drops > 0 && { sprouts: this.sprouts }),
       gear: [...this.gear],
       cards: [...this.cards],
       cistern: this.cistern,
@@ -318,21 +368,23 @@ export class Progress {
         const garden = gardenState(data.gardens?.[id]);
         if (garden) this.gardens[id] = garden;
       }
-      for (const skill of Array.isArray(data.skills) ? data.skills : []) {
-        if (isSkill(skill)) this.learn(skill);
-      }
       for (const card of Array.isArray(data.cards) ? data.cards : []) {
         if (isMotif(card)) this.cards.add(card);
       }
       this.cistern = cisternState(data.cistern);
       for (const { id } of WISHES) if (data.wishes?.includes(id)) this.wishes.add(id);
+      for (const { id } of SITES) if (data.sites?.includes(id)) this.sites.add(id);
+      for (const ring of numbers(data.rings, 1000)) this.rings.add(ring);
+      this.finale = data.finale === true && this.sites.size === SITES.length;
+      // All that brings crystals is known now. Skills make seeds cheaper, so they come before those.
+      const skills: unknown[] = Array.isArray(data.skills) ? data.skills : [];
+      for (const skill of grow(skills.filter(isSkill), this.earned)) this.skills.add(skill);
       for (const seed of follow(read('seeds'), seeds)) this.seeds.add(seed);
       for (const drop of numbers(data.drops, 20000)) this.drops.add(drop);
+      this.sprouts = sproutState(data.sprouts, this.drops.size);
       for (const heart of follow(read('hearts'), hearts)) {
         if (this.carried > 0) this.hearts.add(heart);
       }
-      for (const { id } of SITES) if (data.sites?.includes(id)) this.sites.add(id);
-      for (const ring of numbers(data.rings, 1000)) this.rings.add(ring);
       for (const entry of Array.isArray(data.best) ? data.best : []) {
         if (!Array.isArray(entry)) continue;
         const [trail, seconds] = entry;
@@ -356,7 +408,6 @@ export class Progress {
       }
       this.journey.load(data.journey);
       this.puzzles = puzzleState(data.puzzles);
-      this.finale = data.finale === true && this.sites.size === SITES.length;
       const { position } = data;
       // In a city that has changed, a house may stand today where the player was.
       const known = new Set(

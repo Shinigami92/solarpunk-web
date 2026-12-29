@@ -1,3 +1,4 @@
+import { MOVES } from '../player/moves.ts';
 import type { Player } from '../player/player.ts';
 import { DISTRICTS, SITES, START, type SiteId } from '../world/plan/layout.ts';
 import type { CityPlan } from '../world/plan/plan.ts';
@@ -16,6 +17,8 @@ import { createDrops, type Drop } from './drops.ts';
 import { createRings, RINGS_PER_TRAIL, passes, type Ring } from './rings.ts';
 import { GIFTS, Lessons, NOTHING, type Gear, type LessonId } from './lessons.ts';
 import { LightGardens, type Garden } from './riddles.ts';
+import type { CrystalSource, SourceId } from './crystals.ts';
+import { SeedThrow, type Flight } from './seed-throw.ts';
 import { isSkill, type SkillId } from './skills.ts';
 import { createTowerLifts, type TowerLift } from './towers.ts';
 import { ABILITY_OF, Progress, type Ability, type Storage } from './state.ts';
@@ -67,6 +70,16 @@ export interface DirectorEvents {
   /** The next level of a light garden has appeared. */
   rearranged(garden: Garden): void;
   learned(skill: SkillId): void;
+  /** Skills that the player has given back. */
+  pruned(skills: SkillId[]): void;
+  /** A light crystal for something that was done. `first` is the very first one. */
+  crystal(source: CrystalSource, first: boolean): void;
+  /** A seed flies to a stone flower. */
+  thrown(flight: Flight): void;
+  /** The player whistles for a messenger drone. */
+  whistle(): void;
+  /** Something hangs over a stone flower that should throw the player up. */
+  blocked(): void;
   /** A lesson is over. `last` ends all of them. */
   lesson(id: LessonId, last: boolean): void;
   gear(gear: Gear): void;
@@ -86,6 +99,9 @@ const GARDEN_BLOOM = 340;
 /** Ground that wakes around a light garden with every solved level. */
 const RIDDLE_BLOOM = 38;
 const WIDE_BLOOM = 1.35;
+
+/** Sun drops that come to somebody who greets people, how many, and seconds between two. */
+const GATHER = { reach: 48, height: 14, most: 14, gap: 0.11 } as const;
 
 const siteOf = (id: SiteId): (typeof SITES)[number] => SITES.find((site) => site.id === id)!;
 
@@ -166,6 +182,18 @@ export class Director {
   /** The trail that is being flown from its first ring on. */
   run: { trail: number; rings: number; seconds: number } | undefined;
   private readonly dropCells = new SpatialHash<Drop>(8);
+  /** Drops that are about to fly to the player, and the time until the next one. */
+  private coming: Drop[] = [];
+  private nextDrop = 0;
+  /** Seeds in the air, and the far stone flower that the player looks at. */
+  readonly seedThrow = new SeedThrow();
+  private far: Heart | undefined;
+  /** Whether nothing solid stands between two places. */
+  sees: (from: Spot, to: Spot) => boolean = () => true;
+  /** Somebody waits for an answer, so a seed must not fly now. */
+  occupied = false;
+  /** Crystals of each source that the player knows about. */
+  private readonly known = new Map<SourceId, number>();
   private streak = 0;
   private sinceDrop = Infinity;
   private walked = 0;
@@ -219,24 +247,12 @@ export class Director {
   /** Restores a saved game. Returns true when there was one. */
   restore(): boolean {
     if (!this.storage || !this.progress.load(this.storage)) return false;
-    for (const id of this.progress.hearts) {
-      const heart = this.goals.hearts[id]!;
-      this.bloom.add(heart.x, heart.z, this.bloomRadius, 0);
-    }
     this.gardens.restore(this.progress.gardens);
     this.lessons.load(this.progress.lessons);
-    for (const garden of this.gardens.list) this.wakeGarden(garden, 0);
     this.resumePuzzles();
-    for (const id of this.progress.sites) {
-      const { x, z } = siteOf(id);
-      this.bloom.add(x, z, id === 'garden' ? GARDEN_BLOOM : SITE_BLOOM, 0);
-      this.solve(id);
-    }
-    for (const id of this.progress.rings) {
-      const ring = this.rings[id];
-      if (ring) this.bloom.add(ring.x, ring.z, RING_BLOOM, 0);
-    }
-    if (this.progress.finale) this.bloom.add(0, 0, 2600, 0);
+    for (const id of this.progress.sites) this.solve(id);
+    this.wakeAll();
+    for (const { id, got } of this.progress.sources) this.known.set(id, got);
     this.findLetters();
     const { seeds, sites, drops, rings } = this.progress;
     const { crystals } = this.gardens;
@@ -244,6 +260,27 @@ export class Director {
     return (
       this.lessons.finished || seeds.size + sites.size + drops.size + rings.size + crystals > 0
     );
+  }
+
+  /** Paints everything that is awake at once. */
+  private wakeAll(): void {
+    const { bloom, progress } = this;
+    bloom.clear();
+    bloom.add(START.x, START.z, START_BLOOM, 0);
+    for (const id of progress.hearts) {
+      const heart = this.goals.hearts[id]!;
+      bloom.add(heart.x, heart.z, this.bloomRadius, 0);
+    }
+    for (const garden of this.gardens.list) this.wakeGarden(garden, 0);
+    for (const id of progress.sites) {
+      const { x, z } = siteOf(id);
+      bloom.add(x, z, id === 'garden' ? GARDEN_BLOOM : SITE_BLOOM, 0);
+    }
+    for (const id of progress.rings) {
+      const ring = this.rings[id];
+      if (ring) bloom.add(ring.x, ring.z, RING_BLOOM, 0);
+    }
+    if (progress.finale) bloom.add(0, 0, 2600, 0);
   }
 
   /** Puts the whole city back to sleep, like in a new game. */
@@ -259,6 +296,10 @@ export class Director {
     this.bloom.clear();
     this.bloom.add(START.x, START.z, START_BLOOM, 0);
     this.letters.clear();
+    this.known.clear();
+    this.coming = [];
+    this.seedThrow.flights.length = 0;
+    this.far = undefined;
     this.run = this.target = this.goal = undefined;
     this.prompt = this.district = '';
     this.streak = this.walked = this.saveTimer = this.senseTimer = this.goalTimer = this.yaw = 0;
@@ -314,6 +355,32 @@ export class Director {
     this.events.learned?.(id);
     this.save(this.progress.position?.[3] ?? 0);
     return true;
+  }
+
+  /** Gives a skill back, with all that grew from it. The crystals are free again. */
+  prune(id: string): boolean {
+    if (!isSkill(id)) return false;
+    const gone = this.progress.prune(id);
+    if (gone.length === 0) return false;
+    if (gone.includes('bloom')) this.wakeAll();
+    this.events.pruned?.(gone);
+    this.save(this.progress.position?.[3] ?? 0);
+    return true;
+  }
+
+  /** Tells about crystals that have come since the last look. */
+  private countCrystals(): void {
+    const { sources, earned } = this.progress;
+    let before = 0;
+    for (const count of this.known.values()) before += count;
+    if (earned === before) return;
+    for (const source of sources) {
+      const had = this.known.get(source.id) ?? 0;
+      this.known.set(source.id, source.got);
+      if (source.got <= had) continue;
+      this.events.crystal?.(source, before === 0);
+      before += source.got - had;
+    }
   }
 
   /** Puts puzzles that were begun back to where the player left them. */
@@ -425,7 +492,7 @@ export class Director {
     return rise;
   }
 
-  step(delta: number, use: boolean, sense: boolean, hint: boolean, yaw: number): void {
+  step(delta: number, use: boolean, sense: boolean, hint: boolean, yaw: number, pitch = 0): void {
     const { x, y, z } = this.player.position;
     this.teach(delta, yaw);
     this.progress.journey.add(x, z, this.player.mode);
@@ -434,6 +501,7 @@ export class Director {
     this.collectDrops(delta, x, y, z);
     this.followVine(x, y, z);
     this.flyRings(delta);
+    for (const heart of this.seedThrow.update(delta)) this.plantAt(heart);
     for (const garden of this.gardens.update(delta)) this.events.rearranged?.(garden);
     if (this.player.mode === 'glide') this.progress.learned.glided += delta;
     else this.walked += this.player.groundSpeed * delta;
@@ -442,6 +510,8 @@ export class Director {
       this.prompt = '';
     } else {
       this.findTarget(x, y, z, yaw);
+      this.far = this.target ? undefined : this.aimAt(yaw, pitch);
+      if (this.far) this.prompt = 'Throw a seed';
       if (use) this.use();
     }
     for (const letter of this.findLetters()) this.events.letter?.(letter);
@@ -450,6 +520,7 @@ export class Director {
     if (this.goalTimer <= 0) {
       this.goalTimer = 0.2;
       this.goal = this.suggest();
+      this.countCrystals();
     }
     const garden = this.gardens.at(x, z, 1.5);
     garden?.think(delta);
@@ -458,14 +529,7 @@ export class Director {
       this.events.helped?.(garden, garden.hinted);
     } else if (hint) this.help();
     else if (sense && this.second) this.use(true);
-    else if (sense && this.progress.has('sense') && this.senseTimer === 0) {
-      this.senseTimer = 4;
-      const reach = SENSE_RADIUS * (this.progress.skills.has('sense') ? 2 : 1);
-      const found = this.goals.seeds.filter(
-        (seed) => !this.progress.seeds.has(seed.id) && Math.hypot(seed.x - x, seed.z - z) < reach,
-      );
-      this.events.sense?.(found);
-    } else if (sense && !this.progress.has('sense')) this.events.numb?.();
+    else if (sense && this.senseTimer === 0) this.feel(x, z);
     const { id, name } = districtAt(x, z);
     if (id !== this.district) {
       this.district = id;
@@ -473,6 +537,33 @@ export class Director {
     }
     this.saveTimer += delta;
     if (this.saveTimer > SAVE_INTERVAL) this.save(yaw);
+  }
+
+  /** The key for the sense also calls a drone, for those who have learned to whistle. */
+  private feel(x: number, z: number): void {
+    const { progress, goals, events } = this;
+    const whistles = progress.skills.has('whistle');
+    if (whistles) events.whistle?.();
+    if (progress.has('sense')) {
+      const reach = SENSE_RADIUS * (progress.skills.has('sense') ? 2 : 1);
+      const found = goals.seeds.filter(
+        (seed) => !progress.seeds.has(seed.id) && Math.hypot(seed.x - x, seed.z - z) < reach,
+      );
+      events.sense?.(found);
+    } else if (!whistles) {
+      events.numb?.();
+      return;
+    }
+    this.senseTimer = 4;
+  }
+
+  /** The sleeping stone flower far away that a seed would hit now. */
+  private aimAt(yaw: number, pitch: number): Heart | undefined {
+    const { progress, seedThrow, goals, player } = this;
+    if (!progress.skills.has('throw') || this.occupied || player.mode === 'swim') return undefined;
+    // Seeds in the air are still in the bag, until they land.
+    if (progress.carried <= seedThrow.flights.length) return undefined;
+    return seedThrow.aim(player.position, yaw, pitch, goals.hearts, progress.hearts, this.sees);
   }
 
   save(yaw: number): void {
@@ -510,15 +601,43 @@ export class Director {
     const reach = DROP_RADIUS + Math.min(this.player.groundSpeed * 0.06, 0.9);
     this.dropCells.some(x, z, reach, (drop) => {
       if (progress.drops.has(drop.id)) return false;
-      if (Math.hypot(drop.x - x, drop.y - y - 1, drop.z - z) > reach) return false;
-      const { grown } = progress;
-      progress.drops.add(drop.id);
-      this.streak = this.sinceDrop < 1.6 ? this.streak + 1 : 0;
-      this.sinceDrop = 0;
-      this.events.drop?.(drop, this.streak);
-      if (progress.grown > grown) this.events.grown?.();
+      if (Math.hypot(drop.x - x, drop.y - y - 1, drop.z - z) <= reach) this.takeDrop(drop);
       return false;
     });
+    if (this.coming.length === 0) return;
+    this.nextDrop -= delta;
+    if (this.nextDrop > 0) return;
+    this.nextDrop = GATHER.gap;
+    const drop = this.coming.shift()!;
+    if (!progress.drops.has(drop.id)) this.takeDrop(drop);
+  }
+
+  private takeDrop(drop: Drop): void {
+    const { progress } = this;
+    const { grown } = progress;
+    progress.drops.add(drop.id);
+    this.streak = this.sinceDrop < 1.6 ? this.streak + 1 : 0;
+    this.sinceDrop = 0;
+    this.events.drop?.(drop, this.streak);
+    if (progress.grown > grown) this.events.grown?.();
+  }
+
+  /** Lets the nearest sun drops fly to the player. Returns how many of them come. */
+  gather(): number {
+    const { x, y, z } = this.player.position;
+    const found: { drop: Drop; far: number }[] = [];
+    this.dropCells.some(x, z, GATHER.reach, (drop) => {
+      const far = Math.hypot(drop.x - x, drop.z - z);
+      const near = far < GATHER.reach && Math.abs(drop.y - y) < GATHER.height;
+      if (near && !this.progress.drops.has(drop.id)) found.push({ drop, far });
+      return false;
+    });
+    this.coming = found
+      .toSorted((a, b) => a.far - b.far)
+      .slice(0, GATHER.most)
+      .map(({ drop }) => drop);
+    this.nextDrop = 0.5;
+    return this.coming.length;
   }
 
   /** Rings answer only to the glider. Each one pushes a little and wakes what lies below. */
@@ -533,6 +652,7 @@ export class Director {
     this.ringCells.some(position.x, position.z, 12, (ring) => {
       if (!passes(ring, previous, position)) return false;
       player.boost(7);
+      player.petalsReady = true;
       const first = !progress.rings.has(ring.id);
       if (first) {
         progress.rings.add(ring.id);
@@ -661,14 +781,16 @@ export class Director {
       };
       this.prompt = link === undefined ? 'Turn the mirror' : 'Turn the linked mirrors';
     }
+    const { hearts, skills, carried } = this.progress;
+    const catapult = skills.has('catapult') && this.player.grounded;
     this.heartCells.some(x, z, USE_RADIUS, (heart) => {
       const distance = Math.hypot(heart.x - x, heart.z - z);
-      if (distance > best || Math.abs(heart.y - y) > 3 || this.progress.hearts.has(heart.id)) {
-        return false;
-      }
+      const awake = hearts.has(heart.id);
+      if (distance > best || Math.abs(heart.y - y) > 3 || (awake && !catapult)) return false;
       best = distance;
       this.target = heart;
-      this.prompt = this.progress.carried > 0 ? 'Plant a seed' : 'This stone flower needs a seed';
+      if (awake) this.prompt = 'Let the flower throw you into the sky';
+      else this.prompt = carried > 0 ? 'Plant a seed' : 'This stone flower needs a seed';
       return false;
     });
   }
@@ -768,7 +890,9 @@ export class Director {
   get works(): boolean {
     const { target } = this;
     if (!target) return true;
-    if (!('site' in target)) return this.progress.carried > 0;
+    if (!('site' in target)) {
+      return this.progress.carried > 0 || this.progress.hearts.has(target.id);
+    }
     if (target.site === 'water') return this.water.usable(target.index);
     if (target.site === 'tram') return this.tram.usable(target.index);
     return target.site !== 'tower' || this.liftRuns(target.index);
@@ -776,10 +900,19 @@ export class Director {
 
   /** `back` is true for the second key. */
   private use(back = false): void {
-    const { target } = this;
-    if (!target) return;
+    const { target, far } = this;
+    if (far) {
+      const flight = this.seedThrow.throw(this.player.position, far);
+      this.events.thrown?.(flight);
+      return;
+    }
+    if (!target) {
+      this.player.callPetals();
+      return;
+    }
     if (!('site' in target)) {
-      this.plantAt(target);
+      if (this.progress.hearts.has(target.id)) this.throwUp(target);
+      else this.plantAt(target);
       return;
     }
     const { site, index } = target;
@@ -812,6 +945,18 @@ export class Director {
     this.events.control?.(target);
     if (this.isSolved(site)) this.finish(site);
     else this.save(this.progress.position?.[3] ?? 0);
+  }
+
+  /** A blooming stone flower throws the player into the air. */
+  private throwUp(flower: Heart): void {
+    const { player } = this;
+    const { height, least } = MOVES.catapult;
+    const room = player.headroom(height + 4) - 4;
+    if (room < least) {
+      this.events.blocked?.();
+      return;
+    }
+    player.launch(room, flower);
   }
 
   private turnMirror({ index, x, z }: Control): void {

@@ -9,6 +9,8 @@ const CONTROLS = [
   ['Q', 'Sense seeds, once the solar array runs'],
   ['H', 'A hint, wherever there is a riddle'],
   ['M', 'Map'],
+  ['K', 'Skill tree'],
+  ['R', 'Vine rope, once learned'],
   ['F', 'Fullscreen'],
   ['P', 'Photo mode'],
   ['U', 'Hide the interface'],

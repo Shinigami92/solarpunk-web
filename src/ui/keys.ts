@@ -10,6 +10,8 @@ export const KEY_NAMES = {
     sense: ['Q'],
     hint: ['H'],
     map: ['M'],
+    reach: ['R'],
+    skills: ['K'],
   },
   gamepad: {
     look: ['Right stick'],
@@ -21,6 +23,8 @@ export const KEY_NAMES = {
     sense: ['LB'],
     hint: ['D-pad ▼'],
     map: ['View'],
+    reach: ['RB'],
+    skills: ['D-pad ▶'],
   },
 } as const;
 

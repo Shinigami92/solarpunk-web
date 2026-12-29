@@ -9,6 +9,12 @@ const UP = 12;
 const DOWN = 13;
 const LEFT = 14;
 const RIGHT = 15;
+const ARROWS: Partial<Record<number, string>> = {
+  [UP]: 'ArrowUp',
+  [DOWN]: 'ArrowDown',
+  [LEFT]: 'ArrowLeft',
+  [RIGHT]: 'ArrowRight',
+};
 const STICK = 0.6;
 
 const FOCUSABLE = 'button, select, input, a[href]';
@@ -50,7 +56,15 @@ export function useGamepadMenu(open: Ref<boolean>, back: () => void): void {
   const pressed = new Set<number>();
   let before = new Set<number>();
 
+  /** A screen may have a better idea where an arrow leads, like the skill tree. */
+  const taken = (button: number): boolean => {
+    const code = ARROWS[button];
+    if (!code) return false;
+    const event = new KeyboardEvent('keydown', { code, bubbles: true, cancelable: true });
+    return !(document.activeElement ?? document.body).dispatchEvent(event);
+  };
   const act = (button: number): void => {
+    if (taken(button)) return;
     if (button === UP) move(-1);
     else if (button === DOWN) move(1);
     else if (button === LEFT) change(-1);

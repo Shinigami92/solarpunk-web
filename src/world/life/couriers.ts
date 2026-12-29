@@ -1,7 +1,7 @@
 import type { CityPlan } from '../plan/plan.ts';
 import { START } from '../plan/layout.ts';
 import { SpatialHash } from '../plan/raster.ts';
-import { clamp, lerp, Random } from '../random.ts';
+import { clamp, lerp, Random, smoothstep } from '../random.ts';
 import type { FreeSpace } from './places.ts';
 
 /** Metres between two drones that wait for somebody. */
@@ -19,6 +19,9 @@ const FAST = 13;
 /** Whoever stays this far behind for some seconds doesn't want to be led any more. */
 const LOST = 65;
 const PATIENCE = 14;
+/** A drone that was whistled for starts at most this far away, and needs these seconds. */
+const COME = 34;
+const VISIT = 2.1;
 const CELL = 4;
 
 interface Point {
@@ -39,7 +42,15 @@ export interface Courier extends Point {
   eyes: number;
   /** Glows brighter while it leads somebody. */
   glow: number;
-  state: 'waits' | 'leads' | 'shows' | 'cheers';
+  state: 'waits' | 'leads' | 'shows' | 'cheers' | 'comes';
+}
+
+/** The way of a drone to somebody who has whistled. */
+interface Visit {
+  from: Point;
+  to: Point;
+  goals: readonly Goal[];
+  time: number;
 }
 
 interface Trip {
@@ -56,6 +67,7 @@ interface Mind {
   drone: Courier;
   post: Point;
   trip: Trip | undefined;
+  visit: Visit | undefined;
   phase: number;
   blink: number;
   cheer: number;
@@ -221,6 +233,7 @@ export class Couriers {
         state: 'waits' as const,
       },
       trip: undefined,
+      visit: undefined,
       phase: rng.range(0, 30),
       blink: rng.range(1, 5),
       cheer: 0,
@@ -279,6 +292,58 @@ export class Couriers {
     });
   }
 
+  /** Called when a drone that was whistled for has arrived. `leads` is false if it knows nothing. */
+  onVisit: (leads: boolean, place: Point) => void = () => {};
+
+  /**
+   * The nearest drone flies to somebody who whistles and leads on from there. Returns false if none
+   * is free, or if one is already on its way.
+   */
+  call({ x, y, z }: Point, yaw: number, goals: readonly Goal[]): boolean {
+    const away = ({ drone }: Mind): number => Math.hypot(drone.x - x, drone.z - z);
+    const busy = this.minds.some((mind) => mind.visit || (mind.trip && away(mind) < LOST));
+    const free = this.minds.filter(({ drone }) => drone.state === 'waits');
+    if (busy || free.length === 0) return false;
+    const mind = free.reduce((a, b) => (away(a) < away(b) ? a : b));
+    const { drone } = mind;
+    // It comes down from the sky, in the view of the player.
+    const from =
+      away(mind) < COME
+        ? { x: drone.x, y: drone.y, z: drone.z }
+        : {
+            x: x - Math.sin(yaw - 0.5) * COME,
+            y: y + COME * 0.55,
+            z: z - Math.cos(yaw - 0.5) * COME,
+          };
+    const ahead = { x: x - Math.sin(yaw) * 4.6, z: z - Math.cos(yaw) * 4.6 };
+    const ground = this.surface.at(ahead.x, ahead.z);
+    const to = { ...ahead, y: Math.max(ground, y) + HIGH - 0.1 };
+    mind.visit = { from, to, goals, time: 0 };
+    drone.state = 'comes';
+    return true;
+  }
+
+  private comes(mind: Mind, visit: Visit, delta: number): void {
+    const { drone, post } = mind;
+    const { from, to } = visit;
+    visit.time += delta;
+    const t = clamp(visit.time / VISIT, 0, 1);
+    // Fast at first, then it brakes with its nose up.
+    const share = 1 - (1 - t) ** 3;
+    drone.x = lerp(from.x, to.x, share);
+    drone.y = lerp(from.y, to.y, 1 - (1 - t) ** 2.2);
+    drone.z = lerp(from.z, to.z, share);
+    drone.yaw = Math.atan2(to.x - from.x, to.z - from.z);
+    drone.pitch = lerp(0.42, -0.3, smoothstep(0.1, 0.75, t)) * smoothstep(1, 0.85, t);
+    drone.roll = Math.sin(t * Math.PI * 2) * 0.2 * (1 - t);
+    drone.glow = 1;
+    if (t < 1) return;
+    mind.visit = undefined;
+    Object.assign(post, to);
+    drone.state = 'waits';
+    this.onVisit(this.ask(drone, visit.goals), to);
+  }
+
   /** Starts to lead the player to one of the goals. Returns false when none is near. */
   ask(drone: Courier, goals: readonly Goal[]): boolean {
     const mind = this.minds.find((one) => one.drone === drone);
@@ -335,6 +400,10 @@ export class Couriers {
     if (delta <= 0) return;
     for (const mind of this.minds) {
       const { drone, post } = mind;
+      if (mind.visit) {
+        this.comes(mind, mind.visit, delta);
+        continue;
+      }
       const away = Math.hypot(drone.x - player.x, drone.z - player.z);
       if (away > 220 && !mind.trip) continue;
       mind.phase += delta;

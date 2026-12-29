@@ -56,6 +56,10 @@ export interface HudState {
   device: 'keyboard' | 'gamepad';
   /** Light crystals that can be spent on skills. */
   crystals: number;
+  /** A skill can be learned now. */
+  learnable: boolean;
+  /** A move that is possible at this moment, shown next to the middle of the view. */
+  offer: { action: 'reach' | 'use'; text: string; ready: boolean } | undefined;
   /** Plan of the light garden that the player is in. */
   riddle: RiddlePlan | undefined;
 }
@@ -117,6 +121,18 @@ export interface RiddlePlan {
 export interface SkillState {
   crystals: number;
   taken: string[];
+  /** Where crystals come from, with how many the player has got there and all that there are. */
+  sources: { id: string; title: string; text: string; got: number; of: number }[];
+}
+
+/** A light crystal that has just arrived. */
+export interface CrystalNews {
+  /** What it was given for. */
+  title: string;
+  /** All that can be spent now. */
+  crystals: number;
+  /** The very first one of this city. */
+  first: boolean;
 }
 
 export interface CompassMark {
@@ -245,6 +261,9 @@ export interface GameEvents {
   /** The player wants to see the map or stands at a tram stop. */
   map: undefined;
   travel: Destination[];
+  /** The player wants to see the skill tree. */
+  skills: undefined;
+  crystal: CrystalNews;
   progress: { value: number; label: string };
   stats: FrameStats;
   /** Photo mode begins or changes. Undefined when it ends. */
@@ -258,7 +277,8 @@ export interface GameEvents {
 
 export interface GameCommands {
   start(): void;
-  pause(): void;
+  /** With `quiet` the city stays audible, but softly. */
+  pause(quiet?: boolean): void;
   resume(): void;
   apply(settings: Settings): void;
   /** The city as the player knows it at this moment. */
@@ -268,6 +288,8 @@ export interface GameCommands {
   skills(): SkillState;
   /** Spends light crystals. Returns false when there are too few, or a skill before it is missing. */
   learn(skill: string): boolean;
+  /** Gives a skill back, with all that grew only from it. */
+  prune(skill: string): boolean;
   /** All postcards, taken or not. */
   postcards(): PostcardView[];
   /** All letters, found or not. */

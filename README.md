@@ -34,6 +34,8 @@ In between you can fly through rings, take the lifts to the sky gardens, dive in
 | Q                 | Sense seeds nearby, once the solar array runs |
 | H                 | A hint, wherever there is a riddle            |
 | M                 | Map                                           |
+| K                 | Skill tree, paid with light crystals          |
+| R                 | Vine rope to an edge, once learned            |
 | P                 | Photo mode: free camera, lens, light, saving  |
 | U                 | Hide the interface, for screenshots           |
 | Esc               | Pause and settings                            |

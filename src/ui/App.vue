@@ -14,11 +14,20 @@ import MessageScreen from './MessageScreen.vue';
 import PauseMenu from './PauseMenu.vue';
 import PhotoBar from './PhotoBar.vue';
 import { useLoadedQuality, useSettings } from './settings.ts';
+import SkillScreen from './SkillScreen.vue';
 import StartScreen from './StartScreen.vue';
 import ToastList from './ToastList.vue';
 import UnsupportedScreen from './UnsupportedScreen.vue';
 
-type Phase = 'loading' | 'unsupported' | 'start' | 'playing' | 'paused' | 'map' | 'failed';
+type Phase =
+  | 'loading'
+  | 'unsupported'
+  | 'start'
+  | 'playing'
+  | 'paused'
+  | 'map'
+  | 'skills'
+  | 'failed';
 
 const phase = ref<Phase>('loading');
 const progress = ref({ value: 0, label: 'Looking for a graphics device' });
@@ -68,6 +77,7 @@ onMounted(async () => {
     created.on('photo', (next) => (photo.value = next));
     created.on('map', () => openMap([]));
     created.on('travel', openMap);
+    created.on('skills', openSkills);
     created.on('deviceLost', ({ message }) => {
       failure.value = message || 'The graphics device stopped responding.';
       phase.value = 'failed';
@@ -98,13 +108,24 @@ function openMap(stops: Destination[]): void {
   phase.value = 'map';
 }
 
+function openSkills(): void {
+  game.value?.pause(true);
+  phase.value = 'skills';
+}
+
 /** Where the browser does not lock the mouse, the same press of Escape arrives here as well. */
 let pausedAt = 0;
 // The key that opens a menu also closes it. The game itself ignores all keys while it rests.
 useEventListener(window, 'keydown', (event) => {
   if (event.repeat) return;
+  if (phase.value === 'paused' && event.code === 'KeyK') {
+    event.stopImmediatePropagation();
+    openSkills();
+    return;
+  }
   const leaves =
     (phase.value === 'map' && (event.code === 'KeyM' || event.code === 'Escape')) ||
+    (phase.value === 'skills' && (event.code === 'KeyK' || event.code === 'Escape')) ||
     (phase.value === 'paused' && event.code === 'Escape' && event.timeStamp > pausedAt + 120);
   if (!leaves) return;
   // Otherwise the game, which listens again from now on, would open it with the same key.
@@ -129,9 +150,9 @@ const travel = (id: string): void => behindVeil(() => game.value?.travelTo(id));
 const startOver = (): void => behindVeil(() => game.value?.startOver());
 
 useGamepadMenu(
-  computed(() => ['start', 'paused', 'map', 'failed'].includes(phase.value)),
+  computed(() => ['start', 'paused', 'map', 'skills', 'failed'].includes(phase.value)),
   () => {
-    if (phase.value === 'paused' || phase.value === 'map') play();
+    if (['paused', 'map', 'skills'].includes(phase.value)) play();
   },
 );
 
@@ -149,6 +170,13 @@ function reload(): void {
     :game="game"
     @resume="play"
     @reset="startOver"
+    @skills="openSkills"
+  />
+  <SkillScreen
+    v-else-if="phase === 'skills' && game"
+    :game="game"
+    :device="hud?.device ?? 'keyboard'"
+    @close="play"
   />
   <MapScreen
     v-else-if="phase === 'map' && game"

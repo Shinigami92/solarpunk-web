@@ -70,7 +70,11 @@ Three gardens hold the riddles that need thinking. A beam has to reach all bloss
 
 At every riddle the hint key (H) gives one thought after another, and after the last one the very next step. The winches of the wind turbine turn both ways, and the text says how many steps each ring still needs.
 
-Crystals buy **skills** in three rows of three: Wind (long wings, tight turns, strong gust), Ways (light wheels, strong strokes, spring step) and Garden (far sense, quick seeds, wide bloom). Skills make things more fun. Nothing in the city needs one of them.
+## Skill tree
+
+The key K opens a living plant with 20 skills that branch and join. Some make things better (longer wings, faster wheels), eleven are **new moves**: the wheel leap, the dolphin leap out of the water, the falcon dive, a whirl of petals in the middle of a flight, lily pads below running feet, a vine that pulls up to an edge, seeds that are thrown, flowers that catapult, a whistle for drones, neighbours who give their sun drops, and eyes that see seeds from the air.
+
+Light crystals pay for them. They come from the gardens of light (12), the five sites (5), ring trails (1, 4 and 8), postcards (5, 10 and 15), wishes (2, 4 and 7), the cistern and the whole city in bloom. All skills cost 42 crystals and 28 can be earned, so everybody grows another tree. Giving a skill back is free, and nothing in the city needs one.
 
 ## The old cistern
 

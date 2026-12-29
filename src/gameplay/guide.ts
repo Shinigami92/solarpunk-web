@@ -186,7 +186,7 @@ export function objective(state: GuideState): Objective | undefined {
   if (state.crystals >= 2) {
     return {
       title: 'Crystals to spend',
-      text: 'Open the pause menu and choose what your wing, your bicycle or your garden learns.',
+      text: 'Press K and let your skill tree grow: new moves for you, your wing and your bicycle.',
     };
   }
   if (state.riddles === 0) {
