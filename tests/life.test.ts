@@ -16,7 +16,7 @@ let plan: CityPlan;
 
 beforeAll(() => {
   plan = createPlan();
-}, 60_000);
+});
 
 /** Share of the points of all routes for which something is true. */
 function share(

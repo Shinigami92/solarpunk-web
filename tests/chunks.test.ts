@@ -85,5 +85,5 @@ describe('chunks', () => {
         }
       }
     expect(pools).toBeGreaterThan(100);
-  }, 30_000);
+  });
 });

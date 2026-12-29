@@ -11,7 +11,7 @@ let ways: Ways;
 beforeAll(() => {
   plan = createPlan();
   ways = new Ways(plan);
-}, 60_000);
+});
 
 const spot = (x: number, z: number) => ({ x, y: plan.height.sample(x, z), z });
 

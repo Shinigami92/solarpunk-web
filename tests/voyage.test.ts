@@ -59,7 +59,7 @@ beforeAll(async () => {
   ground = portGround(plan);
   physics = await Physics.create(plan);
   port = new PortSolids(physics, ground);
-}, 60_000);
+});
 
 /** The part of the game that belongs to a flight, without a picture. */
 class World {

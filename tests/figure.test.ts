@@ -116,7 +116,7 @@ describe('parts of people', () => {
       }
     }
     expect(broken).toEqual([]);
-  }, 60_000);
+  });
 
   it('get simpler with the distance', () => {
     const looks = crowd(30, 'walk');
@@ -138,7 +138,7 @@ describe('parts of people', () => {
     expect(triangles[1]).toBeLessThan(20_000);
     expect(triangles[2]).toBeLessThan(1800);
     expect(triangles[3]).toBeLessThan(900);
-  }, 60_000);
+  });
 
   it('have closed surfaces that always look outwards', () => {
     const paint: Paint = () => ({ skin: [0, 0, 0, 0, 0, 0], region: 0 });

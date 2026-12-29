@@ -26,7 +26,7 @@ beforeAll(() => {
   goals = createGoals(plan);
   // Everything that somebody between knee and head can bump into
   walls = landmarkVolumes(0, true).filter(({ bottom, top }) => bottom < 1.85 && top > 0.45);
-}, 60_000);
+});
 
 const bumps = (x: number, z: number, radius: number): boolean =>
   walls.some((wall) => {

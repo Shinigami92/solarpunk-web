@@ -50,7 +50,7 @@ beforeAll(async () => {
   plan = createPlan();
   physics = await Physics.create(plan);
   stations = planStations(plan);
-}, 60_000);
+});
 
 /** The part of the game that belongs to a ride, without a picture. */
 class World {
@@ -287,7 +287,7 @@ describe('a ride', () => {
         expect([from, isInWall(world)]).toEqual([from, false]);
       }
     }
-  }, 60_000);
+  });
 
   it('carries the player from stop to stop along a whole line', () => {
     const world = new World();
@@ -318,7 +318,7 @@ describe('a ride', () => {
     expect(fastest).toBeGreaterThan(9);
     expect(farthest).toBeLessThan(0.06);
     expect(world.named.length).toBe(12);
-  }, 60_000);
+  });
 
   it('keeps a passenger who does nothing in the same place of the tram, also at the end', () => {
     const world = new World();
@@ -353,7 +353,7 @@ describe('a ride', () => {
       expect(world.named[1]).toBe(`at ${stations.find((s) => s.track === track)!.line.at(-1)}`);
       expect(tram.direction).toBe(-1);
     }
-  }, 60_000);
+  });
 
   it('holds the doors for somebody between them, who then steps inside', () => {
     const world = new World();
@@ -443,7 +443,7 @@ describe('waiting for a tram', () => {
       sum += seconds;
     }
     expect(sum / stations.length).toBeLessThan(50);
-  }, 60_000);
+  });
 
   it('never lets two trams run into each other', () => {
     const sim = new Trams(plan);
@@ -470,7 +470,7 @@ describe('waiting for a tram', () => {
     }
     // Every tram gets around.
     for (const places of stopped) expect(places.size).toBeGreaterThan(6);
-  }, 60_000);
+  });
 });
 
 describe('somebody in the way of a tram', () => {

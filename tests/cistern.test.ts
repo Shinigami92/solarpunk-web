@@ -313,7 +313,7 @@ describe('the hall', () => {
       triangles += mesh.index.length / 3;
     }
     expect(triangles).toBeLessThan(1_500_000);
-  }, 30_000);
+  });
 });
 
 const sample = (list: ArrayLike<number>): number[] =>
@@ -329,7 +329,7 @@ describe('a visit to the cistern', () => {
     ground = plan.height.sample(site.x, site.z);
     physics = await Physics.create(plan);
     addLiftHead(physics, ground);
-  }, 60_000);
+  });
 
   /** The part of the game that belongs to a visit, without a picture. */
   class World {
