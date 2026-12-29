@@ -45,6 +45,10 @@ export function lookFrom(matrix: ArrayLike<number>): void {
   view.dz = -matrix[10]!;
 }
 
+/** Metres from the eyes of the player to a place, for models with two levels of detail. */
+export const awayFrom = (x: number, y: number, z: number): number =>
+  Math.hypot(x - view.x, y - view.y, z - view.z);
+
 /** True for places that are far away and behind the player or far to the side. */
 export function isBehind(x: number, y: number, z: number): boolean {
   const ax = x - view.x;

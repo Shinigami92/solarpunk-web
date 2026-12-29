@@ -27,7 +27,7 @@ export const RISE = 10;
 /** Height of the joints on the roof around which they fold. */
 export const FOLD = 3.47;
 
-type Tint = readonly [number, number, number];
+export type Tint = readonly [number, number, number];
 export type Surface = (u: number, v: number) => P3;
 
 const sub = (a: P3, b: P3): P3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -49,21 +49,24 @@ export function normalOf(at: Surface, u: number, v: number): P3 {
   return unit(cross(du, dv));
 }
 
-/** Collects the triangles of a tram. Every vertex knows its part, its tint and how it moves. */
+/**
+ * Collects the triangles of a tram, a bicycle or a boat. Every vertex knows its part, its tint and
+ * how it moves.
+ */
 export class Kit {
   private readonly points: number[] = [];
   private readonly normals: number[] = [];
   private readonly looks: number[] = [];
   private readonly tints: number[] = [];
   private readonly indices: number[] = [];
-  private part: Part = 0;
+  private part = 0;
   private tint: Tint = [1, 1, 1];
   private shade = 1;
   /** Leaves of doors move along z by this, times how far they are open. */
   slide = 0;
 
   /** `shade` is the light that reaches the surface. Everything below 1 lies inside. */
-  use(part: Part, tint: Tint = [1, 1, 1], shade = 1): this {
+  use(part: number, tint: Tint = [1, 1, 1], shade = 1): this {
     this.part = part;
     this.tint = tint;
     this.shade = shade;
@@ -188,8 +191,10 @@ export class Kit {
   /** Rounded box. A small `square` makes it boxy, 1 makes it an egg. */
   blob([x, y, z]: P3, half: P3, detail = 3, square = 0.45): void {
     const pow = (v: number): number => Math.sign(v) * Math.abs(v) ** square;
+    // The first and last ring are so small that no hole shows, however square the box is.
+    const pole = Math.min(0.004, 0.01 ** (1 / square) / Math.PI);
     const rows = Array.from({ length: detail * 2 + 1 }, (_, i) => {
-      const a = (Math.min(Math.max(i / (detail * 2), 0.004), 0.996) * Math.PI) as number;
+      const a = (Math.min(Math.max(i / (detail * 2), pole), 1 - pole) * Math.PI) as number;
       const ring = pow(Math.sin(a));
       return Array.from({ length: detail * 4 + 1 }, (__, j): P3 => {
         const b = ((j % (detail * 4)) / (detail * 4)) * Math.PI * 2;

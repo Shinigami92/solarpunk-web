@@ -155,7 +155,7 @@ export class CityLife {
       createStationArt(planStations(plan), dusk),
       this.sky.group,
       this.port.group,
-      this.bikeView.mesh,
+      this.bikeView.group,
       this.boatView.group,
       this.birdView.mesh,
       this.critterView.group,

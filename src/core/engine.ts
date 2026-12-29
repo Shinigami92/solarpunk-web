@@ -560,7 +560,7 @@ export async function createGame(
   signs.show(director.progress.fullDistricts, true);
   const drops = new DropView(director.drops, atmosphere.dusk);
   for (const id of director.progress.drops) if (director.drops[id]) drops.take(id, true);
-  const gear = new Gear();
+  const gear = new Gear(atmosphere.dusk);
   const motion = new Motion();
   const moves = new MoveView(atmosphere.dusk);
   const turbines = new HillTurbines(city.plan);
