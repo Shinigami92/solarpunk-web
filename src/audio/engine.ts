@@ -8,6 +8,7 @@ import { playMove, type MoveSound } from './moves.ts';
 import { Music } from './music.ts';
 import { playWish, type WishSound } from './wishes.ts';
 import { Sources, type SourceHandle, type SourceKind } from './sources.ts';
+import { Speech, syllablesOf, type Throat } from './speech.ts';
 
 export type { ControlKind } from './cues.ts';
 export type { Place } from './mixer.ts';
@@ -82,6 +83,7 @@ interface Core {
   ambience: Ambience;
   cues: Cues;
   cave: Cave;
+  speech: Speech;
 }
 
 /** All sound of the game. Without audio in the browser every method does nothing. */
@@ -145,6 +147,7 @@ export class AudioEngine {
       ambience: new Ambience(mixer),
       cues: new Cues(mixer, music),
       cave: new Cave(mixer, music),
+      speech: new Speech(mixer),
     };
     this.sources.attach(mixer);
     const loading = this.library.load(context.sampleRate).then(() => mixer.openRooms());
@@ -390,6 +393,16 @@ export class AudioEngine {
   /** Sounds of the neighbours and their wishes. */
   wish(kind: WishSound, place?: Place, value = 0): void {
     if (this.core) playWish(this.core.mixer, kind, place, value);
+  }
+
+  /** Somebody says a text in the language of the city. `level` is lower for talks nearby. */
+  speak(text: string, throat: Throat, place: Place, seed = 0, level = 1): void {
+    this.core?.speech.say(syllablesOf(text, throat, seed), throat, place, level);
+  }
+
+  /** Whether somebody is talking. */
+  get speaking(): boolean {
+    return this.core?.speech.busy ?? false;
   }
 
   // Goals

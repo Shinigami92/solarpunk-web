@@ -29,6 +29,7 @@ People in the city wish for 15 postcards: the space elevator, a landing airship,
 
 ## Around the city
 
+- **Voices:** residents speak a language of their own, half talking and half singing. It follows the written text and stays in the key of the music. People who stand together also talk to each other when the player comes by.
 - **Neighbours with a wish:** eight people with names live here, and a small heart floats above those who hope for help. Seven wishes: hide and seek with giggling children, five bells that play a tune, hot soup that spills in a hurry, a race against a drone, a watch on the bed of the river, a landing on a painted sun, and a postcard of the ducks. Each one brings a seed once and can be played again. The compass shows a heart from 170 m, and the map keeps everybody whom the player has seen.
 - **Messenger drones** wait at street corners. E sends one ahead, and it leads the way to a seed that nobody has picked up.
 - **Sky port** north of the towers: a lift goes up to the platform, an airship lands about once a minute, and the player can walk aboard for a round over the whole city.

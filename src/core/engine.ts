@@ -14,6 +14,10 @@ import { City } from '../world/city.ts';
 import { Director } from '../gameplay/director.ts';
 import { BLOOM_RADIUS, createGoals } from '../gameplay/goals.ts';
 import { answer } from '../gameplay/talk.ts';
+import { Chatter } from '../gameplay/chatter.ts';
+import { throatOf } from '../audio/speech.ts';
+import { BODIES } from '../world/life/people.ts';
+import { Random } from '../world/random.ts';
 import { LETTERS, readingTime, type Letter } from '../gameplay/story.ts';
 import { LESSONS } from '../gameplay/lessons.ts';
 import { Ride } from '../gameplay/ride.ts';
@@ -1193,19 +1197,29 @@ export async function createGame(
   };
   /** People who have given all their sun drops. */
   const thanked = new Set<Resident>();
+  /** Lets somebody say a text with their own voice. */
+  const utter = ({ look, seed, x, y, z }: Resident, text: string, level = 1): void => {
+    const throat = throatOf(BODIES[look.body] ?? 'lean', look.stoop > 0, seed);
+    sound.audio.speak(text, throat, { x, y: y + 1.55 * look.scale, z }, seed, level);
+  };
+  const chatter = new Chatter(new Random(311));
   const talk = (person: Resident): void => {
     const { x, z } = player.position;
     const { progress } = director;
     life.crowd.greet(person, player.position);
-    sound.audio.uiClick();
     if (person.neighbour === 'mira') {
       const all = { hearts: goals.hearts.length, seeds: goals.seeds.length };
-      toast('Mira, keeper of the model', keeperLine(progress, all, talks++));
+      const words = keeperLine(progress, all, talks++);
+      utter(person, words);
+      toast('Mira, keeper of the model', words);
       return;
     }
     const wished = lessonsOver() ? neighbourhood.talk(person) : undefined;
     if (wished) {
-      if (wished.line) toast(wished.name, wished.line);
+      if (wished.line) {
+        utter(person, wished.line);
+        toast(wished.name, wished.line);
+      } else sound.audio.uiClick();
       return;
     }
     const line = answer(
@@ -1224,6 +1238,7 @@ export async function createGame(
       person.seed + person.rank,
       talks++,
     );
+    utter(person, line);
     toast(person.sells ? 'At the market stall' : CALLED[person.role], line);
     if (!progress.skills.has('friends') || thanked.has(person)) return;
     const gifts = director.gather();
@@ -1322,6 +1337,9 @@ export async function createGame(
     }
     if (director.progress.sites.has('tram')) power = Math.min(1, power + step / 6);
     life.update(camera, player.position, step, power, (x, z) => director.bloom.at(x, z));
+    if (!photo.on) {
+      chatter.step(step, camera.position, life.crowd.near, sound.audio.speaking, utter);
+    }
     portSolids.setOpen(
       life.airline.ships.some(({ gate }) => gate > 0.9),
       player.position,
