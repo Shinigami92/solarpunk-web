@@ -92,7 +92,7 @@ export const LESSONS: readonly Lesson[] = [
   {
     id: 'ride',
     title: 'A bicycle for you',
-    text: 'A neighbour woke up and lends you theirs. Get on and ride to the marker.',
+    text: 'A neighbour woke up and lends you theirs. Get on and ride towards the marker.',
     keys: ['ride', 'move'],
     progress: ({ ridden }) => ridden / 60,
   },

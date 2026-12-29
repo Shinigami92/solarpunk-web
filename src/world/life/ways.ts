@@ -1,12 +1,21 @@
 import type { CityPlan } from '../plan/plan.ts';
 import { findCrossings } from '../plan/streets.ts';
 import { GLASS } from '../towers/hall.ts';
+import { clamp } from '../random.ts';
 import { DECK } from './tram.ts';
 
 /** Points of a way at an even spacing, from start to end. */
 export interface Way {
-  points: readonly { x: number; y: number; z: number }[];
+  points: readonly WayPoint[];
   length: number;
+}
+
+export interface WayPoint {
+  x: number;
+  y: number;
+  z: number;
+  /** 0 on paving and 1 where grass may grow. */
+  grass: number;
 }
 
 interface Place {
@@ -36,6 +45,13 @@ interface Node {
 export const SPACING = 1;
 /** The lily stands on a crossing. Ways lead around its hall. */
 const AROUND = GLASS + 2.4;
+
+/** How much a place lies outside of the paving, from 0 to 1. */
+export const grassAt = (
+  { streetEdge }: Pick<CityPlan, 'streetEdge'>,
+  x: number,
+  z: number,
+): number => clamp(streetEdge.sample(x, z) / 1.5, 0, 1);
 
 /** Finds the shortest way along streets and bridges. */
 export class Ways {
@@ -203,7 +219,7 @@ export class Ways {
 
   private finish(corners: [number, number, number][]): Way {
     const line = this.around(corners);
-    const points: { x: number; y: number; z: number }[] = [];
+    const points: WayPoint[] = [];
     // Corners become curves.
     for (let pass = 0; pass < 2; pass++)
       for (let i = 1; i < line.length - 1; i++) {
@@ -220,7 +236,8 @@ export class Ways {
         const t = rest / long;
         const [x, z] = [ax + (bx - ax) * t, az + (bz - az) * t];
         const deck = da > -50 && db > -50 ? da + (db - da) * t : -100;
-        points.push({ x, y: Math.max(this.plan.height.sample(x, z), deck), z });
+        const y = Math.max(this.plan.height.sample(x, z), deck);
+        points.push({ x, y, z, grass: deck > -50 ? 0 : grassAt(this.plan, x, z) });
       }
       rest -= long;
     }

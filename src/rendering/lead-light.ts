@@ -25,7 +25,12 @@ import type { Way } from '../world/life/ways.ts';
 import { facing, lightMaterial, softDot, sprites } from './effects.ts';
 
 const DASHES = 46;
-const SPARKS = 40;
+const SPARKS = 58;
+/** The first sparks fly ahead together, as a comet that shows the direction from far away. */
+const COMET = 18;
+const COMET_SPEED = 17;
+/** Blades of grass would hide the light on the ground. */
+const OVER_GRASS = 0.5;
 /** Metres that the light reaches ahead, and its speed. */
 const REACH = 62;
 const SPEED = 8.5;
@@ -71,7 +76,7 @@ export class LeadLight {
     const round = lightMaterial();
     round.vertexNode = facing(
       spot.xyz as unknown as Node<'vec3'>,
-      seed.w.mul(0.14).add(0.13).mul(spot.w.min(1)) as unknown as Node<'float'>,
+      seed.w.mul(0.14).add(0.13).mul(spot.w.min(2.4)) as unknown as Node<'float'>,
     );
     round.fragmentNode = vec4(vec3(1, 0.6, 0.2).mul(varying(spot.w)).mul(softDot()).mul(7), 1);
     this.dashes.mesh.material = flat;
@@ -125,11 +130,14 @@ export class LeadLight {
   ): void {
     const points = this.way!.points;
     for (let i = 0; i < count; i++) {
-      const ahead = ((i / count) * REACH + this.time * SPEED * fast) % REACH;
+      const comet = up > 0.2 && i < COMET;
+      const ahead = comet
+        ? ((this.time * COMET_SPEED) % REACH) - i * 0.34
+        : ((i / count) * REACH + this.time * SPEED * fast) % REACH;
       const s = this.at + 1 + ahead;
       const k = Math.floor(s);
       const [a, b] = [points[k], points[k + 1]];
-      if (!a || !b) {
+      if (!a || !b || ahead < 0) {
         spot.setXYZW(i, 0, -50, 0, 0);
         continue;
       }
@@ -137,16 +145,20 @@ export class LeadLight {
       const wave = up > 0.2 ? Math.sin(this.time * 2.3 + i * 2.1) : 0;
       const [dx, dy, dz] = [b.x - a.x, b.y - a.y, b.z - a.z];
       const long = Math.hypot(dx, dy, dz) || 1;
-      const sway = up > 0.2 ? Math.sin(i * 5.3 + this.time) * 0.6 : 0;
+      const sway = up > 0.2 && !comet ? Math.sin(i * 5.3 + this.time) * 0.6 : 0;
       const light =
         this.glow *
-        ease(0, 6, ahead) *
+        ease(0, comet ? 1.5 : 4, ahead) *
+        (comet ? 2.4 * (1 - i / COMET) : 1) *
         (1 - ease(REACH * 0.55, REACH, ahead)) *
         (1 - ease(points.length - 5, points.length - 1, s));
       spot.setXYZW(
         i,
         a.x + dx * t - (dz / long) * sway,
-        a.y + dy * t + up * (1 + wave * 0.5),
+        a.y +
+          dy * t +
+          (a.grass + (b.grass - a.grass) * t) * OVER_GRASS +
+          (comet ? 1.15 + Math.sin(s * 0.4) * 0.25 : up * (1 + wave * 0.5)),
         a.z + dz * t + (dx / long) * sway,
         light,
       );

@@ -1,4 +1,4 @@
-import type { Way, Ways } from '../world/life/ways.ts';
+import { grassAt, type Way, type WayPoint, type Ways } from '../world/life/ways.ts';
 import type { CityPlan } from '../world/plan/plan.ts';
 
 interface Place {
@@ -26,13 +26,13 @@ export class Lead {
   /** What is shown at the moment. */
   way: Way | undefined;
   private readonly ways: Ways;
-  private readonly plan: Pick<CityPlan, 'height' | 'water'>;
+  private readonly plan: Pick<CityPlan, 'height' | 'water' | 'streetEdge'>;
   private left = 0;
   private rest = 8;
   private still = 0;
   private goal: Place | undefined;
 
-  constructor(ways: Ways, plan: Pick<CityPlan, 'height' | 'water'>) {
+  constructor(ways: Ways, plan: Pick<CityPlan, 'height' | 'water' | 'streetEdge'>) {
     this.ways = ways;
     this.plan = plan;
   }
@@ -95,12 +95,12 @@ export class Lead {
   /** Over open ground, up to the next water. */
   private straight(from: Place, to: Place): Way {
     const away = Math.hypot(to.x - from.x, to.z - from.z);
-    const points: Place[] = [];
+    const points: WayPoint[] = [];
     for (let s = 0; s < Math.min(away, STRAIGHT); s++) {
       const x = from.x + ((to.x - from.x) * s) / away;
       const z = from.z + ((to.z - from.z) * s) / away;
       if (s > 0 && this.plan.water.edge.sample(x, z) < 0.4) break;
-      points.push({ x, y: this.plan.height.sample(x, z), z });
+      points.push({ x, y: this.plan.height.sample(x, z), z, grass: grassAt(this.plan, x, z) });
     }
     return { points, length: points.length };
   }

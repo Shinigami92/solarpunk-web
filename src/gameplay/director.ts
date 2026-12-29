@@ -1097,6 +1097,8 @@ export class Director {
         return nearest(items, progress.hearts.size === 0 ? START : undefined);
       }
       case 'ride':
+      // The mark stays while the player looks at the map.
+      case 'map':
       case 'next': {
         // Only seeds on the ground, because the wing comes later.
         const low = seeds.filter((seed) => seed.y - this.plan.height.sample(seed.x, seed.z) < 1);
