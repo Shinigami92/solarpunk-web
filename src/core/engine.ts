@@ -1459,9 +1459,10 @@ export async function createGame(
     motion.update(player, Math.min(delta / 1000, 0.1), rig.reducedMotion);
     moves.update(player, camera, running ? Math.min(delta / 1000, 0.1) : 0);
     leadLight.update(step, player.position, lead.way, lead.shines && !photo.on);
-    if (player.mode === 'glide' && director.progress.skills.has('eyes')) {
-      effects.sense.value = Math.max(effects.sense.value, 0.8);
-    }
+    const { skills } = director.progress;
+    const eyes = player.mode === 'glide' && skills.has('eyes');
+    if (eyes) effects.sense.value = Math.max(effects.sense.value, 0.8);
+    effects.senseReach.value = eyes ? 1000 : skills.has('sense') ? 400 : 200;
     sky.update(running ? Math.min(delta / 1000, 0.1) : 0);
     signs.update(running ? Math.min(delta / 1000, 0.1) : 0);
     effects.update(Math.min(delta / 1000, 0.1));

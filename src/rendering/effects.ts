@@ -88,6 +88,8 @@ export class Effects {
   readonly pollen: Mesh;
   /** 1 right after the sun sense was used, then fading. */
   readonly sense = uniform(0);
+  /** Metres up to which the sun sense shows seeds. */
+  readonly senseReach = uniform(200);
   private readonly fields: DataTexture;
   private readonly bursts: Burst[];
   private next = 0;
@@ -101,7 +103,7 @@ export class Effects {
     this.fields = fields;
     this.bursts = [0, 1, 2].map((slot) => this.createBurst(slot));
     this.pollen = this.createPollen(awakeAt, dusk);
-    this.group.add(this.pollen, this.createBeams(seeds));
+    this.group.add(this.pollen, this.createBeams(seeds, dusk));
     this.group.add(...this.bursts.map(({ mesh }) => mesh));
   }
 
@@ -184,7 +186,10 @@ export class Effects {
   }
 
   /** Columns of light over seeds, visible through walls while the sun sense is active. */
-  private createBeams(seeds: readonly { x: number; y: number; z: number }[]): Mesh {
+  private createBeams(
+    seeds: readonly { x: number; y: number; z: number }[],
+    dusk: Node<'float'>,
+  ): Mesh {
     const geometry = sprites(seeds.length, 5);
     const places = new Float32Array(seeds.length * 4);
     seeds.forEach(({ x, y, z }, i) => places.set([x, y, z, 1], i * 4));
@@ -194,11 +199,18 @@ export class Effects {
     const away = cameraPosition.sub(place.xyz);
     const distance = away.length();
     const side = vec3(away.z, 0, away.x.negate()).div(vec2(away.x, away.z).length().max(0.1));
-    const width = float(0.5).add(distance.mul(0.008));
+    const width = float(0.5).add(distance.mul(0.013));
     const point = place.xyz
       .add(side.mul(positionGeometry.x.mul(width)))
-      .add(vec3(0, positionGeometry.y.add(0.5).mul(26), 0));
-    const strength = varying(place.w.mul(this.sense).mul(smoothstep(200, 170, distance)));
+      .add(vec3(0, positionGeometry.y.add(0.5).mul(distance.mul(0.1).max(26)), 0));
+    // Added light needs more strength in front of a sunny city.
+    const bright = mix(float(3.4), float(1.3), dusk);
+    const strength = varying(
+      place.w
+        .mul(this.sense)
+        .mul(bright)
+        .mul(smoothstep(this.senseReach, this.senseReach.mul(0.85), distance)),
+    );
     const material = lightMaterial();
     material.depthTest = false;
     material.vertexNode = cameraProjectionMatrix.mul(
