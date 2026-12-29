@@ -696,7 +696,9 @@ fn windowRoom(uv: vec2f, pixel: vec2f, dir: vec3f, mark: f32, day: f32, dusk: f3
   let a = fcHash(cell.x, cell.y, s + 11.0);
   let b = fcHash(cell.x, cell.y, s + 23.0);
   let shop = kind > 1.5;
-  let on = step(h.z, mix(select(0.52, 0.80, shop), select(0.95, 0.99, shop), awake));
+  // Few people are at home in a sleeping block. Window by window they light their lamps as it wakes.
+  let up = clamp((awake - 0.5) * 2.1, 0.0, 1.0);
+  let on = step(h.z, mix(select(0.20, 0.42, shop), select(0.95, 0.99, shop), up));
   // A few lamps burn by day too and give the rooms a warm heart.
   let lamp = on * (dusk * select(1.45, 1.75, shop) + day * 0.16) * (0.60 + 0.70 * h.w);
   let facing = clamp(dir.z, 0.0, 1.0);
@@ -884,7 +886,7 @@ fn curtainWall(uv: vec2f, pixel: vec2f, dir: vec3f, seed: f32, day: f32, dusk: f
   if (dusk > 0.0) {
     let storey = fcHash(pane.y, 1.0, s + 40.0);
     let block = fcHash(floor(uv.x / 9.0), floor(pane.y / 5.0), s + 41.0);
-    let use1 = mix(0.35, 1.0, awake);
+    let use1 = mix(0.34, 1.0, clamp((awake - 0.5) * 2.1, 0.0, 1.0));
     let row = step(storey.x, edge.w * use1);
     let stack = step(block.x, 0.30 * use1) * step(storey.y, 0.86) * (1.0 - row);
     let melt = smoothstep(0.4, 1.0, pixel.x / 3.0);

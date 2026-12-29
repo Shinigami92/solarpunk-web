@@ -407,8 +407,9 @@ export function createMaterial(sampler: Sampler, settings: Settings): MeshStanda
         .mul(up.max(0).mul(0.3).add(hollow.oneMinus().mul(0.45)).add(macro.y.mul(0.38)).add(0.1))
         .clamp(0, 0.8)
         .toVar();
-      const faded = mix(vec3(luminance(albedo)), albedo, 0.62).mul(vec3(1.05, 1.01, 0.94));
-      albedo.assign(mix(albedo, faded, dry.mul(t3.y).mul(living.oneMinus())));
+      // The colours of walls, murals and tiles come back when the block wakes up.
+      const faded = mix(vec3(luminance(albedo)), albedo, 0.4).mul(vec3(1.06, 1.02, 0.93));
+      albedo.assign(mix(albedo, faded, dry.mul(1.9).min(1).mul(t3.y).mul(living.oneMinus())));
       albedo.assign(mix(albedo, vec3(0.5, 0.435, 0.345), dusty));
       rough.assign(mix(rough, float(0.92), dusty.mul(0.85)));
       metal.mulAssign(dusty.mul(0.8).oneMinus());
