@@ -268,6 +268,8 @@ export function bakeLampLight(
     add(x + Math.cos(angle) * reach, z + Math.sin(angle) * reach, 7 + height, height * 0.8, 1);
   }
   for (const { x, z } of garlands) add(x, z, 8.5, 5, 0.42);
+  // The hall in the foot of the lily shines like a lantern.
+  add(0, 0, 16, 9, 0.3);
   // Warm light falls out of the ground floor. Some rooms are dark.
   for (const { x, z, facing, width, depth, floors, seed } of lots) {
     if (floors === 0) continue;

@@ -77,9 +77,11 @@ function begin(who: NeighbourId, progress = new Progress(createGoals(plan))) {
 
 describe('neighbours with a wish', () => {
   it('stand at places where nobody else is, all over the city', () => {
-    expect(crowd.neighbours).toHaveLength(8);
+    expect(crowd.neighbours).toHaveLength(9);
     const others = crowd.residents.filter(({ neighbour, rank }) => !neighbour && rank <= 1);
-    const wrong = crowd.neighbours.filter(({ x, y, z }) => {
+    // Mira stands on the floor of the hall, which tests/hall.test.ts looks at.
+    const outside = crowd.neighbours.filter(({ id }) => id !== 'mira');
+    const wrong = outside.filter(({ x, y, z }) => {
       const ground = Math.abs(plan.height.sample(x, z) - y) < 1e-5 && y > 0.5;
       const crowded = others.some(
         (other) => other.role !== 'walk' && Math.hypot(other.x - x, other.z - z) < 0.9,

@@ -210,7 +210,7 @@ export class Physics {
       result.push(...skybridgeVolumes(bridge).map(cuboid));
     }
     if (chunkIndex(0) === cx && chunkIndex(0) === cz) {
-      result.push(...landmarkVolumes(plan.height.sample(0, 0)).map(cuboid));
+      result.push(...landmarkVolumes(plan.height.sample(0, 0), true).map(cuboid));
     }
     for (const item of plan.furniture) {
       if (chunkIndex(item.x) !== cx || chunkIndex(item.z) !== cz) continue;

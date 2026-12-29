@@ -1,3 +1,5 @@
+import { GLASS } from '../towers/hall.ts';
+import { landmarkFeet } from '../towers/landmark.ts';
 import type { CityPlan, PlannedStreet } from '../plan/plan.ts';
 import { SpatialHash } from '../plan/raster.ts';
 import { findCrossings } from '../plan/streets.ts';
@@ -60,12 +62,51 @@ interface Junction {
   otherAt: number;
 }
 
+/** Metres from the middle of the lily to people who walk around it. */
+const AROUND = GLASS + 2.1;
+
+/** The streets cross where the lily stands. Everybody walks around its hall. */
+function aroundHall(mark: Mark): void {
+  const away = Math.hypot(mark[0], mark[1]);
+  if (away >= AROUND || mark[2] > -50) return;
+  // Exactly in the middle there is no direction, any will do.
+  const a = away < 0.01 ? 0 : Math.atan2(mark[1], mark[0]);
+  mark[0] = Math.cos(a) * AROUND;
+  mark[1] = Math.sin(a) * AROUND;
+}
+
+/** Moves a mark out of something with four sides, through the nearest one. */
+function leave(
+  mark: Mark,
+  { x, z, angle, hx, hz }: { x: number; z: number; angle: number; hx: number; hz: number },
+): void {
+  const c = Math.cos(angle);
+  const s = Math.sin(angle);
+  const dx = mark[0] - x;
+  const dz = mark[1] - z;
+  const front = dx * c + dz * s;
+  const along = dz * c - dx * s;
+  const a = hx + 0.45 - Math.abs(front);
+  const b = hz + 0.45 - Math.abs(along);
+  if (a <= 0 || b <= 0) return;
+  if (a < b) {
+    const move = a * (front < 0 ? -1 : 1);
+    mark[0] += c * move;
+    mark[1] += s * move;
+  } else {
+    const move = b * (along < 0 ? -1 : 1);
+    mark[0] -= s * move;
+    mark[1] += c * move;
+  }
+}
+
 /** Finds ways through the street network. */
 export class RoutePlanner {
   private readonly plan: CityPlan;
   private readonly junctions: Junction[][];
   private readonly furniture = new SpatialHash<Furniture>(16);
   private readonly stations: readonly Station[];
+  private readonly feet = landmarkFeet();
 
   constructor(plan: CityPlan) {
     this.plan = plan;
@@ -100,7 +141,11 @@ export class RoutePlanner {
     const there = side(way, offset);
     const back = side(way.toReversed(), offset);
     let ring = [...round(there, back), ...round(back, there)];
-    ring = spread(ring, step);
+    // Evened out after every push, or people would jump across the hall.
+    for (let pass = 0; pass < 4; pass++) {
+      for (const mark of ring) aroundHall(mark);
+      ring = spread(ring, step);
+    }
     for (let pass = 0; pass < 6; pass++) relax(ring, true);
     for (const mark of ring) this.keepOnStreet(mark);
     for (let pass = 0; pass < 3; pass++) {
@@ -171,27 +216,10 @@ export class RoutePlanner {
 
   /** Leads around benches, stalls and planters. */
   private passFurniture(mark: Mark): void {
+    aroundHall(mark);
+    if (Math.hypot(mark[0], mark[1]) < 30) for (const foot of this.feet) leave(mark, foot);
     this.furniture.some(mark[0], mark[1], 8, (item) => {
-      const { hx, hz } = footprint(item.kind, item.size);
-      const c = Math.cos(item.angle);
-      const s = Math.sin(item.angle);
-      const dx = mark[0] - item.x;
-      const dz = mark[1] - item.z;
-      const front = dx * c + dz * s;
-      const along = dz * c - dx * s;
-      const a = hx + 0.45 - Math.abs(front);
-      const b = hz + 0.45 - Math.abs(along);
-      if (a <= 0 || b <= 0) return false;
-      // Leave through the nearest side.
-      if (a < b) {
-        const move = a * (front < 0 ? -1 : 1);
-        mark[0] += c * move;
-        mark[1] += s * move;
-      } else {
-        const move = b * (along < 0 ? -1 : 1);
-        mark[0] -= s * move;
-        mark[1] += c * move;
-      }
+      leave(mark, { ...item, ...footprint(item.kind, item.size) });
       return false;
     });
     const move = beside(this.stations, mark[0], mark[1]);

@@ -38,6 +38,19 @@ export class Draft {
     this.sin = Math.sin(angle);
   }
 
+  /** A draft with its own origin and turn inside of this one. */
+  at(x: number, y: number, z: number, turn: number): Draft {
+    const { cos, sin } = this;
+    return new Draft(
+      this.out,
+      this.lod,
+      this.x + x * cos - z * sin,
+      this.y + y,
+      this.z + x * sin + z * cos,
+      Math.atan2(sin, cos) + turn,
+    );
+  }
+
   /** Puts a real plant here. Returns false when the caller wants a modelled one. */
   plant(kind: PlantKind, x: number, y: number, z: number, look: PlantLook): boolean {
     const { plants } = this.out;

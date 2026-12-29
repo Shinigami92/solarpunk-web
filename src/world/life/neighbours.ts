@@ -4,8 +4,18 @@ import { hash, Random } from '../random.ts';
 import type { Look } from './actors.ts';
 import { createLook, has, wearing } from './people.ts';
 import type { FreeSpace } from './places.ts';
+import { FLOOR_LEVEL, KEEPER } from '../towers/hall.ts';
 
-export type NeighbourId = 'tilda' | 'noor' | 'oskar' | 'ilse' | 'jun' | 'ada' | 'lea' | 'emil';
+export type NeighbourId =
+  | 'tilda'
+  | 'noor'
+  | 'oskar'
+  | 'ilse'
+  | 'jun'
+  | 'ada'
+  | 'lea'
+  | 'emil'
+  | 'mira';
 
 /** Somebody with a name who always stands at the same place and has a small wish. */
 export interface Neighbour {
@@ -32,6 +42,8 @@ interface Spec {
   /** Stands so far away from the middle of the free space, and looks at it. */
   edge?: number;
   fits(look: Look): boolean;
+  /** Stands in a building, where nobody has to search for a free place. */
+  inside?: { x: number; z: number; up: number; yaw: number };
 }
 
 const grown = (look: Look): boolean => look.scale > 0.9 && look.stoop === 0;
@@ -53,6 +65,14 @@ const SPECS: readonly Spec[] = [
   { id: 'ada', name: 'Ada', near: [-200, 348], room: 1, fits: old },
   { id: 'lea', name: 'Lea', near: [40, 498], room: 6.5, open: true, edge: 6, fits: grown },
   { id: 'emil', name: 'Emil', near: [-58, 60], room: 1.2, fits: (look) => has(look, 'chair') },
+  {
+    id: 'mira',
+    name: 'Mira',
+    near: [0, 0],
+    room: 0,
+    fits: (look) => grown(look) && look.beard === 0,
+    inside: { ...KEEPER, up: FLOOR_LEVEL, yaw: Math.atan2(-KEEPER.x, -KEEPER.z) },
+  },
 ];
 
 function lookFor(spec: Spec, seed: number): Look {
@@ -69,6 +89,12 @@ function lookFor(spec: Spec, seed: number): Look {
 export function planNeighbours(plan: CityPlan, free: FreeSpace): Neighbour[] {
   const { height, streetEdge } = plan;
   return SPECS.map((spec) => {
+    if (spec.inside) {
+      const { x, z, up, yaw } = spec.inside;
+      const look = lookFor(spec, hash(SPECS.indexOf(spec), 9191));
+      look.wears &= ~wearing('parasol', 'basket');
+      return { id: spec.id, name: spec.name, x, y: height.sample(0, 0) + up, z, yaw, look };
+    }
     const fits = (x: number, z: number): boolean => {
       const edge = streetEdge.sample(x, z);
       // Only on paving, because nothing here knows where trees and bushes grow.

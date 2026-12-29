@@ -91,6 +91,8 @@ import { canLearn } from '../gameplay/skills.ts';
 import { Soundscape } from './soundscape.ts';
 import { FixedStepper } from './loop.ts';
 import { bodyOf, Neighbourhood } from './wishes.ts';
+import { Hall, keeperLine } from '../gameplay/hall.ts';
+import { HallView as LilyView } from '../rendering/hall/view.ts';
 
 declare global {
   interface Window {
@@ -596,6 +598,10 @@ export async function createGame(
   });
   const { wishes } = neighbourhood;
   scene.add(neighbourhood.things);
+  /** The room in the foot of the Solar Lily, with the model of the city. */
+  const lily = new Hall(city.plan.height.sample(0, 0));
+  const lilyView = new LilyView(city.plan.height.sample(0, 0), goals, bloom, atmosphere.dusk);
+  scene.add(lilyView.group);
   life.birds.onScare = (place, count) => sound.audio.flutter(place, count);
   // Nobody walks through what carries the levers and wheels of the riddles.
   const solid = (id: SiteId, places: readonly { x: number; z: number }[], radius: number): void => {
@@ -1084,7 +1090,13 @@ export async function createGame(
     const prompt =
       guide ||
       wish?.prompt ||
-      (courier ? 'Ask the drone for a seed' : resident?.talk === 0 ? 'Say hello' : '');
+      (courier
+        ? 'Ask the drone for a seed'
+        : resident?.talk === 0
+          ? 'Say hello'
+          : cistern.inside
+            ? ''
+            : lily.prompt);
     const passive =
       (guide === cabin.prompt && guide !== '' && !cabin.usable) ||
       (guide === director.prompt && !director.works);
@@ -1165,6 +1177,11 @@ export async function createGame(
     const { progress } = director;
     life.crowd.greet(person, player.position);
     sound.audio.uiClick();
+    if (person.neighbour === 'mira') {
+      const all = { hearts: goals.hearts.length, seeds: goals.seeds.length };
+      toast('Mira, keeper of the model', keeperLine(progress, all, talks++));
+      return;
+    }
     const wished = lessonsOver() ? neighbourhood.talk(person) : undefined;
     if (wished) {
       if (wished.line) toast(wished.name, wished.line);
@@ -1344,8 +1361,21 @@ export async function createGame(
       neighbourhood.step(CONFIG.loop.step, body);
       if (intent.hint) wishes.task?.help?.(body);
       if (intent.interact && wishes.task?.use?.()) continue;
+      const visit = lily.step(CONFIG.loop.step, player.position, input.yaw);
+      if (visit === 'first')
+        toast('The hall of the lily', 'The whole city, as it is at this moment.');
       if (intent.interact && courier) follow(courier);
       else if (intent.interact && resident && resident.talk === 0) talk(resident);
+      else if (intent.interact && !director.prompt && lily.use()) {
+        sound.audio.move('sparks');
+        const left = goals.seeds.length - director.progress.seeds.size;
+        toast(
+          left > 0 ? 'The model remembers' : 'No sparks left',
+          left > 0
+            ? `${left} golden ${left === 1 ? 'spark' : 'sparks'}: here are seeds that nobody has found.`
+            : 'You have found every seed of the city.',
+        );
+      }
     }
     rig.update(player, alpha, input.yaw, input.pitch, Math.min(delta / 1000, 0.1));
     if (photo.on) {
@@ -1384,6 +1414,14 @@ export async function createGame(
     view.update(running ? Math.min(delta / 1000, 0.1) : 0, camera.position.x, camera.position.z);
     neighbourhood.update(step, camera.position, !lessonsOver() || photo.on);
     const { target } = director;
+    const { hearts, seeds, sites } = director.progress;
+    lilyView.update(step, camera.position, lily.reveal, 0.7 + 0.5 * atmosphere.dusk.value, {
+      hearts,
+      seeds,
+      sites,
+      goal: target,
+      vehicles: life.vehicles,
+    });
     riddles.update(
       running ? Math.min(delta / 1000, 0.1) : 0,
       camera.position.x,
@@ -1667,6 +1705,7 @@ export async function createGame(
       day.reset();
       gridPower.value = power = talks = 0;
       wishes.stop();
+      lily.stop();
       passenger = false;
       sound.audio.setSites(0);
       effects.showSeeds();

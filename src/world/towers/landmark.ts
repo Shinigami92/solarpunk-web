@@ -5,6 +5,7 @@ import { DEEP, FLOOR, FRONT_MARK, PLINTH, type Palette } from './design.ts';
 import { Draft } from './draft.ts';
 import { bush, tree, vine } from './foliage.ts';
 import { fringe } from './garden.ts';
+import { buildHall, CEILING, COLUMNS, DOOR, GLASS, ROOTS, TABLE } from './hall.ts';
 import { columns, cover, locate, measure, plan, spot, type Plan } from './shape.ts';
 import { levels, moulding } from './skins.ts';
 import type { Volume } from './volumes.ts';
@@ -58,6 +59,7 @@ export function buildLandmark(out: SurfaceBuilder, lod: 0 | 1 | 2 | 3, y: number
   const rng = new Random(33033);
   foot(d, rng);
   stem(d, rng);
+  if (lod === 0) buildHall(d);
   strands(d);
   for (const ring of RINGS) sky(d, rng, ring.y, ring.r);
   flower(d);
@@ -67,7 +69,8 @@ export function buildLandmark(out: SurfaceBuilder, lod: 0 | 1 | 2 | 3, y: number
 function stem(d: Draft, rng: Random): void {
   const around = columns(1, d.by(6, 3, 2, 1));
   const edge = measure(round(6));
-  let from = 0;
+  // Nearby the hall is a real room. The canopy hides where the glass of the stem begins.
+  let from = d.lod === 0 ? CEILING + 0.5 : 0;
   for (const next of [...RINGS.map((ring) => ring.y), NECK]) {
     const heights = levels(from, next, FLOOR * d.by(3, 5, 9, 18));
     const plans = heights.map((h) => round(inner(h)));
@@ -143,7 +146,8 @@ function strands(d: Draft): void {
     for (let j = 0; j <= steps; j++) {
       const y = 9 + (top - 9) * (j / steps);
       const a = (k / count) * TAU - (y / top) * TURNS * 1.25 * TAU;
-      const r = radius(y) - 0.15;
+      // They grow out of the canopy over the hall.
+      const r = lerp(9.05, radius(y) - 0.15, smoothstep(9, 19, y));
       line.push([Math.cos(a) * r, y, Math.sin(a) * r]);
     }
     d.use('ceramic', PALETTE.accent, 0.12, 0.5);
@@ -402,14 +406,17 @@ function foot(d: Draft, rng: Random): void {
   for (let k = 0; k < 3; k++) {
     const middle = strand(k, 2) + TAU / 6;
     for (let i = -3; i <= 3; i++) {
-      const a = middle + i * 0.11;
+      // They stand on both sides of a door.
+      const place = i === 0 ? 4 : i;
+      const a = middle + Math.sign(place) * 0.24 + place * 0.09;
       const size = rng.range(0.6, 1);
       bush(d, rng, Math.cos(a) * 12.6, PLINTH, Math.sin(a) * 12.6, size, size * 0.8, size);
     }
   }
 }
 
-export function landmarkVolumes(y: number): Volume[] {
+/** The hall is only open for the player. Others who ask for these boxes count it as solid. */
+export function landmarkVolumes(y: number, open = false): Volume[] {
   const result: Volume[] = [];
   const add = (shape: Plan, most: number, bottom: number, top: number, walkable: boolean): void => {
     for (const box of cover(shape, most))
@@ -429,7 +436,7 @@ export function landmarkVolumes(y: number): Volume[] {
   add(plan(14.6, 14.6, 14), 4, DEEP, PLINTH, true);
   let from = 0;
   for (const { y: next, r } of RINGS) {
-    add(round(inner((from + next) / 2)), 4, from, next, true);
+    add(round(inner((from + next) / 2)), 4, from || (open ? CEILING : 0), next, true);
     // Twelve pieces follow the ring, three arms lead to the stem.
     const middle = r - WIDE / 2;
     for (let k = 0; k < 12; k++)
@@ -449,6 +456,39 @@ export function landmarkVolumes(y: number): Volume[] {
   }
   add(round(inner((from + NECK) / 2)), 4, from, NECK - 1, false);
   add(round(radius(NECK) - 1.2), 4, NECK - 1, NECK, true);
+  if (open) {
+    // Glass between the columns, and above the doors
+    COLUMNS.forEach((a, i) => {
+      const next = COLUMNS[(i + 1) % COLUMNS.length]!;
+      const door = i % (COLUMNS.length / 3) === COLUMNS.length / 3 - 1;
+      const half = door ? DOOR.half : (next - a) / 2;
+      const wall = beam(a + half, GLASS * Math.cos(half), 0.09, GLASS * Math.sin(half));
+      add(wall, 1, door ? DOOR.side + 0.5 : 0, CEILING, false);
+    });
+    for (let k = 0; k < 16; k++)
+      add(
+        beam(((k + 0.5) / 16) * TAU, TABLE.r - 0.5, 0.5, TABLE.r * Math.tan(TAU / 32)),
+        1,
+        0,
+        TABLE.rim,
+        false,
+      );
+    // Shelf, books and bed in front of the roots, each with six pieces, and the two benches
+    for (let k = 0; k < 3; k++) {
+      const wide = 0.12;
+      for (let i = 0; i < 6; i++) {
+        const a = ROOTS[k]! + (i - 2.5) * 2 * wide;
+        const [r0, r1, high] = [
+          [6.34, 6.75, 1.93],
+          [6.42, 6.78, 0.82],
+          [5.96, 6.8, 0.52],
+        ][k] as [number, number, number];
+        add(beam(a, (r0 + r1) / 2, (r1 - r0) / 2, r1 * Math.tan(wide)), 1, 0, high, false);
+        if (k === 0 || i === 0 || i === 5) continue;
+        add(beam(a, k === 1 ? 5.75 : 5.4, 0.23, 5.8 * Math.tan(wide)), 1, 0, 0.48, true);
+      }
+    }
+  }
   // Roots of the three strands
   for (let k = 0; k < 3; k++) {
     for (const [low, high] of [
@@ -456,10 +496,24 @@ export function landmarkVolumes(y: number): Volume[] {
       [4, 9],
       [9, 15],
     ] as const) {
-      const h = (low + high) / 2;
-      const wide = 1.8 + 1.9 * Math.exp(-Math.max(0, h) / 30);
-      add(beam(strand(k, h), radius(h) - 0.3, 0.9, wide), 1, low, high, false);
+      const { angle, r, hx, hz } = root(k, (low + high) / 2);
+      add(beam(angle, r, hx, hz), 1, low, high, false);
     }
   }
   return result;
 }
+
+/** Where a strand is at some height, and half its thickness and width there. */
+const root = (k: number, h: number) => ({
+  angle: strand(k, h),
+  r: radius(h) - 0.3,
+  hx: 0.9,
+  hz: 1.8 + 1.9 * Math.exp(-Math.max(0, h) / 30),
+});
+
+/** The three places where the lily touches the ground outside of its hall. */
+export const landmarkFeet = (): { x: number; z: number; angle: number; hx: number; hz: number }[] =>
+  [0, 1, 2].map((k) => {
+    const { angle, r, hx, hz } = root(k, 1.5);
+    return { x: Math.cos(angle) * r, z: Math.sin(angle) * r, angle, hx, hz };
+  });
