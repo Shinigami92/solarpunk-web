@@ -116,6 +116,8 @@ const FAR_GLOW = 0.15;
 const LIST_SIZE = 65536;
 const SHADOW_LIST_SIZE = 32768;
 const DRAWS = 3;
+/** Lower than every ground. Shadows end there at the latest. */
+const SHADOW_FLOOR = -12;
 /** GPUs are slow with very small instances, so one instance draws several far trees. */
 const TREES_PER_INSTANCE = 8;
 /** Marks the unused places of the last instance. */
@@ -141,6 +143,8 @@ export class PlantField {
   private readonly kernels: Node[] = [];
   private readonly eye = uniform(new Vector3());
   private readonly planes = Array.from({ length: 6 }, () => new Vector4());
+  /** Points to the sun. With zeros, all plants in reach throw shadows, seen or not. */
+  readonly sun = uniform(new Vector3(0, 0, 0));
   private readonly limit = uniform(0, 'uint');
   private readonly detail = uniform(1);
   private readonly distance = uniform(1600);
@@ -279,16 +283,25 @@ export class PlantField {
         });
       };
 
-      If(d.mul(this.detail).lessThan(size.z), () => {
-        emit(1, shadow, SHADOW_LIST_SIZE, casters.x.add(variant.mul(casters.y)), casters.y);
-      });
-
       const visible = float(1).toVar();
+      // A shadow is a long capsule. It lies outside if both of its ends lie behind the same plane.
+      const shaded = float(1).toVar();
+      const sun = this.sun as unknown as V3;
+      const low = sun.y.lessThan(0.01).toVar();
+      const fall = centre.y.add(radius).sub(SHADOW_FLOOR).max(0).div(sun.y.max(0.01)).toVar();
       Loop({ start: int(0), end: int(6), type: 'int', condition: '<' }, ({ i }) => {
         const plane = planes.element(i as unknown as Node<'int'>) as unknown as V4;
-        If(dot(plane.xyz, centre).add(plane.w).lessThan(radius.negate()), () => {
+        const inside = dot(plane.xyz, centre).add(plane.w).add(radius).toVar();
+        If(inside.lessThan(0), () => {
           visible.assign(0);
+          // A metre more, because shadow maps are soft and biased.
+          If(low.not().and(inside.sub(dot(plane.xyz, sun).mul(fall)).lessThan(-1)), () => {
+            shaded.assign(0);
+          });
         });
+      });
+      If(d.mul(this.detail).lessThan(size.z).and(shaded.greaterThan(0.5)), () => {
+        emit(1, shadow, SHADOW_LIST_SIZE, casters.x.add(variant.mul(casters.y)), casters.y);
       });
       If(visible.lessThan(0.5), () => {
         Return();

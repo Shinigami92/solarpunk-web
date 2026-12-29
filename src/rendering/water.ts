@@ -32,6 +32,7 @@ import {
   viewportSharedTexture,
 } from 'three/tsl';
 import {
+  NodeUpdateType,
   DataTexture,
   LinearFilter,
   LinearMipmapLinearFilter,
@@ -146,8 +147,14 @@ export function createWater(
       cameraNear,
       cameraFar,
     ) as unknown as Node<'float'>;
-  const behind = (place: Node<'vec2'>): Node<'vec3'> =>
-    (viewportSharedTexture(place) as unknown as Node<'vec4'>).rgb;
+  let copied = false;
+  const behind = (place: Node<'vec2'>): Node<'vec3'> => {
+    const picture = viewportSharedTexture(place);
+    // Every such node copies the whole picture before the water is drawn. One copy is enough.
+    if (copied) picture.updateBeforeType = NodeUpdateType.NONE;
+    copied = true;
+    return (picture as unknown as Node<'vec4'>).rgb;
+  };
 
   material.colorNode = Fn(() => {
     const surf = vec2(0).toVar();

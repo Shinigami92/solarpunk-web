@@ -78,7 +78,13 @@ export interface Sampler {
 }
 
 export interface MaterialLibrary {
-  sample(layer: Node<'float'>, uv: Node<'vec2'>): MaterialSample;
+  /** `dx` and `dy` are the steps of `uv` to the next pixels. Reads inside of a branch need them. */
+  sample(
+    layer: Node<'float'>,
+    uv: Node<'vec2'>,
+    dx?: Node<'vec2'>,
+    dy?: Node<'vec2'>,
+  ): MaterialSample;
   createSurfaceMaterial(options: SurfaceMaterialOptions): ReturnType<typeof createMaterial>;
   /**
    * Light that falls into rooms by day, as a factor. 1 fits a sun of intensity 5.
@@ -234,10 +240,8 @@ export async function createMaterialLibrary(
   const lamplight = uniform(1);
 
   return {
-    sample(layer, uv) {
+    sample(layer, uv, dx = uv.dFdx(), dy = uv.dFdy()) {
       const id = int(layer.add(0.5).clamp(0, SURFACES.length - 1));
-      const dx = uv.dFdx();
-      const dy = uv.dFdy();
       const drift = macro(uv.mul(0.61), dx.length().max(dy.length())).x;
       const all = sampler.surface(id, uv, dx, dy, drift, float(0)).toVar();
       const c = column(all, 0);

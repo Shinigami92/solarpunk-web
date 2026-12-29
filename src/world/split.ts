@@ -1,8 +1,8 @@
 /**
- * Numbers per part: first index, count of indices, centre and radius of a sphere around it, and
- * how many of its indices are needed from afar. The small details come after those.
+ * Numbers per part: first index, count of indices, centre and radius of a sphere around it, how
+ * many of its indices are needed from afar, and the number of its cell. The small details come last.
  */
-export const PART = 7;
+export const PART = 8;
 
 /** Cells per side into which the structures of a chunk are split, by level of detail. */
 export const SPLIT = [4, 2, 1, 1] as const;
@@ -14,6 +14,56 @@ const FINE_OUT = 55;
 /** Whether a part shows its small details. The gap keeps it from switching to and fro. */
 export const showsFine = (distance: number, shown: boolean): boolean =>
   distance < (shown ? FINE_OUT : FINE_IN);
+
+/**
+ * Distance at which the houses of a cell change to their full shape, and back. A detail shows up to
+ * 45 m plus the diagonal of its cell away, and it must never sit on the simple shape. No house
+ * changes closer than whole blocks do, see `chunkLod`.
+ */
+const FULL_IN = 92;
+const FULL_OUT = 116;
+/**
+ * In the street other houses hide most of what is far away. From a roof the simple shapes would be
+ * seen, so both distances grow with every metre above this height. From about 19 m on they reach
+ * beyond the closest blocks.
+ */
+const LOW = 5;
+const PER_METRE = 14;
+
+/** Whether the houses of a cell show their full shape. `height` is that of the eye above ground. */
+export const showsFull = (distance: number, shown: boolean, height = 0): boolean =>
+  distance < (shown ? FULL_OUT : FULL_IN) + Math.max(0, height - LOW) * PER_METRE;
+
+/** Triangles that belong together, for each group its own list. */
+export interface Grouped {
+  index: Uint32Array;
+  /** Group of each triangle. Those below 0 are left out. */
+  group: Int8Array;
+}
+
+/** Puts the triangles of each group next to each other. Returns the index and one part per group. */
+export function gatherGroups(
+  position: Float32Array,
+  { index, group }: Grouped,
+  groups: number,
+): { index: Uint32Array; parts: Float32Array } {
+  const next = new Uint32Array(groups + 1);
+  for (const g of group) if (g >= 0) next[g + 1]!++;
+  for (let g = 0; g < groups; g++) next[g + 1]! += next[g]!;
+  const first = next.slice();
+  const sorted = new Uint32Array(first[groups]! * 3);
+  group.forEach((g, t) => {
+    if (g < 0) return;
+    sorted.set(index.subarray(t * 3, t * 3 + 3), next[g]!++ * 3);
+  });
+  const parts = Array.from({ length: groups }, (_, g) => {
+    const start = first[g]! * 3;
+    const count = first[g + 1]! * 3 - start;
+    const sphere = count > 0 ? sphereAround(position, sorted, start, count) : [0, 0, 0, 0];
+    return [start, count, ...sphere, count, g];
+  });
+  return { index: sorted, parts: Float32Array.from(parts.flat()) };
+}
 
 /**
  * Sorts the triangles of a mesh into square cells, so that each pass can skip the cells it doesn't
@@ -59,7 +109,7 @@ export function splitMesh(
     const count = coarse + counts[i + 1]! * 3;
     if (count === 0) continue;
     const start = first[i]! * 3;
-    parts.push(start, count, ...sphereAround(position, index, start, count), coarse);
+    parts.push(start, count, ...sphereAround(position, index, start, count), coarse, i / 2);
   }
   return Float32Array.from(parts);
 }

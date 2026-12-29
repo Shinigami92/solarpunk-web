@@ -1,5 +1,5 @@
 import { rockBeds } from './banks.ts';
-import { noise4, noise4Sharp } from './noise-map.ts';
+import { CELLS, noise4, noise4Sharp } from './noise-map.ts';
 import { fallenPetals, fieldsAt, HEX_SIZE, hexagons, PLANTED_HEX, streetInlay } from './paving.ts';
 import { offShore, sandColor, surfOnSand } from './surf.ts';
 import { grassGroundColor } from './plants/grass.ts';
@@ -18,6 +18,7 @@ import {
   normalize,
   positionWorld,
   pow,
+  property,
   select,
   sin,
   smoothstep,
@@ -55,7 +56,13 @@ export interface SurfaceSample {
 }
 
 export interface SurfaceSampler {
-  sample(layer: Node<'float'>, uv: Node<'vec2'>): SurfaceSample;
+  /** `dx` and `dy` are the steps of `uv` to the next pixels. Reads inside of a branch need them. */
+  sample(
+    layer: Node<'float'>,
+    uv: Node<'vec2'>,
+    dx?: Node<'vec2'>,
+    dy?: Node<'vec2'>,
+  ): SurfaceSample;
 }
 
 /** Street edge, water edge, height and kind of paving for the whole terrain. */
@@ -205,259 +212,393 @@ function sandyGround(noise: {
   };
 }
 
+/** Steps of a texture coordinate to the next pixels. Reads inside of a branch can't find them. */
+interface Steps {
+  dx: Node<'vec2'>;
+  dy: Node<'vec2'>;
+}
+
+const stepsOf = (uv: Node<'vec2'>): Steps => ({ dx: uv.dFdx().toVar(), dy: uv.dFdy().toVar() });
+
+/** Noise inside of a branch. The steps to the next pixels choose the mipmap. */
+const noise4Grad = (place: Node<'vec2'>, dx: Node<'vec2'>, dy: Node<'vec2'>): Node<'vec4'> =>
+  (noise4(place) as unknown as { grad(dx: Node<'vec2'>, dy: Node<'vec2'>): Node<'vec4'> }).grad(
+    dx.div(CELLS),
+    dy.div(CELLS),
+  );
+
+/** What the ground needs of each texture. */
+interface Sampled {
+  albedo: Node<'vec3'>;
+  normal: Node<'vec3'>;
+  /** Roughness, occlusion and height. */
+  rest: Node<'vec3'>;
+}
+
+/** Variables for a texture that is only read where it can be seen. */
+const unread = (height: number): Sampled => ({
+  albedo: vec3(0).toVar(),
+  normal: vec3(0, 0, 1).toVar(),
+  rest: vec3(1, 1, height).toVar(),
+});
+
+// The colour runs first and fills these. The other slots of the material only read them.
+const groundNormal = property('vec3', 'groundNormal');
+const groundRoughness = property('float', 'groundRoughness');
+const groundOcclusion = property('float', 'groundOcclusion');
+const groundLight = property('vec3', 'groundLight');
+
+/**
+ * The ground covers half of the picture, and most of its pixels are either plain street or plain
+ * lawn. So each of both parts sits in a branch of its own, and textures are only read where they
+ * can be seen.
+ */
 export function createTerrainMaterial(options: TerrainOptions): MeshStandardNodeMaterial {
-  const { surfaces, fields, greens, awake, dusk } = options;
-  const place = positionWorld.xz;
-  const field = fieldsAt(fields, place).toVar();
-  const fine = noise4(place.mul(0.9)).toVar();
-  const grain = noise4(place.mul(3.1)).toVar();
-  const medium = noise4(place.mul(0.17)).toVar();
-  const wide = noise4(place.mul(0.03)).toVar();
-  const wobble = fine.x.mul(0.5).add(grain.x.mul(0.2));
-  const street = field.x;
-  const shore = field.y;
-  const paving = field.w;
-  const steep = float(1).sub(normalWorldGeometry.y);
+  const { surfaces, fields, greens, awake: awakeNode, dusk } = options;
+  const sampleInto = (
+    to: Sampled,
+    layer: Node<'float'>,
+    uv: Node<'vec2'>,
+    { dx, dy }: Steps,
+  ): void => {
+    const from = surfaces.sample(layer, uv, dx, dy);
+    to.albedo.assign(from.albedo);
+    to.normal.assign(from.normal);
+    to.rest.assign(vec3(from.roughness, from.occlusion, from.height));
+  };
 
-  // Open ground: lawn, soil near water, rock on steep slopes.
-  const patches = noise4(place.mul(0.045)).x.mul(0.6).add(medium.x.mul(0.4));
-  const lawn = surfaces.sample(float(surfaceId('grass')), place);
-  const rough = smoothstep(0.27, 0.4, steep.add(wobble.mul(0.11)));
-  const bank = smoothstep(1.6, -0.6, shore.add(wobble));
-  const isRock = rough.greaterThan(0.3);
-  const rock = rockBeds(medium, rough);
-  const second = surfaces.sample(
-    select(isRock, float(surfaceId('rock')), float(surfaceId('earth'))),
-    select(isRock, rock.uv, mix(place.mul(0.8), rock.flat, step(0.12, steep))),
-  );
-  const mossy = rock.moss.mul(rough);
-  const bare = clamp(
-    rough.max(bank).max(smoothstep(0.25, 0.7, patches.mul(0.8).sub(awake.mul(0.7)))),
-    0,
-    1,
-  );
-  const groundMix = smoothstep(0.35, 0.65, bare.add(second.height.sub(lawn.height).mul(0.3)));
-  // The same colour as the blades that stand on it, with a little of the texture as relief.
-  // Beyond the blades, tufts, clover and drifts of dry and lush grass keep meadows from looking flat.
-  const beyond = smoothstep(38, 120, positionWorld.sub(cameraPosition).length()).toVar();
-  // Turned against the grid of the noise, or its rows would show on flat ground.
-  const turned = vec2(
-    place.x.mul(0.8).sub(place.y.mul(0.6)),
-    place.x.mul(0.6).add(place.y.mul(0.8)),
-  );
-  const loose = noise4(turned.mul(0.31).add(medium.xz.mul(0.7)));
-  const tufts = medium.y.mul(0.4).add(loose.y.mul(0.4)).add(patches.mul(0.5)).toVar();
-  /** Where the blades end. */
-  const ended = smoothstep(26, 58, positionWorld.sub(cameraPosition).length()).toVar();
-  const meadow = mix(
-    vec3(1),
-    mix(vec3(0.5, 0.66, 0.58), vec3(1.3, 1.12, 0.82), smoothstep(-0.55, 0.55, tufts)),
-    beyond.mul(0.85),
-  )
-    // Blades shade each other, so the ground has to get darker where they end.
-    .mul(mix(vec3(1), vec3(0.72, 0.8, 0.5), ended))
-    .mul(grain.x.mul(0.75).add(fine.x.mul(0.55)).mul(ended).add(1));
-  const clover = smoothstep(0.22, 0.6, medium.w.add(wide.w.mul(0.7)).add(fine.z.mul(0.35)))
-    .mul(beyond)
-    .mul(awake)
-    .mul(0.3);
-  const turf = mix(
-    grassGroundColor(place, awake).mul(lawn.height.mul(0.5).add(0.75)).mul(meadow),
-    mix(vec3(0.42, 0.3, 0.46), vec3(0.62, 0.56, 0.36), step(0, wide.z)),
-    clover,
-  );
+  const shade = Fn(() => {
+    const place = positionWorld.xz.toVar();
+    const awake = awakeNode.toVar();
+    const field = fieldsAt(fields, place).toVar();
+    const fine = noise4(place.mul(0.9)).toVar();
+    const grain = noise4(place.mul(3.1)).toVar();
+    const medium = noise4(place.mul(0.17)).toVar();
+    const wide = noise4(place.mul(0.03)).toVar();
+    const wobble = fine.x.mul(0.5).add(grain.x.mul(0.2)).toVar();
+    const street = field.x;
+    const shore = field.y;
+    const paving = field.w;
+    const up = normalWorldGeometry.toVar();
+    const steep = float(1).sub(up.y).toVar();
+    const patches = noise4(place.mul(0.045)).x.mul(0.6).add(medium.x.mul(0.4)).toVar();
+    const reach = positionWorld.sub(cameraPosition).length().toVar();
+    /** Where the blades end. */
+    const ended = smoothstep(26, 58, reach).toVar();
+    const wet = smoothstep(0.75, 0.05, positionWorld.y).mul(smoothstep(6, 1, shore));
+    const sand = sandyGround({ place, fine, grain, medium, wide });
+    const { beach, sandy, bed, deep, soaked, film, foam } = sand;
 
-  // Streets. Each district group has its own paving, and grid streets have aligned slabs.
-  const turn = select(place.x.lessThan(0), float(0.22), float(0.62));
-  const c = turn.cos();
-  const s = turn.sin();
-  const aligned = vec2(place.x.mul(c).add(place.y.mul(s)), place.y.mul(c).sub(place.x.mul(s)));
-  const isHex = step(paving, 0.5);
-  const isGravel = step(1.5, paving);
-  const curb = smoothstep(-0.42, -0.36, street).mul(smoothstep(0.03, -0.03, street));
-  const gutter = smoothstep(-0.62, -0.58, street).mul(smoothstep(-0.4, -0.44, street));
-  const slope = vec2(
-    fieldsAt(fields, place.add(vec2(1, 0))).x.sub(fieldsAt(fields, place.sub(vec2(1, 0))).x),
-    fieldsAt(fields, place.add(vec2(0, 1))).x.sub(fieldsAt(fields, place.sub(vec2(0, 1))).x),
-  )
-    .length()
-    .mul(0.5);
-  // Distance to the middle of the wheel track, in metres even where the field is stretched.
-  const beside = abs(street.add(1.77).div(max(slope, 0.5)));
-  // Cobbled streets have a smooth track for wheels on both sides, framed by glass tiles. In the
-  // middle of a street the field is not exact enough for lines.
-  const strip = smoothstep(0.35, 0.33, beside)
-    .mul(isGravel)
-    .mul(smoothstep(0.12, 0.08, steep))
-    .mul(smoothstep(0.8, 0.9, slope))
-    .toVar();
-  const frame = smoothstep(0.045, 0.035, abs(beside.sub(0.29))).mul(strip);
-  const inlay = streetInlay(
-    place,
-    aligned,
-    street,
-    isGravel.max(isHex).oneMinus(),
-    steep,
-    slope,
-    shore,
-    wide,
-  );
-  const setts = step(0.5, inlay.setts).toVar();
-  const smooth = curb.max(strip).max(inlay.ribbon.mul(isGravel)).toVar();
-  const layer = select(
-    smooth.greaterThan(0.5),
-    float(surfaceId('limestone')),
-    select(
-      isGravel.greaterThan(0.5),
-      float(surfaceId('cobble')),
-      select(
-        isHex.max(setts).greaterThan(0.5),
-        float(surfaceId('plaster')),
-        float(surfaceId('paving')),
+    // The lawn grows over the edge of the paving a little.
+    // Below bridges the bank is much too steep for paving.
+    const border = street.add(wobble.mul(0.12)).toVar();
+    const mayBeStreet = border.lessThan(0.11).and(steep.lessThan(0.2));
+    const level = smoothstep(0.2, 0.1, steep).toVar();
+
+    const placeSteps = stepsOf(place);
+
+    // Streets. Each district group has its own paving, and grid streets have aligned slabs.
+    const turn = select(place.x.lessThan(0), float(0.22), float(0.62));
+    const c = turn.cos();
+    const s = turn.sin();
+    const aligned = vec2(
+      place.x.mul(c).add(place.y.mul(s)),
+      place.y.mul(c).sub(place.x.mul(s)),
+    ).toVar();
+    const isHex = step(paving, 0.5).toVar();
+    const isGravel = step(1.5, paving).toVar();
+    const roadUv = mix(aligned, place, isHex.max(isGravel)).toVar();
+    const roadSteps = stepsOf(roadUv);
+
+    const road = unread(0);
+    const onStreet = float(0).toVar();
+    const open = float(0).toVar();
+    const worn = medium.y.mul(0.6).add(fine.y.mul(0.4)).toVar();
+    /** Colour of the street, except where the lawn shows through. */
+    const stones = vec3(0).toVar();
+    const petals = vec4(0).toVar();
+    const gutter = float(0).toVar();
+    const light = vec3(0).toVar();
+    If(mayBeStreet, () => {
+      const curb = smoothstep(-0.42, -0.36, street).mul(smoothstep(0.03, -0.03, street));
+      gutter.assign(smoothstep(-0.62, -0.58, street).mul(smoothstep(-0.4, -0.44, street)));
+      // Only the lines along the kerb need the slope of the field.
+      const slope = float(0).toVar();
+      If(street.greaterThan(-2.8).and(street.lessThan(-0.4)), () => {
+        const at = (x: number, z: number): Node<'float'> =>
+          fieldsAt(fields, place.add(vec2(x, z))).x;
+        slope.assign(
+          vec2(at(1, 0).sub(at(-1, 0)), at(0, 1).sub(at(0, -1)))
+            .length()
+            .mul(0.5),
+        );
+      });
+      // Distance to the middle of the wheel track, in metres even where the field is stretched.
+      const beside = abs(street.add(1.77).div(max(slope, 0.5)));
+      // Cobbled streets have a smooth track for wheels on both sides, framed by glass tiles. In the
+      // middle of a street the field is not exact enough for lines.
+      const strip = smoothstep(0.35, 0.33, beside)
+        .mul(isGravel)
+        .mul(smoothstep(0.12, 0.08, steep))
+        .mul(smoothstep(0.8, 0.9, slope))
+        .toVar();
+      const frame = smoothstep(0.045, 0.035, abs(beside.sub(0.29))).mul(strip);
+      const inlay = streetInlay(
+        place,
+        aligned,
+        street,
+        isGravel.max(isHex).oneMinus(),
+        steep,
+        slope,
+        shore,
+        wide,
+      );
+      const setts = step(0.5, inlay.setts).toVar();
+      const smooth = curb.max(strip).max(inlay.ribbon.mul(isGravel)).toVar();
+      const layer = select(
+        smooth.greaterThan(0.5),
+        float(surfaceId('limestone')),
+        select(
+          isGravel.greaterThan(0.5),
+          float(surfaceId('cobble')),
+          select(
+            isHex.max(setts).greaterThan(0.5),
+            float(surfaceId('plaster')),
+            float(surfaceId('paving')),
+          ),
+        ),
+      );
+      sampleInto(road, layer, roadUv, roadSteps);
+      const height = road.rest.z;
+      onStreet.assign(smoothstep(0.06, -0.04, border.sub(height.mul(0.05))).mul(level));
+
+      const joint = float(0).toVar();
+      const planted = float(0).toVar();
+      const slab = vec3(1).toVar();
+      If(isHex.greaterThan(0.5), () => {
+        const hex = hexagons(place, HEX_SIZE);
+        joint.assign(smoothstep(0.012, 0.032, hex.joint).oneMinus());
+        // Whole slabs of a darker stone form bands that wind through the centre.
+        const band = noise4Sharp(hex.middle.mul(0.075)).x;
+        const basalt = smoothstep(0.1, 0.09, abs(band.sub(0.05)));
+        slab.assign(
+          mix(vec3(0.62, 0.615, 0.595), vec3(0.33, 0.37, 0.4), basalt).mul(
+            hex.random.mul(0.3).add(0.88),
+          ),
+        );
+        planted.assign(step(PLANTED_HEX, hex.random).mul(smoothstep(0.05, 0.08, hex.joint)));
+      });
+
+      // Feet polish the middle of the street, dust and damp gather along the kerb.
+      const damp = smoothstep(-1.9, -0.45, street.add(worn.mul(1.1)));
+      const stain = mix(float(1), 0.68, damp).mul(worn.mul(0.24).add(1));
+      const paved = mix(
+        road.albedo
+          .mul(slab)
+          .mul(inlay.color)
+          .mul(mix(1, 0.62, setts))
+          .mul(stain)
+          .mul(mix(vec3(1), vec3(0.42, 0.68, 0.66).mul(grain.z.add(1)), frame)),
+        vec3(0.09, 0.1, 0.07),
+        joint.mul(0.8),
+      );
+      // Moss settles between the stones, mostly where nobody walks.
+      const seam = smoothstep(0.42, 0.16, height)
+        .mul(isHex.oneMinus())
+        .mul(
+          smoothstep(-2.6, -0.5, street.add(patches.mul(1.6))).max(
+            smoothstep(0.02, 0.3, medium.w.add(fine.w.mul(0.45))).mul(isGravel),
+          ),
+        )
+        .mul(smooth.oneMinus());
+      const mossed = mix(paved, vec3(0.1, 0.17, 0.045), seam.mul(0.8));
+      petals.assign(fallenPetals(place, street, awake, { fine, grain, medium, wide }));
+      // Trams run through lawn with an edge of pale stone.
+      const lawnEdge = fieldsAt(greens, place).x.toVar();
+      // The field has one value every two metres. The mean of four places turns its corners into
+      // curves.
+      If(lawnEdge.lessThan(3), () => {
+        const around = (x: number, z: number): Node<'float'> =>
+          fieldsAt(greens, place.add(vec2(x, z).mul(0.8))).x;
+        lawnEdge.assign(
+          around(1, 1).add(around(-1, 1)).add(around(1, -1)).add(around(-1, -1)).mul(0.25),
+        );
+      });
+      const track = smoothstep(0.02, -0.02, lawnEdge.sub(height.mul(0.03))).toVar();
+      const kerbstone = smoothstep(0.24, 0.22, lawnEdge).mul(track.oneMinus());
+      open.assign(planted.max(track));
+      stones.assign(mix(mossed, vec3(0.5, 0.48, 0.44).mul(height.mul(0.3).add(0.8)), kerbstone));
+
+      // At night, waves of light run through the joints of the paving where the quarter is awake.
+      If(dusk.greaterThan(0), () => {
+        const ripple = sin(place.x.mul(0.11).add(place.y.mul(0.07)).add(wide.x.mul(5)).sub(time));
+        const wave = pow(ripple.mul(0.5).add(0.5), 9).toVar();
+        // A line of light follows the trams along the edge of their lawn.
+        const guide = smoothstep(0.035, 0.02, abs(lawnEdge.sub(0.12)));
+        const alive = smoothstep(0.55, 0.95, awake).mul(dusk);
+        const seams = joint.mul(open.oneMinus()).mul(wave).mul(0.75);
+        // At dusk the golden thread in the glass ribbon shows the way through every street.
+        const thread = inlay.gold.mul(dusk).mul(mix(0.12, 0.4, awake).add(wave.mul(2)));
+        light.assign(
+          vec3(0.3, 1, 0.72)
+            .mul(seams.add(guide.mul(wave.mul(1.6).add(0.35))))
+            .mul(alive)
+            .add(vec3(1, 0.62, 0.24).mul(thread))
+            .mul(onStreet),
+        );
+      });
+    });
+    const hard = onStreet.mul(open.oneMinus()).toVar();
+
+    // Open ground: lawn, soil near water, rock on steep slopes.
+    const rough = smoothstep(0.27, 0.4, steep.add(wobble.mul(0.11))).toVar();
+    const rock = rockBeds(medium, rough);
+    const isRock = rough.greaterThan(0.3);
+    const secondUv = select(
+      isRock,
+      rock.uv,
+      mix(place.mul(0.8), rock.flat, step(0.12, steep)),
+    ).toVar();
+    const secondSteps = stepsOf(secondUv);
+    const lawn = unread(0.5);
+    const second = unread(0.5);
+    const groundMix = float(0).toVar();
+    const mossy = rock.moss.mul(rough).toVar();
+    const turf = vec3(0).toVar();
+    const inlandGround = vec3(0).toVar();
+    If(hard.lessThan(1), () => {
+      sampleInto(lawn, float(surfaceId('grass')), place, placeSteps);
+      const height = lawn.rest.z;
+      const bank = smoothstep(1.6, -0.6, shore.add(wobble));
+      const bare = clamp(
+        rough.max(bank).max(smoothstep(0.25, 0.7, patches.mul(0.8).sub(awake.mul(0.7)))),
+        0,
+        1,
+      ).toVar();
+      // The height of the stones moves the border by 0.3 at most. Below that there is only lawn.
+      If(bare.greaterThan(0.05), () => {
+        sampleInto(
+          second,
+          select(isRock, float(surfaceId('rock')), float(surfaceId('earth'))),
+          secondUv,
+          secondSteps,
+        );
+        groundMix.assign(smoothstep(0.35, 0.65, bare.add(second.rest.z.sub(height).mul(0.3))));
+      });
+
+      // The same colour as the blades that stand on it, with a little of the texture as relief.
+      // Blades shade each other, so the ground has to get darker where they end.
+      const meadow = mix(vec3(1), vec3(0.72, 0.8, 0.5), ended)
+        .mul(grain.x.mul(0.75).add(fine.x.mul(0.55)).mul(ended).add(1))
+        .toVar();
+      const clover = float(0).toVar();
+      // Beyond the blades, tufts, clover and drifts of dry and lush grass keep meadows from looking
+      // flat.
+      const beyond = smoothstep(38, 120, reach).toVar();
+      If(beyond.greaterThan(0), () => {
+        // Turned against the grid of the noise, or its rows would show on flat ground.
+        const turned = (v: Node<'vec2'>): Node<'vec2'> =>
+          vec2(v.x.mul(0.8).sub(v.y.mul(0.6)), v.x.mul(0.6).add(v.y.mul(0.8))).mul(0.31);
+        const loose = noise4Grad(
+          turned(place).add(medium.xz.mul(0.7)),
+          turned(placeSteps.dx),
+          turned(placeSteps.dy),
+        );
+        const tufts = medium.y.mul(0.4).add(loose.y.mul(0.4)).add(patches.mul(0.5));
+        meadow.mulAssign(
+          mix(
+            vec3(1),
+            mix(vec3(0.5, 0.66, 0.58), vec3(1.3, 1.12, 0.82), smoothstep(-0.55, 0.55, tufts)),
+            beyond.mul(0.85),
+          ),
+        );
+        clover.assign(
+          smoothstep(0.22, 0.6, medium.w.add(wide.w.mul(0.7)).add(fine.z.mul(0.35)))
+            .mul(beyond)
+            .mul(awake)
+            .mul(0.3),
+        );
+      });
+      turf.assign(
+        mix(
+          grassGroundColor(place, awake).mul(height.mul(0.5).add(0.75)).mul(meadow),
+          mix(vec3(0.42, 0.3, 0.46), vec3(0.62, 0.56, 0.36), step(0, wide.z)),
+          clover,
+        ),
+      );
+      inlandGround.assign(
+        mix(
+          turf,
+          mix(
+            second.albedo.mul(mix(vec3(1), rock.tone, rough)),
+            turf.mul(vec3(1.05, 0.9, 0.62)).mul(height.mul(0.7).add(0.45)),
+            mossy,
+          ),
+          groundMix,
+        ),
+      );
+    });
+
+    const roadColor = mix(mix(stones, turf, open), petals.rgb, petals.a).mul(
+      float(1).sub(gutter.mul(0.55)),
+    );
+    const dusty = mix(vec3(1.06, 0.98, 0.86), vec3(1), awake);
+    const ground = mix(mix(inlandGround, beach, sandy), bed, deep);
+
+    const flatNormal = mix(mix(lawn.normal, second.normal, groundMix), road.normal, hard);
+    const relief = mix(
+      mix(
+        vec3(flatNormal.x, 0, flatNormal.y.negate()),
+        rock.relief(mix(second.normal, lawn.normal, mossy)),
+        rough.mul(groundMix).mul(hard.oneMinus()),
       ),
-    ),
-  );
-  const road = surfaces.sample(layer, mix(aligned, place, isHex.max(isGravel)));
-  const hex = hexagons(place, HEX_SIZE);
-  const joint = float(1)
-    .sub(smoothstep(0.012, 0.032, hex.joint))
-    .mul(isHex);
-  // Whole slabs of a darker stone form bands that wind through the centre.
-  const band = noise4Sharp(hex.middle.mul(0.075)).x.toVar();
-  const basalt = smoothstep(0.1, 0.09, abs(band.sub(0.05)));
-  const slab = mix(
-    vec3(1),
-    mix(vec3(0.62, 0.615, 0.595), vec3(0.33, 0.37, 0.4), basalt).mul(hex.random.mul(0.3).add(0.88)),
-    isHex,
-  );
-  const planted = step(PLANTED_HEX, hex.random)
-    .mul(isHex)
-    .mul(smoothstep(0.05, 0.08, hex.joint));
-  // Feet polish the middle of the street, dust and damp gather along the kerb.
-  const worn = medium.y.mul(0.6).add(fine.y.mul(0.4)).toVar();
-  const damp = smoothstep(-1.9, -0.45, street.add(worn.mul(1.1)));
-  const stain = mix(float(1), 0.68, damp).mul(worn.mul(0.24).add(1));
-  const paved = mix(
-    road.albedo
-      .mul(slab)
-      .mul(inlay.color)
-      .mul(mix(1, 0.62, setts))
-      .mul(stain)
-      .mul(mix(vec3(1), vec3(0.42, 0.68, 0.66).mul(grain.z.add(1)), frame)),
-    vec3(0.09, 0.1, 0.07),
-    joint.mul(0.8),
-  );
-  // Moss settles between the stones, mostly where nobody walks.
-  const seam = smoothstep(0.42, 0.16, road.height)
-    .mul(isHex.oneMinus())
-    .mul(
-      smoothstep(-2.6, -0.5, street.add(patches.mul(1.6))).max(
-        smoothstep(0.02, 0.3, medium.w.add(fine.w.mul(0.45))).mul(isGravel),
+      sand.relief,
+      sandy.max(deep).mul(hard.oneMinus()),
+    );
+    // Seen flat, a smooth lawn would shine like a floor. Blades look at the camera instead.
+    const standing = normalize(cameraPosition.sub(positionWorld)).mul(
+      ended
+        .mul(0.9)
+        .mul(max(hard, groundMix).max(sandy).oneMinus())
+        .mul(smoothstep(0.4, 0.2, steep)),
+    );
+    groundNormal.assign(normalize(up.add(relief).add(standing)));
+    // Evening dew lets the stones mirror the sky and the windows.
+    const sheen = road.rest.x.mul(worn.mul(0.34).add(mix(0.92, 0.6, dusk)));
+    const sandSheen = mix(mix(0.95, 0.5, soaked), 0.07, film).add(foam.mul(0.7));
+    groundRoughness.assign(
+      mix(
+        mix(
+          mix(mix(lawn.rest.x, second.rest.x, groundMix), sandSheen, sandy),
+          clamp(sheen, 0.24, 1),
+          hard,
+        ),
+        float(0.22),
+        wet.mul(0.7),
+      ).max(deep.mul(0.9)),
+    );
+    groundOcclusion.assign(
+      mix(
+        mix(
+          mix(lawn.rest.y, second.rest.y.mul(mix(1, rock.shade, rough)), groundMix),
+          1,
+          sandy.max(deep),
+        ),
+        road.rest.y,
+        hard,
       ),
-    )
-    .mul(smooth.oneMinus());
-  const mossed = mix(paved, vec3(0.1, 0.17, 0.045), seam.mul(0.8));
-  const petals = fallenPetals(place, street, awake, { fine, grain, medium, wide });
-  // Trams run through lawn with an edge of pale stone.
-  // The field has one value every two metres. The mean of four places turns its corners into curves.
-  const around = (x: number, z: number): Node<'float'> =>
-    fieldsAt(greens, place.add(vec2(x, z).mul(0.8))).x;
-  const lawnEdge = around(1, 1)
-    .add(around(-1, 1))
-    .add(around(1, -1))
-    .add(around(-1, -1))
-    .mul(0.25)
-    .toVar();
-  const track = smoothstep(0.02, -0.02, lawnEdge.sub(road.height.mul(0.03))).toVar();
-  const kerbstone = smoothstep(0.24, 0.22, lawnEdge).mul(track.oneMinus());
-  const open = planted.max(track).toVar();
-  const stones = mix(mossed, vec3(0.5, 0.48, 0.44).mul(road.height.mul(0.3).add(0.8)), kerbstone);
-  const roadColor = mix(mix(stones, turf, open), petals.rgb, petals.a).mul(
-    float(1).sub(gutter.mul(0.55)),
-  );
+    );
+    groundLight.assign(light);
+    return mix(ground, roadColor, onStreet)
+      .mul(dusty)
+      .mul(float(1).sub(wet.mul(0.45).mul(deep.oneMinus())));
+  });
 
-  // The lawn grows over the edge of the paving a little.
-  // Below bridges the bank is much too steep for paving.
-  const onStreet = smoothstep(
-    0.06,
-    -0.04,
-    street.add(wobble.mul(0.12)).sub(road.height.mul(0.05)),
-  ).mul(smoothstep(0.2, 0.1, steep));
-  const wet = smoothstep(0.75, 0.05, positionWorld.y).mul(smoothstep(6, 1, shore));
-  const dusty = mix(vec3(1.06, 0.98, 0.86), vec3(1), awake);
-  const sand = sandyGround({ place, fine, grain, medium, wide });
-  const { beach, sandy, bed, deep, soaked, film, foam } = sand;
-  const inlandGround = mix(
-    turf,
-    mix(
-      second.albedo.mul(mix(vec3(1), rock.tone, rough)),
-      turf.mul(vec3(1.05, 0.9, 0.62)).mul(lawn.height.mul(0.7).add(0.45)),
-      mossy,
-    ),
-    groundMix,
-  );
-  const ground = mix(mix(inlandGround, beach, sandy), bed, deep);
-  const color = mix(ground, roadColor, onStreet)
-    .mul(dusty)
-    .mul(float(1).sub(wet.mul(0.45).mul(deep.oneMinus())));
-
-  const hard = onStreet.mul(open.oneMinus()).toVar();
-  const flatNormal = mix(mix(lawn.normal, second.normal, groundMix), road.normal, hard);
-  const relief = mix(
-    mix(
-      vec3(flatNormal.x, 0, flatNormal.y.negate()),
-      rock.relief(mix(second.normal, lawn.normal, mossy)),
-      rough.mul(groundMix).mul(hard.oneMinus()),
-    ),
-    sand.relief,
-    sandy.max(deep).mul(hard.oneMinus()),
-  );
   const material = new MeshStandardNodeMaterial();
-  material.colorNode = color;
-  // Seen flat, a smooth lawn would shine like a floor. Blades look at the camera instead.
-  const standing = normalize(cameraPosition.sub(positionWorld)).mul(
-    ended
-      .mul(0.9)
-      .mul(max(hard, groundMix).max(sandy).oneMinus())
-      .mul(smoothstep(0.4, 0.2, steep)),
-  );
-  material.normalNode = transformNormalToView(
-    normalize(normalWorldGeometry.add(relief).add(standing)),
-  );
-  // Evening dew lets the stones mirror the sky and the windows.
-  const sheen = road.roughness.mul(worn.mul(0.34).add(mix(0.92, 0.6, dusk)));
-  const sandSheen = mix(mix(0.95, 0.5, soaked), 0.07, film).add(foam.mul(0.7));
-  material.roughnessNode = mix(
-    mix(
-      mix(mix(lawn.roughness, second.roughness, groundMix), sandSheen, sandy),
-      clamp(sheen, 0.24, 1),
-      hard,
-    ),
-    float(0.22),
-    wet.mul(0.7),
-  ).max(deep.mul(0.9));
-  material.aoNode = mix(
-    mix(
-      mix(lawn.occlusion, second.occlusion.mul(mix(1, rock.shade, rough)), groundMix),
-      1,
-      sandy.max(deep),
-    ),
-    road.occlusion,
-    hard,
-  );
-  // At night, waves of light run through the joints of the paving where the quarter is awake.
-  const ripple = sin(place.x.mul(0.11).add(place.y.mul(0.07)).add(wide.x.mul(5)).sub(time));
-  const wave = pow(ripple.mul(0.5).add(0.5), 9);
-  // A line of light follows the trams along the edge of their lawn.
-  const guide = smoothstep(0.035, 0.02, abs(lawnEdge.sub(0.12)));
-  const alive = smoothstep(0.55, 0.95, awake).mul(dusk);
-  const seams = joint.mul(open.oneMinus()).mul(wave).mul(0.75);
-  // At dusk the golden thread in the glass ribbon shows the way through every street.
-  const thread = inlay.gold.mul(dusk).mul(mix(0.12, 0.4, awake).add(wave.mul(2)));
-  material.emissiveNode = vec3(0.3, 1, 0.72)
-    .mul(seams.add(guide.mul(wave.mul(1.6).add(0.35))))
-    .mul(alive)
-    .add(vec3(1, 0.62, 0.24).mul(thread))
-    .mul(onStreet);
+  material.colorNode = shade();
+  material.normalNode = transformNormalToView(groundNormal);
+  material.roughnessNode = groundRoughness;
+  material.aoNode = groundOcclusion;
+  material.emissiveNode = groundLight;
   return material;
 }

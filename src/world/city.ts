@@ -19,10 +19,10 @@ import {
   chunkOrigin,
 } from './chunks.ts';
 import type { CityPlan } from './plan/plan.ts';
-import type { ChunkData } from './chunk-builder.ts';
+import type { ChunkData, Swaps } from './chunk-builder.ts';
 import type { PlantPlacement } from './vegetation/kinds.ts';
 import { unpackPlants } from './vegetation/packing.ts';
-import { PART, showsFine, SPLIT } from './split.ts';
+import { PART, showsFine, showsFull, SPLIT } from './split.ts';
 import { unpackPlan, type WorkerRequest, type WorkerResponse } from './protocol.ts';
 
 /** A part whose small details are only drawn nearby. */
@@ -38,6 +38,18 @@ interface FinePart {
   shown: boolean;
 }
 
+/** Houses of one cell in two shapes, of which one is drawn. */
+interface Swap {
+  full: Mesh;
+  simple: Mesh;
+  /** Area on the map. */
+  x0: number;
+  z0: number;
+  x1: number;
+  z1: number;
+  near: boolean;
+}
+
 interface Chunk {
   key: number;
   cx: number;
@@ -48,6 +60,7 @@ interface Chunk {
   pending: number;
   meshes: Mesh[];
   fine: FinePart[];
+  swaps: Swap[];
 }
 
 export interface CityMaterials {
@@ -96,27 +109,34 @@ function findFine(
   parts: Float32Array,
 ): FinePart[] {
   const size = cellSize(lod);
-  const middle = (value: number, origin: number): number =>
-    origin +
-    (Math.min(SPLIT[lod as 0 | 1 | 2 | 3] - 1, Math.max(0, Math.floor((value - origin) / size))) +
-      0.5) *
-      size;
+  const cells = SPLIT[lod as 0 | 1 | 2 | 3];
   return meshes.flatMap((mesh, i): FinePart[] => {
-    const [start, count, x, , z, , coarse] = parts.subarray(i * PART, (i + 1) * PART);
+    const [start, count, , , , , coarse, cell] = parts.subarray(i * PART, (i + 1) * PART);
     if (coarse === count) return [];
     mesh.geometry.setDrawRange(start!, coarse!);
     mesh.visible = coarse! > 0;
     return [
       {
         mesh,
-        x: middle(x!, chunkOrigin(cx)),
-        z: middle(z!, chunkOrigin(cz)),
+        x: chunkOrigin(cx) + ((cell! % cells) + 0.5) * size,
+        z: chunkOrigin(cz) + (Math.floor(cell! / cells) + 0.5) * size,
         start: start!,
         count: count!,
         coarse: coarse!,
         shown: false,
       },
     ];
+  });
+}
+
+/** The houses start in their simple shape, until the player comes close. */
+function findSwaps(whole: Mesh, { full, simple, areas }: Swaps): Swap[] {
+  const near = splitIntoParts(whole, full);
+  return splitIntoParts(whole, simple).flatMap((mesh, i): Swap[] => {
+    if (full[i * PART + 1] === 0 && simple[i * PART + 1] === 0) return [];
+    const [x0, z0, x1, z1] = areas.subarray(i * 4, i * 4 + 4);
+    near[i]!.visible = false;
+    return [{ full: near[i]!, simple: mesh, x0: x0!, z0: z0!, x1: x1!, z1: z1!, near: false }];
   });
 }
 
@@ -147,6 +167,7 @@ export class City {
           pending: -1,
           meshes: [],
           fine: [],
+          swaps: [],
         });
       }
     }
@@ -193,8 +214,11 @@ export class City {
     this.materials = materials;
   }
 
-  /** Requests missing chunks, nearest first, and shows at most one finished chunk per call. */
-  update(x: number, z: number, uploads = 1): void {
+  /**
+   * Requests missing chunks, nearest first, and shows at most one finished chunk per call. `eye` is
+   * the height of the camera. Without it the player stands on the ground.
+   */
+  update(x: number, z: number, uploads = 1, eye = -Infinity): void {
     if (this.error) throw this.error;
     for (let i = 0; i < uploads; i++) {
       const next = this.ready.shift();
@@ -202,7 +226,7 @@ export class City {
       this.show(next.chunk, next.lod, next.data);
     }
     this.request(x, z, MAX_REQUESTS);
-    this.updateFine(x, z);
+    this.updateFine(x, z, Math.max(0, eye - this.plan.height.sample(x, z)));
   }
 
   /** Lets the worker generate the closest missing chunks until `limit` of them are on their way. */
@@ -235,8 +259,16 @@ export class City {
   }
 
   /** Runs every frame and must not create objects. Only a changed range is written. */
-  private updateFine(x: number, z: number): void {
-    for (const { fine, lod } of this.chunks) {
+  private updateFine(x: number, z: number, height: number): void {
+    for (const { fine, swaps, lod } of this.chunks) {
+      for (const swap of swaps) {
+        const dx = Math.max(swap.x0 - x, 0, x - swap.x1);
+        const dz = Math.max(swap.z0 - z, 0, z - swap.z1);
+        const near = showsFull(Math.sqrt(dx * dx + dz * dz), swap.near, height);
+        if (near === swap.near) continue;
+        swap.near = swap.full.visible = near;
+        swap.simple.visible = !near;
+      }
       if (fine.length === 0) continue;
       const half = cellSize(lod) / 2;
       for (const part of fine) {
@@ -253,11 +285,12 @@ export class City {
   private show(
     chunk: Chunk,
     lod: number,
-    { terrain, structures, parts, shade, plants }: ChunkData,
+    { terrain, structures, parts, swaps, shade, plants }: ChunkData,
   ): void {
     if (!this.materials) throw new Error('The city has no materials yet.');
     const meshes = [this.createMesh(terrain, this.materials.terrain)];
     let fine: FinePart[] = [];
+    let pairs: Swap[] = [];
     if (structures.index.length > 0) {
       const whole = this.createMesh(structures, this.materials.structures);
       if (shade) {
@@ -269,6 +302,8 @@ export class City {
       const split = splitIntoParts(whole, parts);
       meshes.push(...split);
       fine = findFine(chunk, lod, split, parts);
+      if (swaps) pairs = findSwaps(whole, swaps);
+      for (const { full, simple } of pairs) meshes.push(full, simple);
     }
     for (const mesh of chunk.meshes) {
       this.group.remove(mesh);
@@ -278,6 +313,7 @@ export class City {
     this.onPlants?.(chunk.key, unpackPlants(plants));
     chunk.meshes = meshes;
     chunk.fine = fine;
+    chunk.swaps = pairs;
     chunk.lod = lod;
     chunk.pending = -1;
   }

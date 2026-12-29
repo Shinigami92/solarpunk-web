@@ -55,6 +55,7 @@ import { createSpaceElevator, ELEVATOR } from '../rendering/elevator.ts';
 import { createMaterialLibrary } from '../rendering/materials/index.ts';
 import { LampLight } from '../rendering/lamp-light.ts';
 import { PlantField } from '../rendering/plants/field.ts';
+import { SHADOW_REACH, ShadowCull } from '../rendering/shadow-cull.ts';
 import { GRASS_LAYER, GrassField } from '../rendering/plants/grass.ts';
 import { createPlantLibrary } from '../rendering/plants/library.ts';
 import {
@@ -190,7 +191,7 @@ export async function createGame(
 
   const scene = new Scene();
   const camera = new PerspectiveCamera(CONFIG.camera.fov, 1, CONFIG.camera.near, CONFIG.camera.far);
-  const atmosphere = new Atmosphere(renderer, scene, preset.shadowSize, 420);
+  const atmosphere = new Atmosphere(renderer, scene, preset.shadowSize, SHADOW_REACH);
   scene.add(city.group);
 
   const input = new Input(canvas);
@@ -533,6 +534,8 @@ export async function createGame(
     structures,
   });
   const plants = new PlantField(library, { detail: preset.plants });
+  plants.sun.value = atmosphere.sunDirection.value;
+  const shadowCull = new ShadowCull(camera, atmosphere.sunDirection.value, SHADOW_REACH);
   const grass = new GrassField(renderer, city.plan, {
     awake,
     density: preset.grass,
@@ -1424,7 +1427,7 @@ export async function createGame(
     if (running) wake.update(delta / 1000, player.position, player.mode, player.diving);
     effects.pollen.visible = !wet;
     sound.audio.submerge(wet);
-    city.update(player.position.x, player.position.z);
+    city.update(player.position.x, player.position.z, 1, camera.position.y);
     bloom.update();
     view.showCabin(
       camera.position.x,
@@ -1498,6 +1501,7 @@ export async function createGame(
     }
     plants.update(camera, delta / 1000);
     grass.update(camera, player.position);
+    shadowCull.update(city.group.children);
     pipeline.render();
     watchMotifs(running ? step : 0);
     if (snap) savePicture();
@@ -1584,17 +1588,26 @@ export async function createGame(
   while (city.loaded < START_CHUNKS) {
     city.update(player.position.x, player.position.z, 8);
     const share = city.loaded / START_CHUNKS;
-    onProgress({ value: 0.55 + 0.35 * Math.min(1, share), label: 'Raising the houses' });
+    onProgress({ value: 0.55 + 0.15 * Math.min(1, share), label: 'Raising the houses' });
     await new Promise((resolve) => setTimeout(resolve, 4));
   }
 
-  onProgress({ value: 0.92, label: 'Preparing materials' });
+  onProgress({ value: 0.7, label: 'Preparing materials' });
   rig.update(player, 1, input.yaw, input.pitch, 0);
-  await renderer.compileAsync(scene, camera);
+  const started = performance.now();
+  await pipeline.compile(renderer, (share) => {
+    // The browser keeps the shaders, so the next start needs no patience any more.
+    const slow = performance.now() - started > 3000;
+    const label = slow
+      ? 'Preparing materials, only this long the first time'
+      : 'Preparing materials';
+    onProgress({ value: 0.7 + 0.29 * share, label });
+  });
   pipeline.render();
   last = performance.now();
   await renderer.setAnimationLoop(frame);
   onProgress({ value: 1, label: 'Ready' });
+  void pipeline.compileRest(renderer);
 
   if (options.debug) {
     // Tests and pictures need everything at once. `&lessons` starts like a new player.

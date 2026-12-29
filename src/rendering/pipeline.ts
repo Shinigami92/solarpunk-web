@@ -3,26 +3,33 @@ import {
   builtinAOContext,
   clamp,
   context,
-  convertToTexture,
   dot,
+  exp2,
   float,
   fract,
+  ivec2,
   luminance,
   max,
+  min,
   mix,
   mrt,
   normalViewGeometry,
+  packNormalToRGB,
   positionViewDirection,
   select,
   pass,
   pow,
   renderOutput,
   rtt,
+  sample,
+  screenCoordinate,
   screenUV,
   sin,
   smoothstep,
+  textureLoad,
   time,
   uniform,
+  unpackRGBToNormal,
   vec2,
   vec3,
   vec4,
@@ -33,6 +40,7 @@ import {
   HalfFloatType,
   Layers,
   RenderPipeline,
+  RGFormat,
   SRGBColorSpace,
   UnsignedByteType,
   type Node,
@@ -42,13 +50,14 @@ import {
 } from 'three/webgpu';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
-import { sharpen } from 'three/addons/tsl/display/SharpenNode.js';
 import { traa } from 'three/addons/tsl/display/TRAANode.js';
 import { NEAR_LAYER } from './layers.ts';
+import { allowShapeOnly } from './shape-only.ts';
 import type { Atmosphere } from './atmosphere.ts';
 import { lerp } from '../world/random.ts';
 import { lightShafts } from './shafts.ts';
 import { throughWater } from './underwater.ts';
+import { everyKind } from './warm-up.ts';
 
 export interface PipelineOptions {
   occlusion: boolean;
@@ -64,9 +73,14 @@ export interface PipelineOptions {
 
 /** Depth, normals and motion of everything solid, drawn before the main pass. */
 export function createPrepass(scene: Scene, camera: PerspectiveCamera) {
-  const before = pass(scene, camera);
+  // Half precision for both would double the memory that every frame writes and reads.
+  const before = pass(scene, camera, { type: UnsignedByteType } as never);
+  const motion = before.getTexture('velocity');
+  motion.type = HalfFloatType;
+  motion.format = RGFormat;
   before.transparent = false;
-  before.contextNode = context({ invariant: true });
+  allowShapeOnly();
+  before.contextNode = context({ invariant: true, shapeOnly: true });
   // The camera also sees the layer of the grass, which would cost its time twice.
   const solid = new Layers();
   solid.enable(NEAR_LAYER);
@@ -74,16 +88,32 @@ export function createPrepass(scene: Scene, camera: PerspectiveCamera) {
   // Thin cloth is seen from behind too. A normal that points away would count as fully occluded.
   const towards = normalViewGeometry.dot(positionViewDirection).lessThan(-0.15);
   const seen = select(towards, normalViewGeometry.negate(), normalViewGeometry);
-  before.setMRT(mrt({ output: seen, velocity }));
+  before.setMRT(mrt({ output: packNormalToRGB(seen), velocity }));
+  const normal = before.getTextureNode();
   return {
     pass: before,
+    solid,
     depth: before.getTextureNode('depth'),
-    normal: before.getTextureNode(),
+    normal: sample((uv) => unpackRGBToNormal((normal.sample(uv) as unknown as Node<'vec4'>).rgb)),
     velocity: before.getTextureNode('velocity'),
   };
 }
 
 export type Prepass = ReturnType<typeof createPrepass>;
+
+/** `compileAsync` of a pass ignores its layers, and that it leaves out what is transparent. */
+function compilePrepass(renderer: WebGPURenderer, prepass: Prepass): Promise<void> {
+  const { camera } = prepass.pass;
+  const { mask } = camera.layers;
+  const { transparent } = renderer;
+  camera.layers.mask = prepass.solid.mask;
+  renderer.transparent = false;
+  // It lists the objects at once and compiles them later.
+  const done = prepass.pass.compileAsync(renderer);
+  camera.layers.mask = mask;
+  renderer.transparent = transparent;
+  return done;
+}
 
 type Pass = ReturnType<typeof pass>;
 
@@ -109,10 +139,23 @@ function shareDepth(renderer: WebGPURenderer, from: Pass, to: Pass): void {
   };
 }
 
+/**
+ * Every material that reads the occlusion sets it up again, and each time three.js compiles its
+ * shader anew, although nothing about it has changed.
+ */
+function setUpOnce(occlusion: ReturnType<typeof ao>): void {
+  const node = occlusion as unknown as { setup(builder: unknown): unknown };
+  const setup = node.setup.bind(occlusion);
+  let result: unknown;
+  node.setup = (builder) => (result ??= setup(builder));
+}
+
 /** Everything between the scene and the screen. */
 export class Pipeline {
   readonly exposure = uniform(1);
   private readonly pipeline: RenderPipeline;
+  private readonly main: Pass;
+  private readonly prepass: Prepass;
   private readonly disposables: { dispose(): void }[] = [];
   private readonly dusk: { readonly value: number };
   private glow: ReturnType<typeof bloom> | undefined;
@@ -127,11 +170,12 @@ export class Pipeline {
   ) {
     const { depth, normal } = prepass;
     this.dusk = atmosphere.dusk;
-    const main = pass(scene, camera);
+    this.prepass = prepass;
+    const main = (this.main = pass(scene, camera));
     this.disposables.push(prepass.pass, main);
 
     if (options.occlusion) {
-      const occlusion = ao(depth, normal, camera);
+      const occlusion = ao(depth, normal as never, camera);
       occlusion.resolutionScale = options.effectScale;
       occlusion.radius.value = 0.9;
       occlusion.thickness.value = 1.2;
@@ -139,6 +183,7 @@ export class Pipeline {
       occlusion.scale.value = 1.15;
       occlusion.samples.value = 12;
       occlusion.useTemporalFiltering = true;
+      setUpOnce(occlusion);
       main.contextNode = context(builtinAOContext(occlusion.getTextureNode().sample(screenUV).r), {
         invariant: true,
       });
@@ -159,7 +204,10 @@ export class Pipeline {
     }
 
     color = throughWater(color, depth as never, camera, atmosphere, options.awake);
-    const resolved = traa(convertToTexture(color), depth, prepass.velocity, camera);
+    // `convertToTexture` would add a depth buffer that nobody reads.
+    const beauty = rtt(color, null, null, { type: HalfFloatType, depthBuffer: false } as never);
+    this.disposables.push(beauty as unknown as { dispose(): void });
+    const resolved = traa(beauty, depth, prepass.velocity, camera);
     this.disposables.push(resolved);
     let image = resolved as unknown as Node<'vec4'>;
     if (options.bloom) {
@@ -175,11 +223,36 @@ export class Pipeline {
       null,
       { type: UnsignedByteType, depthBuffer: false } as never,
     );
-    const crisp = sharpen(mapped, 0.35);
-    this.disposables.push(crisp as unknown as { dispose(): void });
+    this.disposables.push(mapped as unknown as { dispose(): void });
     this.pipeline = new RenderPipeline(renderer);
     this.pipeline.outputColorTransform = false;
-    this.pipeline.outputNode = grade(crisp as unknown as Node<'vec4'>, atmosphere.dusk);
+    this.pipeline.outputNode = grade(crisp(mapped as never, 0.35), atmosphere.dusk);
+  }
+
+  /**
+   * Compiles the shaders of both passes while the loading screen still shows. The first item of the
+   * main pass draws the prepass, which would compile its shaders one after another. `onProgress`
+   * hears the share that is ready.
+   */
+  async compile(renderer: WebGPURenderer, onProgress: (share: number) => void): Promise<void> {
+    await compilePrepass(renderer, this.prepass);
+    // The pass doesn't hand on the progress. It lists its objects at once and compiles them later.
+    renderer.compileAsync = (scene, camera) => {
+      Reflect.deleteProperty(renderer, 'compileAsync');
+      return renderer.compileAsync(scene, camera, null, ({ loaded, total }) =>
+        onProgress(loaded / total),
+      );
+    };
+    await this.main.compileAsync(renderer);
+  }
+
+  /**
+   * Compiles in the background what the first view doesn't show. Call it again after something new
+   * came into the scene, because what is ready already costs nothing.
+   */
+  async compileRest(renderer: WebGPURenderer): Promise<void> {
+    await everyKind(this.main.scene, () => compilePrepass(renderer, this.prepass));
+    await everyKind(this.main.scene, () => this.main.compileAsync(renderer));
   }
 
   render(): void {
@@ -197,10 +270,35 @@ export class Pipeline {
   }
 }
 
-/** Colour grading in display space: warm lights, teal shadows, a little more contrast. */
-const grade = (image: Node<'vec4'>, dusk: Node<'float'>): Node<'vec4'> =>
+/**
+ * Sharpens without halos, as RCAS of AMD FidelityFX does. The node of three.js draws the same into a
+ * texture of its own first, which costs one more pass over the whole picture.
+ */
+const crisp = (image: Node<'vec4'>, softness: number): Node<'vec3'> =>
   Fn(() => {
-    const color = clamp(image.rgb, 0, 1).toVar();
+    const pixel = ivec2(screenCoordinate.xy).toVar();
+    const at = (x: number, y: number): Node<'vec3'> =>
+      (
+        textureLoad(image as never, pixel.add(ivec2(x, y))) as unknown as Node<'vec4'>
+      ).rgb.toVar() as unknown as Node<'vec3'>;
+    const middle = at(0, 0);
+    const [up, left, right, down] = [at(0, -1), at(-1, 0), at(1, 0), at(0, 1)] as const;
+    const least = min(min(up, left), min(right, down)).toVar();
+    const most = max(max(up, left), max(right, down)).toVar();
+    // How much each colour can take before it would clip.
+    const low = min(least, middle).div(most.mul(4));
+    const high = vec3(1).sub(max(most, middle)).div(least.mul(4).sub(4));
+    const lobes = max(low.negate(), high).toVar();
+    const lobe = max(float(-0.1875), min(max(lobes.r, max(lobes.g, lobes.b)), 0))
+      .mul(exp2(float(-softness)))
+      .toVar();
+    return up.add(left).add(right).add(down).mul(lobe).add(middle).div(lobe.mul(4).add(1));
+  })() as unknown as Node<'vec3'>;
+
+/** Colour grading in display space: warm lights, teal shadows, a little more contrast. */
+const grade = (image: Node<'vec3'>, dusk: Node<'float'>): Node<'vec4'> =>
+  Fn(() => {
+    const color = clamp(image, 0, 1).toVar();
     const light = luminance(color).toVar();
     // AgX is soft and pale. This brings back contrast and colour without clipping.
     const curve = color.mul(color).mul(vec3(3).sub(color.mul(2)));

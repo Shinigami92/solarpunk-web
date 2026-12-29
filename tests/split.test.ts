@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { buildChunk } from '../src/world/chunk-builder.ts';
-import { CHUNK_SIZE, chunkIndex, chunkKey, chunkOrigin } from '../src/world/chunks.ts';
+import { CHUNK_SIZE, chunkIndex, chunkKey, chunkLod, chunkOrigin } from '../src/world/chunks.ts';
 import { createPlan } from '../src/world/plan/plan.ts';
 import { NearPlaces } from '../src/rendering/near-instances.ts';
-import { PART, showsFine, splitMesh } from '../src/world/split.ts';
+import { gatherGroups, PART, showsFine, showsFull, splitMesh } from '../src/world/split.ts';
 import { SurfaceBuilder } from '../src/world/surface.ts';
 
 const triangles = (index: Uint32Array): string[] =>
@@ -12,21 +12,26 @@ const triangles = (index: Uint32Array): string[] =>
 describe('splitting a block', () => {
   const cx = chunkIndex(0);
   const cz = chunkIndex(0);
-  const { structures, parts, shade } = buildChunk(createPlan(), chunkKey(cx, cz), 0);
+  const { structures, parts, shade, swaps } = buildChunk(createPlan(), chunkKey(cx, cz), 0);
+  const { full, simple, areas } = swaps!;
 
   it('covers every triangle exactly once', () => {
     let next = 0;
-    for (let i = 0; i < parts.length; i += PART) {
-      expect(parts[i]).toBe(next);
-      next += parts[i + 1]!;
+    for (const list of [parts, full, simple]) {
+      for (let i = 0; i < list.length; i += PART) {
+        expect(list[i]).toBe(next);
+        next += list[i + 1]!;
+      }
     }
     expect(next).toBe(structures.index.length);
   });
 
   it('puts a sphere around each part', () => {
     const { position, index } = structures;
-    for (let i = 0; i < parts.length; i += PART) {
-      const [start, count, x, y, z, radius] = parts.subarray(i, i + PART);
+    const all = [...parts, ...full, ...simple];
+    for (let i = 0; i < all.length; i += PART) {
+      const [start, count, x, y, z, radius] = all.slice(i, i + PART);
+      if (count === 0) continue;
       let most = 0;
       for (let k = start!; k < start! + count!; k++) {
         const at = index[k]! * 3;
@@ -94,6 +99,65 @@ describe('splitting a block', () => {
     expect(showsFine(50, false)).toBe(false);
     expect(showsFine(50, true)).toBe(true);
     expect(showsFine(60, true)).toBe(false);
+  });
+
+  it('has two shapes for the houses of each cell, and the simple one is much simpler', () => {
+    const sum = (list: Float32Array): number =>
+      list.reduce((all, value, i) => all + (i % PART === 1 ? value : 0), 0);
+    expect(sum(simple)).toBeGreaterThan(0);
+    expect(sum(simple)).toBeLessThan(sum(full) / 3);
+    for (let cell = 0; cell < areas.length / 4; cell++) {
+      // A house that is there from afar must not be missing nearby, and the other way round.
+      expect(simple[cell * PART + 1]! > 0).toBe(full[cell * PART + 1]! > 0);
+    }
+  });
+
+  it('knows the area of the houses of each cell', () => {
+    const { position, index } = structures;
+    for (let cell = 0; cell < areas.length / 4; cell++) {
+      const [x0, z0, x1, z1] = areas.subarray(cell * 4, cell * 4 + 4);
+      for (const list of [full, simple]) {
+        const start = list[cell * PART]!;
+        let outside = 0;
+        for (let i = start; i < start + list[cell * PART + 1]!; i++) {
+          const x = position[index[i]! * 3]!;
+          const z = position[index[i]! * 3 + 2]!;
+          if (x < x0! || x > x1! || z < z0! || z > z1!) outside++;
+        }
+        expect(outside).toBe(0);
+      }
+    }
+  });
+
+  it('never shows a detail on a simple shape, and changes no house closer than a block', () => {
+    const across = Math.hypot(CHUNK_SIZE / 4, CHUNK_SIZE / 4);
+    const distances = Array.from({ length: 200 }, (_, i) => i);
+    const wrong = distances.filter(
+      (d) =>
+        (showsFine(d, false) && !showsFull(d + across, false)) ||
+        (showsFine(d, true) && !showsFull(d + across, true)) ||
+        (chunkLod(d) === 0 && !showsFull(d, false)),
+    );
+    expect(wrong).toEqual([]);
+    // The gap keeps houses from changing to and fro.
+    expect(showsFull(100, false)).toBe(false);
+    expect(showsFull(100, true)).toBe(true);
+  });
+
+  it('shows full shapes everywhere as soon as somebody looks over the roofs', () => {
+    // The farthest corner of a block that is still drawn in the most detailed level.
+    const farthest = 80 + 24 + Math.hypot(CHUNK_SIZE, CHUNK_SIZE);
+    expect(showsFull(farthest, false, 20)).toBe(true);
+    // Neither a jump nor a bicycle changes anything.
+    expect(showsFull(100, false, 4)).toBe(false);
+  });
+
+  it('gathers the triangles of a group and leaves out those without one', () => {
+    const position = Float32Array.from({ length: 12 * 3 }, (_, i) => i);
+    const index = Uint32Array.from({ length: 12 }, (_, i) => i);
+    const sorted = gatherGroups(position, { index, group: Int8Array.from([1, -1, 0, 1]) }, 3);
+    expect([...sorted.index]).toEqual([6, 7, 8, 0, 1, 2, 9, 10, 11]);
+    expect([...sorted.parts].filter((_, i) => i % PART < 2)).toEqual([0, 3, 3, 6, 9, 0]);
   });
 
   it('comes with a much simpler shape for distant shadows', () => {
