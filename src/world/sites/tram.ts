@@ -32,7 +32,7 @@ const HALFWAY = LIFT + 0.14;
 /** Places in one line from the turntable outwards, one for each wagon that fits. */
 const PLACES = [2, 1, 1, 4] as const;
 /** Distances from the turntable to the masts that hold the overhead line. */
-const MASTS = [12.6, 10.2, 10.2] as const;
+const MASTS = [9.6, 6.85, 6.85] as const;
 /** Lanterns at the end of each track, above the overhead line. */
 export const LANTERNS = [...MASTS.map((r) => r - 1.1), 15.6] as const;
 /** Lower edge and size of the picture of the train. */
@@ -389,21 +389,20 @@ function track(d: Draft, i: number): void {
   }
 }
 
-/** Corners in the paving show how many wagons fit on a track. */
+/** Frames in the paving show how many wagons fit on a track. */
 function places(d: Draft, i: number): void {
   const a = TRACK(i);
   const c = Math.cos(a);
   const s = Math.sin(a);
-  brass(d);
+  d.use('ceramic', [1.05, 1, 0.9], 0.1, 0.35);
   const strip = (r: number, side: number, along: number, wide: number): void =>
-    d.block(c * r - s * side, LIFT, s * r + c * side, along, LIFT + 0.013, wide, a);
+    d.block(c * r - s * side, LIFT, s * r + c * side, along, LIFT + 0.014, wide, a);
   for (let k = 0; k < PLACES[i]!; k++) {
     const middle = slotAt(i, k);
-    for (const e of [-1, 1])
-      for (const side of [-1, 1]) {
-        strip(middle + e * 1.12, side * 1.02, 0.17, 0.022);
-        strip(middle + e * 1.27, side * 0.93, 0.022, 0.112);
-      }
+    for (const e of [-1, 1]) {
+      strip(middle, e * 1.02, 1.3, 0.045);
+      strip(middle + e * 1.255, 0, 0.045, 0.98);
+    }
   }
 }
 

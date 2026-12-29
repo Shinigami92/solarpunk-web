@@ -130,9 +130,12 @@ export const YARD = {
   table: 2.05,
   /** Distance between two wagons that stand one behind the other. */
   pitch: 2.75,
-  /** Distances from the turntable to the last place of each track, and to the end of the rails. */
-  last: [9.7, 7.3, 7.3, 12.2],
-  end: [11.4, 9, 9, 17.1],
+  /**
+   * Distances from the turntable to the last place of each track, and to the end of the rails. Behind
+   * a full siding there must be no room that looks as if one more wagon would fit.
+   */
+  last: [6.7, 3.95, 3.95, 12.2],
+  end: [8.4, 5.65, 5.65, 17.1],
   /** Place of the engine on the exit track. */
   engine: 14.98,
   /** Half the distance between two rails. */

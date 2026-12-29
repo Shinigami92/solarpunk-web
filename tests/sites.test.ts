@@ -87,7 +87,7 @@ function insideLot(lots: SpatialHash<Lot>, x: number, z: number): boolean {
 }
 
 const still = { moveX: 0, sprint: false, jumpHeld: false, jump: false };
-const forward = { ...still, moveZ: 1, interact: false, bicycle: false, sense: false };
+const forward = { ...still, moveZ: 1, interact: false, bicycle: false, sense: false, hint: false };
 
 /** Walks towards a point without any jumps. Returns the distance that remains. */
 function walk(x: number, z: number, near = 0.35, seconds = 14): number {
@@ -318,7 +318,9 @@ describe('ways on the sites', () => {
         .flatMap(({ id, x, z }) => {
           const free = Math.min(...high.map((volume) => gap(volume, x, z)));
           // The valves of the basins stand close together, below the arches of the aqueducts.
-          return free < (item.kind === 'watersite' ? 1.4 : 3) ? [`${id} has ${free}`] : [];
+          // The buffers of the short sidings are low and end beside the levers.
+          const least = item.kind === 'watersite' ? 1.4 : item.kind === 'tramsite' ? 2.2 : 3;
+          return free < least ? [`${id} has ${free}`] : [];
         });
     });
     expect(tight).toEqual([]);
