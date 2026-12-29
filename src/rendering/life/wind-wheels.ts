@@ -8,8 +8,8 @@ import { drawStuff, lacquer } from './stuff-material.ts';
 import type { P3, WeaveMesh } from './weave.ts';
 import { STUFF, Workshop } from './workshop.ts';
 
-/** The wheels are drawn up to this distance in metres. Farther away only the mast stays. */
-const SEEN = 130;
+/** The wheels unfold between these distances in metres. Farther away only the mast stays. */
+const SEEN = [80, 95] as const;
 /** Length of a blade in metres, which is also the size of a wheel. */
 const REACH = 1.22;
 const BLADES = 9;
@@ -23,7 +23,7 @@ const COLORS = [
 /** Wheel of bent blades with a tip of light on each. It turns around z. */
 export function buildWindWheel(): WeaveMesh {
   const kit = new Workshop();
-  const steps = 7;
+  const steps = 6;
   for (let k = 0; k < BLADES; k++) {
     const start = (k / BLADES) * Math.PI * 2;
     // The blade runs outwards in a bend, wide in its middle, and twists like a propeller.
@@ -51,10 +51,10 @@ export function buildWindWheel(): WeaveMesh {
     kit.tube(
       Array.from({ length: steps + 1 }, (_, i) => at(i / steps, 1)),
       0.011,
-      4,
+      3,
     );
     kit.use(STUFF.glow, [1, 0.72, 0.36]);
-    kit.blob(at(1, 0), [0.035, 0.035, 0.035], 2, 1);
+    kit.blob(at(1, 0), [0.035, 0.035, 0.035], 1, 1);
   }
   kit.use(STUFF.metal, [0.9, 0.62, 0.3]);
   kit.ring([0, 0, 0.09], 'z', 0.62, 0.012, 30, 4);
@@ -126,7 +126,8 @@ export class WindWheels {
     const { wheels } = this;
     wheels.begin();
     this.places.forEach(({ x, y, z, seed }, i) => {
-      const near = awayFrom(x, y, z) < SEEN;
+      const open = Math.min(1, (SEEN[1] - awayFrom(x, y, z)) / (SEEN[1] - SEEN[0]));
+      const near = open > 0;
       // A sculpture turns into the wind like a weather vane and swings a little.
       const yaw = Math.atan2(-wx, -wz) + Math.sin(this.time * 0.4 + seed * 9) * 0.22;
       WHEELS.forEach(({ up, scale, front, turn, flat }, k) => {
@@ -141,7 +142,7 @@ export class WindWheels {
           flat ? angle : yaw,
           flat ? -Math.PI / 2 : 0,
           flat ? 0 : angle,
-          near ? scale : 0,
+          near ? scale * open : 0,
           seed,
         );
       });

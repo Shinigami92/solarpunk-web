@@ -4,6 +4,7 @@ import type { Design, Terrace } from './design.ts';
 import type { Draft, Tint } from './draft.ts';
 import { PLANT_SIZE, type PlantKind } from '../vegetation/kinds.ts';
 import { bush, fork, tree, vine } from './foliage.ts';
+import { lightStrip } from './lights.ts';
 import { drawHeart, shaftOf, toLine, type Heart } from './hearts.ts';
 import { curb, furnish, lantern, viewBench } from './terrace.ts';
 import { designVolumes } from './volumes.ts';
@@ -226,8 +227,8 @@ export function garden(
         d.use(planks ? 'brass' : 'mosaic', planks ? [1, 0.86, 0.62] : palette.accent, 0.2, 0.3);
         d.ledge(grow(outline, lip - 2.15), y + 0.006, around, true, planks ? -0.07 : -0.25, 0);
       });
-    d.use('lightline', palette.glow, 0, 0.75);
-    moulding2(d, outline, y, around, slab > 0 ? 0.02 : 0.44);
+    const thin = lightStrip(d, palette.glow, 0.75);
+    moulding2(d, outline, y, around, slab > 0 ? 0.02 : 0.44, thin);
   } else {
     d.use('planter', [0.95, 1.1, 0.7], 0.3, 0.2, 0.95);
     d.cap(outline, y, around, true, lip - 0.05);
@@ -447,11 +448,18 @@ export function garden(
   );
 }
 
-function moulding2(d: Draft, shape: Plan, y: number, around: readonly number[], out: number): void {
+function moulding2(
+  d: Draft,
+  shape: Plan,
+  y: number,
+  around: readonly number[],
+  out: number,
+  thin: number,
+): void {
   d.grid(around.length, 1, true, (i, j, p) => {
     const at = locate(shape, around[i % around.length]!, out, s);
     p[0] = at.x;
-    p[1] = y - 0.28 + j * 0.1;
+    p[1] = y - 0.18 + (j - 1) * thin;
     p[2] = at.z;
     p[3] = i;
     p[4] = j * 0.1;
@@ -465,10 +473,10 @@ export function soffit(d: Draft, design: Design, shape: Plan, y: number): void {
   d.use('timber', [1, 0.86, 0.7], 0.15, 0.4, 0.62);
   d.cap(shape, y, around, false);
   if (d.lod > 1) return;
-  d.use('lightline', palette.light, 0, 0.9);
+  const thin = lightStrip(d, palette.light, 0.9);
   for (const inset of d.lod === 0 ? [1.1, 3.1] : [1.1]) {
     const inner = grow(shape, -inset);
     if (inner.hx < 1.5 || inner.hz < 1.5) continue;
-    d.ledge(inner, y - 0.03, columns(2, d.by(4, 2, 1, 1)), false, -0.16, 0);
+    d.ledge(inner, y - 0.03, columns(2, d.by(4, 2, 1, 1)), false, -thin, 0);
   }
 }

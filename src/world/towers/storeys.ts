@@ -4,6 +4,7 @@ import type { Vec3 } from '../surface.ts';
 import { BASE, boneWave, FLOOR, type Body, type Design } from './design.ts';
 import type { Draft, Tint } from './draft.ts';
 import { distanceTo, grow, locate, measure, spot, type Plan } from './shape.ts';
+import { lightStrip } from './lights.ts';
 import { finPlaces, FINS, frame, netOf, planOf, tone } from './skins.ts';
 
 /**
@@ -86,7 +87,7 @@ function balcony(d: Draft, design: Design, style: Style, shape: Plan, seat: Seat
   const { y, q, half, deep } = seat;
   const edge = measure(shape);
   const mid = edge.at(q);
-  const n = d.by(half > 1.4 ? 5 : 4, 3, 2, 1);
+  const n = d.by(half > 2 ? 5 : 4, 3, 2, 1);
   const along = (i: number): number => -Math.cos((i / n) * Math.PI);
   const reach = (t: number): number =>
     Math.max(0.05, deep * Math.max(0, 1 - Math.abs(t) ** 4) ** 0.5);
@@ -180,8 +181,8 @@ function balcony(d: Draft, design: Design, style: Style, shape: Plan, seat: Seat
   const isShaded = rng.chance(style.shade);
 
   // Light below the rim shows the row of balconies in the evening.
-  d.use('lightline', design.palette.light, 0, 0.55);
-  strip(1, (e, k, j) => [e * 0.985 + 0.01, (j ? -0.02 : -0.1) * k - 0.02], 1, n - 1);
+  const thin = Math.min(0.2, lightStrip(d, design.palette.light, 0.55) * 0.75);
+  strip(1, (e, k, j) => [e * 0.985 + 0.01, (j ? -0.02 : -0.02 - thin) * k - 0.02], 1, n - 1);
   // The sail is narrower than the balcony, so that it passes between the ribs.
   if (isShaded) sail(d, style, shape, { ...seat, half: half * 0.7, deep: deep - 0.2 });
   if (d.lod > 0) return;
@@ -276,7 +277,7 @@ function portal(d: Draft, tint: Tint, shape: Plan, seat: Seat, proud: number): v
 /** Round heat pump in a technical floor: a ring, a glowing line and a dark throat with blades. */
 function pump(d: Draft, design: Design, shape: Plan, q: number, y: number, r: number): void {
   const { x, z, nx, nz } = locate(shape, q, 0, s);
-  const sides = d.by(10, 6, 4, 4);
+  const sides = d.by(9, 6, 4, 4);
   const ring = (profile: readonly (readonly [r: number, out: number])[]): void =>
     d.grid(sides, profile.length - 1, true, (i, j, p) => {
       const a = (i / sides) * Math.PI * 2;
@@ -305,11 +306,14 @@ function pump(d: Draft, design: Design, shape: Plan, q: number, y: number, r: nu
     [r * 0.94, 0.65],
     [r * 0.8, 0.46],
   ]);
+  // The throat is one flat plate.
   d.use('ceramic', [0.42, 0.5, 0.5], 0.2, 0.4);
-  ring([
-    [r * 0.8, 0.46],
-    [0.001, 0.42],
-  ]);
+  const plate = Array.from({ length: 8 }, (_, k): Vec3 => {
+    const a = (k / 8) * Math.PI * 2;
+    const side = Math.cos(a) * r * 0.86;
+    return [x + nz * side + nx * 0.45, y + Math.sin(a) * r * 0.86, z - nx * side + nz * 0.45];
+  });
+  for (const k of [1, 3, 5]) d.quad(plate[0]!, plate[k]!, plate[k + 1]!, plate[k + 2]!);
   fine(d, () => {
     d.use('lightline', design.palette.glow, 0, 0.6);
     ring([
@@ -354,12 +358,11 @@ function louvres(d: Draft, design: Design, body: Body, y: number): void {
   });
   if (d.lod > 1) return;
   frame(d, design.palette, true, 0.4);
-  const rounded = d.by(2, 1, 1, 1);
   for (const up of d.lod === 0 ? [0, FLOOR - 0.28] : [])
-    d.grid(n, rounded, true, (i, j, p) => {
-      const at = locate(shape, around[i % n]!, rounded === 1 || j === 1 ? 0.46 : 0.1, s);
+    d.grid(n, 1, true, (i, j, p) => {
+      const at = locate(shape, around[i % n]!, 0.46, s);
       p[0] = at.x;
-      p[1] = y + up + (j / rounded) * 0.28;
+      p[1] = y + up + j * 0.28;
       p[2] = at.z;
       p[3] = edge.at(around[i % n]! + (i === n ? 8 : 0));
       p[4] = j * 0.2;

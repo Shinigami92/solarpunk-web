@@ -5,6 +5,7 @@ import { describeTower, type Palette } from './design.ts';
 import { hasDoor } from './skins.ts';
 import { Draft } from './draft.ts';
 import { bush, vine } from './foliage.ts';
+import { lightTube } from './lights.ts';
 import { distanceTo, locate, spot } from './shape.ts';
 import { designVolumes, type Volume } from './volumes.ts';
 
@@ -291,14 +292,14 @@ export function buildSkybridge(out: SurfaceBuilder, bridge: Skybridge, lod: 0 | 
         ],
   );
   if (lod < 2) {
-    d.use('lightline', LOOK.light, 0, 0.8);
+    const thin = lightTube(d, LOOK.light, 0.8);
     for (const side of [-1, 1]) {
       const line: Vec3[] = [];
       for (let j = 0; j <= rows; j++) {
         const t = j / rows;
         line.push([t * length, height(t) - 0.12, side * (half(t) * 1.02 + 0.03)]);
       }
-      d.tube(line, 0.06, 3);
+      d.tube(line, thin, 3);
     }
   }
 

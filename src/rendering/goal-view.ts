@@ -15,8 +15,18 @@ import {
   Vector3,
   type BufferGeometry,
   type Material,
+  type Node,
 } from 'three/webgpu';
-import { attribute } from 'three/tsl';
+import {
+  attribute,
+  cameraPosition,
+  Fn,
+  positionGeometry,
+  positionLocal,
+  positionPrevious,
+  positionView,
+  vec3,
+} from 'three/tsl';
 import type { Director } from '../gameplay/director.ts';
 import { bowlMaterial, buildBowl } from './bowl.ts';
 import { Beacons } from './beacons.ts';
@@ -34,6 +44,32 @@ const SEED_REACH = 260;
 const HEART_REACH = 320;
 const CABIN_REACH = 230;
 const GOLDEN = 0.618034;
+/** Radius of the lines of light that the lifts follow, in metres. */
+const LINE = 0.07;
+/** Least width of such a line for each metre of distance: a little more than a pixel. */
+const LEAST = 0.0014;
+
+/**
+ * Upright rods of light get wider with the distance and less bright in return. Narrower than a
+ * pixel they would break into rows of white dots while the player flies.
+ */
+function keepWide(material: MeshStandardNodeMaterial, radius: number): void {
+  const wider = (distance: Node<'float'>): Node<'float'> =>
+    distance.mul(LEAST / (radius * 2)).max(1) as Node<'float'>;
+  material.positionNode = (
+    Fn as unknown as (f: (builder: { needsPreviousData(): boolean }) => Node) => () => Node<'vec3'>
+  )((builder) => {
+    const wide = wider(cameraPosition.distance(positionLocal) as Node<'float'>);
+    const out = positionGeometry
+      .mul(vec3(1, 0, 1))
+      .mul(wide.sub(1))
+      .toVar();
+    if (builder.needsPreviousData()) positionPrevious.addAssign(out);
+    return positionLocal.add(out);
+  })();
+  const dim = wider(positionView.length() as Node<'float'>).pow(-0.8);
+  material.emissiveNode = (material.emissiveNode as Node<'vec3'>).mul(dim) as never;
+}
 
 /** Everything the player can collect, plant or use. */
 export class GoalView {
@@ -202,8 +238,9 @@ export class GoalView {
     const beam = light(4.5);
     beam.opacityNode = attribute<'vec3'>('power', 'vec3').length().step(0.02);
     beam.alphaTest = 0.5;
+    keepWide(beam, LINE);
     const lines = this.many(
-      new CylinderGeometry(0.07, 0.07, 1, 8, 1, true).translate(0, 0.5, 0),
+      new CylinderGeometry(LINE, LINE, 1, 8, 1, true).translate(0, 0.5, 0),
       beam,
       towers.length,
     );

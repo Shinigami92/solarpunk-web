@@ -13,6 +13,7 @@ import {
 import type { Draft, Tint } from './draft.ts';
 import { vine } from './foliage.ts';
 import { fringe } from './garden.ts';
+import { lightStrip, lightTube } from './lights.ts';
 import { columns, grow, locate, measure, spaced, spot, type Plan } from './shape.ts';
 
 const s = spot();
@@ -210,8 +211,7 @@ function waves(d: Draft, design: Design, body: Body): void {
       (q, extra) => out(q) + extra,
     );
     if (Math.round((y - body.y0) / FLOOR) % 6 < step && d.lod < 3) {
-      const thin = d.by(0.09, 0.14, 0.4, 0.4);
-      d.use('lightline', palette.glow, 0, 0.85);
+      const thin = lightStrip(d, palette.glow, 0.85);
       moulding(
         d,
         shape,
@@ -366,13 +366,13 @@ function blade(d: Draft, design: Design, body: Body): void {
   const shape = body.at(0);
   const top = body.y1;
   // A line of light runs up beside each shell.
-  d.use('lightline', palette.glow, 0, 0.9);
+  const strip = lightStrip(d, palette.glow, 0.9);
   ribs(d, {
     count: 4,
     heights: [body.y0, top],
     plan: () => shape,
     along: (i) => [0.79, 3.21, 4.79, 7.21][i]!,
-    width: () => d.by(0.12, 0.17, 0.5, 0.9),
+    width: () => strip,
     proud: () => 0.47,
     points: 2,
   });
@@ -629,7 +629,7 @@ export function structure(d: Draft, design: Design): void {
         free: openings(design),
       });
     }
-    d.use('lightline', palette.glow, 0, 0.85);
+    const strip = lightStrip(d, palette.glow, 0.85);
     for (let i = 0; i < total / every; i += d.by(3, 3, 3, 2)) {
       const top = rise(i);
       ribs(d, {
@@ -637,7 +637,7 @@ export function structure(d: Draft, design: Design): void {
         heights: parts.map((t) => BASE + (top - BASE) * t),
         plan: main.at,
         along: () => places[i * every]!,
-        width: () => d.by(0.1, 0.16, 0.5, 0.9),
+        width: () => strip,
         proud: (_, y) => 0.9 + (y > height ? ((y - height) / extra) * 1.3 : 0),
         points: 2,
       });
@@ -651,11 +651,11 @@ export function structure(d: Draft, design: Design): void {
     });
     frame(d, palette, false);
     d.tube(line, 0.34, d.by(6, 4, 3, 3));
-    d.use('lightline', palette.glow, 0, 0.8);
+    const thin = lightTube(d, palette.glow, 0.8);
     if (d.lod < 3)
       d.tube(
         line.map(([x, y, z]) => [x, y + 0.36, z] as const),
-        0.09,
+        thin,
         3,
       );
   } else if (family === 'exo') {
@@ -678,8 +678,7 @@ export function structure(d: Draft, design: Design): void {
       proud: (_, y) => (y < BASE ? 0.15 : 0.7),
     });
     // Rings of light mark every eighth floor.
-    d.use('lightline', palette.glow, 0, 0.7);
-    const thin = d.by(0.16, 0.2, 0.5, 0.9);
+    const thin = lightStrip(d, palette.glow, 0.7);
     const out = d.by(0.1, 0.1, 0.75, 0.75);
     for (let y = BASE + FLOOR * 8; y < height - 6; y += FLOOR * 8)
       moulding(d, main.at(y), y, d.around(true), [
@@ -744,13 +743,13 @@ function bones(d: Draft, design: Design): void {
     const sway = Math.cos(((y - BASE) / wave) * TAU) * swing * (i % 2 ? 1 : -1);
     return place((i + 0.5 + sway) / count);
   };
-  d.use('lightline', palette.glow, 0, 0.85);
+  const strip = lightStrip(d, palette.glow, 0.85);
   ribs(d, {
     count: 4,
     heights,
     plan,
     along: (i, y) => along(Math.round((i * count) / 4), y),
-    width: () => d.by(0.1, 0.16, 0.5, 0.9),
+    width: () => strip,
     proud: (_, y) => (y < BASE ? 0.2 : 1 - 0.25 * ((y - BASE) / lift)),
     points: 2,
   });
@@ -783,10 +782,10 @@ function bones(d: Draft, design: Design): void {
     [0.95, 0.9],
     [-0.2, 1.1],
   ]);
-  d.use('lightline', palette.glow, 0, 0.9);
+  const thin = lightStrip(d, palette.glow, 0.9);
   if (d.lod < 3)
     moulding(d, tip, end + 0.05, around, [
-      [0.98, -0.2],
+      [0.98, 0.05 - thin],
       [0.98, 0.05],
     ]);
 }

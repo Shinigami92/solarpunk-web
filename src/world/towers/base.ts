@@ -4,6 +4,7 @@ import { BASE, DEEP, PLINTH, type Design } from './design.ts';
 import type { Draft } from './draft.ts';
 import { bush, fork, tree, vine } from './foliage.ts';
 import { soffit } from './garden.ts';
+import { lightStrip } from './lights.ts';
 import { frame, moulding, ribs } from './skins.ts';
 import { lantern, viewBench } from './terrace.ts';
 import {
@@ -82,12 +83,12 @@ export function base(
   if (d.lod < 3) arcade(d, design);
   if (d.lod > 1) return;
 
-  d.use('lightline', palette.light, 0, 0.9);
+  const thin = lightStrip(d, palette.light, 0.9);
   // The ribbons of `pods` stand further out than the beam.
   const glow = design.family === 'pods' ? 0.72 : 0.4;
   moulding(d, hall, BASE, d.around(hall.corner > 5), [
     [glow, 0.12],
-    [glow, 0.24],
+    [glow, 0.12 + thin],
   ]);
   const places = spaced(lobby, 20);
   d.use('brass', palette.accent, 0.2, 0.4, 0.8);
@@ -111,10 +112,10 @@ export function base(
     [1.42, 0.2],
     [1.3, 0.42],
   ]);
-  d.use('lightline', palette.light, 0, 0.8);
+  const strip = lightStrip(d, palette.light, 0.8);
   moulding(d, lobby, 6.42, deck, [
     [1.36, 0],
-    [1.36, 0.07],
+    [1.36, strip * 0.6],
   ]);
   // Groups of plants with trailing shoots stand along its edge.
   for (const q of spaced(lobby, d.by(16, 9, 0, 0), 0.5)) {

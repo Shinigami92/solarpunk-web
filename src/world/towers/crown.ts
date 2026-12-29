@@ -4,6 +4,7 @@ import { BASE, domeOf, LILY_GATE, lilyReach, petalRadius, type Design } from './
 import type { Draft, Tint } from './draft.ts';
 import { tree } from './foliage.ts';
 import { finOf, onFin, onWave, wavesOf, type Fin, type Wave } from './sails.ts';
+import { lightTube } from './lights.ts';
 import { locate, spot, type Plan } from './shape.ts';
 import { frame } from './skins.ts';
 
@@ -345,10 +346,10 @@ function sailRoof(d: Draft, design: Design, wave: Wave): void {
     frame(d, palette, false);
     d.tube(rim, d.by(0.26, 0.26, 0.34, 0.45), d.by(6, 4, 3, 3));
     if (d.lod < 2) {
-      d.use('lightline', palette.glow, 0, 0.9);
+      const thin = lightTube(d, palette.glow, 0.9);
       d.tube(
         rim.map(([a, b, c]) => [a + way * 0.24, b + 0.12, c] as const),
-        0.07,
+        thin,
         3,
       );
     }
@@ -368,8 +369,8 @@ export function petals(
   offset = 0.5,
   /** 0 closes the tips to a bud, 1 opens them like a water lily. */
   open = 0.7,
-  /** Radius of the lines of light along the edges, 0 for none. */
-  line = d.lod < 2 ? 0.09 : 0,
+  /** Radius of the lines of light along the edges. */
+  line?: number,
   /** Half angle around the front in which no petal grows. */
   gate = 0,
 ): void {
@@ -409,7 +410,7 @@ export function petals(
       () => d.use('ceramic', shell, 0.1, 0.5),
       () => d.use('solar', [1, 1.08, 1.05], 0.08, 0.5),
     );
-    if (line === 0) continue;
+    if (d.lod > 1 && line === undefined) continue;
     const p = new Float64Array(6);
     const rim: Vec3[] = [];
     for (let j = 1; j <= rows; j++) {
@@ -420,8 +421,8 @@ export function petals(
       sheet(across, j, p);
       rim.push([p[0]!, p[1]!, p[2]!]);
     }
-    d.use('lightline', glow, 0, 0.8);
-    d.tube(rim, line, 3);
+    const thin = lightTube(d, glow, 0.8);
+    d.tube(rim, line ?? thin, 3);
   }
 }
 
@@ -456,8 +457,7 @@ function drawFin(d: Draft, design: Design, fin: Fin): void {
   }
   frame(d, palette, false);
   d.tube(rim, d.by(0.42, 0.42, 0.55, 0.8), d.by(6, 4, 3, 3));
-  d.use('lightline', palette.glow, 0, 0.9);
-  const thin = d.by(0.08, 0.11, 0.24, 0.4);
+  const thin = lightTube(d, palette.glow, 0.9);
   const off = d.by(0.42, 0.42, 0.55, 0.8);
   d.tube(
     rim.map(([a, b, c]) => [a + nx * off, b, c + nz * off] as const),

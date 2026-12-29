@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { createPlan } from '../src/world/plan/plan.ts';
-import { SurfaceBuilder } from '../src/world/surface.ts';
+import { SURFACES, SurfaceBuilder } from '../src/world/surface.ts';
 import { BASE, boneWave, describeTower, FLOOR } from '../src/world/towers/design.ts';
 import { Draft } from '../src/world/towers/draft.ts';
+import { lightStrip } from '../src/world/towers/lights.ts';
 import { columns, distanceTo, grow, locate, measure, spot } from '../src/world/towers/shape.ts';
 import { balconies, storeys, technicalFloor } from '../src/world/towers/storeys.ts';
 
@@ -125,5 +126,38 @@ describe('storeys', () => {
     const out = new SurfaceBuilder();
     for (const design of designs) storeys(new Draft(out, 3, 0, 0, 0, 0), design);
     expect(out.vertices).toBe(0);
+  });
+});
+
+describe('strips of light on towers', () => {
+  const strips = [0, 1, 2, 3].map((lod) => {
+    const out = new SurfaceBuilder();
+    const d = new Draft(out, lod, 0, 0, 0, 0);
+    const width = lightStrip(d, [1, 1, 1], 0.5);
+    d.quad([0, 0, 0], [0, 0, 1], [0, width, 1], [0, width, 0]);
+    const { surface } = out.build();
+    return { width, name: SURFACES[surface[0]!], dim: surface[2]! };
+  });
+
+  it('get wider and never brighter with the distance', () => {
+    for (const [i, { width, name, dim }] of strips.entries()) {
+      expect(name).toBe('lightline');
+      // The material reads the wear as a dimmer, and 0 means a strip of something else.
+      expect(dim).toBeGreaterThan(0);
+      expect(dim).toBeLessThan(0.8);
+      if (i === 0) continue;
+      expect(width).toBeGreaterThan(strips[i - 1]!.width);
+      expect(dim).toBeGreaterThanOrEqual(strips[i - 1]!.dim);
+    }
+  });
+
+  it('are about a pixel wide where their level begins to matter', () => {
+    // A pixel of a screen with 1080 rows covers 1.1 mm for each metre of distance.
+    const pixel = (distance: number): number => distance * 0.0011;
+    expect(strips[1]!.width).toBeGreaterThan(pixel(200));
+    expect(strips[2]!.width).toBeGreaterThan(pixel(450));
+    // None of them may look like a bar where the level starts.
+    expect(strips[1]!.width).toBeLessThan(pixel(80) * 4);
+    expect(strips[2]!.width).toBeLessThan(pixel(260) * 2.5);
   });
 });

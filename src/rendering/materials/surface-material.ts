@@ -514,9 +514,14 @@ export function createMaterial(sampler: Sampler, settings: Settings): MeshStanda
         })
         .ElseIf(is('lightline'), () => {
           const own = settings.power ?? float(0);
+          // Wear dims the wider strips of far towers, see `lightStrip`. Far strips that are seen from
+          // the side are narrower than a pixel at any width, so they fade out.
+          const far = smoothstep(60, 130, positionView.z.negate()).mul(wear.mul(4).min(1));
           const power = mix(0.22, 1, dusk.max(own.mul(0.62)))
             .mul(mix(0.12, 1, awake.max(own.mul(0.8))))
-            .mul(lamplight);
+            .mul(lamplight)
+            .mul(wear.oneMinus())
+            .mul(mix(1, smoothstep(0.2, 0.62, inward.z), far));
           const peak = tint.x.max(tint.y).max(tint.z).max(0.05);
           const hue = tint.div(peak);
           // A slow pulse runs along the lines, too faint to blink.

@@ -203,7 +203,7 @@ function halo(d: Draft, inner: number, outer: number, rng: Random): void {
   const [span, middle] = [0.62, (inner + outer) / 2];
   for (let k = 0; k < 3; k++) {
     const centre = ((k + 0.5) / 3) * TAU;
-    const n = d.by(14, 5, 1, 1);
+    const n = d.by(10, 5, 1, 1);
     // From the inner kerb over the soil to the outer one. The ends are round.
     const across = d.lod === 0 ? 7 : 3;
     const lines = d.lod === 0 ? [0, 0, 0.14, 0.16, 0.84, 0.86, 1, 1] : [0, 0, 1, 1];
@@ -343,7 +343,7 @@ function pond(d: Draft, r: number, rng: Random): void {
     d.barrier(Math.cos(a) * at, Math.sin(a) * at, a, 0.18, r * 0.4, 0, 0.31, true);
   }
   const wet = r - 0.37;
-  water(d, 0, 0.2, 0, wet, sides, d.by(5, 2, 1, 1), 0.2);
+  water(d, 0, 0.2, 0, wet, sides, d.by(2, 1, 1, 1), 0.2);
   // Flat stones lead through the water in a soft bend.
   const count = Math.max(3, Math.round((wet * 2) / 0.78));
   for (let k = 0; k < count; k++) {
@@ -462,7 +462,7 @@ function teaHouse(d: Draft, r: number, rng: Random): void {
     drawLeaf(
       d,
       leaf,
-      d.by(3, 1, 1, 1),
+      d.by(2, 1, 1, 1),
       d.by(4, 2, 1, 1),
       0.035,
       () => d.use('solar', [1, 1.05, 1.08], 0.08, 0.5),
