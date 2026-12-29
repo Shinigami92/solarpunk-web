@@ -6,7 +6,7 @@ const CONTROLS = [
   ['Space', 'Jump, glide in the air, rise in the water'],
   ['E', 'Use'],
   ['B', 'Bicycle'],
-  ['Q', 'Sense seeds, once the solar array runs'],
+  ['Q', 'Light to the next goal, later also to seeds'],
   ['H', 'A hint, wherever there is a riddle'],
   ['M', 'Map'],
   ['K', 'Skill tree'],

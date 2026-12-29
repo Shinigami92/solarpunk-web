@@ -93,6 +93,9 @@ import { FixedStepper } from './loop.ts';
 import { bodyOf, Neighbourhood } from './wishes.ts';
 import { Hall, keeperLine } from '../gameplay/hall.ts';
 import { HallView as LilyView } from '../rendering/hall/view.ts';
+import { Lead } from '../gameplay/lead.ts';
+import { LeadLight } from '../rendering/lead-light.ts';
+import { Ways } from '../world/life/ways.ts';
 
 declare global {
   interface Window {
@@ -296,7 +299,16 @@ export async function createGame(
       const now = performance.now();
       if (now - missedAt < 20000) return;
       missedAt = now;
-      toast('You sense nothing yet', 'Wake the solar array first. Its light finds seeds for you.');
+      if (aim) {
+        toast(
+          'Follow the light',
+          'It runs to your next goal. Once the solar array is awake, it finds seeds too.',
+        );
+      } else
+        toast(
+          'You sense nothing yet',
+          'Wake the solar array first. Its light finds seeds for you.',
+        );
     },
     needSeed: () => {
       sound.audio.needSeed();
@@ -602,6 +614,11 @@ export async function createGame(
   const lily = new Hall(city.plan.height.sample(0, 0));
   const lilyView = new LilyView(city.plan.height.sample(0, 0), goals, bloom, atmosphere.dusk);
   scene.add(lilyView.group);
+  /** The place that the compass points at, and the light that runs there. */
+  let aim: { x: number; y: number; z: number } | undefined;
+  const lead = new Lead(new Ways(city.plan), city.plan);
+  const leadLight = new LeadLight();
+  scene.add(leadLight.group);
   life.birds.onScare = (place, count) => sound.audio.flutter(place, count);
   // Nobody walks through what carries the levers and wheels of the riddles.
   const solid = (id: SiteId, places: readonly { x: number; z: number }[], radius: number): void => {
@@ -1067,6 +1084,7 @@ export async function createGame(
     const { lessons } = director;
     const wish = cistern.inside || !lessons.finished ? undefined : wishes.task;
     const goal = cistern.inside ? undefined : wish ? wish.goal : director.goal;
+    aim = goal;
     const { x: px, y: py, z: pz } = player.position;
     // One goal is enough while the player learns.
     const hints: { kind: string; x: number; z: number; distance: number }[] = [
@@ -1361,6 +1379,20 @@ export async function createGame(
       neighbourhood.step(CONFIG.loop.step, body);
       if (intent.hint) wishes.task?.help?.(body);
       if (intent.interact && wishes.task?.use?.()) continue;
+      const { x: vx, z: vz } = player.velocity;
+      const onFoot = (player.mode === 'walk' || player.mode === 'ride') && !player.cabin?.inside;
+      if (
+        lead.step(
+          CONFIG.loop.step,
+          player.position,
+          Math.hypot(vx, vz),
+          aim,
+          intent.sense,
+          onFoot && player.grounded,
+        ) &&
+        !director.progress.has('sense')
+      )
+        sound.audio.sense();
       const visit = lily.step(CONFIG.loop.step, player.position, input.yaw);
       if (visit === 'first')
         toast('The hall of the lily', 'The whole city, as it is at this moment.');
@@ -1405,6 +1437,7 @@ export async function createGame(
     drops.update(step);
     motion.update(player, Math.min(delta / 1000, 0.1), rig.reducedMotion);
     moves.update(player, camera, running ? Math.min(delta / 1000, 0.1) : 0);
+    leadLight.update(step, player.position, lead.way, lead.shines && !photo.on);
     if (player.mode === 'glide' && director.progress.skills.has('eyes')) {
       effects.sense.value = Math.max(effects.sense.value, 0.8);
     }
@@ -1706,6 +1739,7 @@ export async function createGame(
       gridPower.value = power = talks = 0;
       wishes.stop();
       lily.stop();
+      lead.stop();
       passenger = false;
       sound.audio.setSites(0);
       effects.showSeeds();

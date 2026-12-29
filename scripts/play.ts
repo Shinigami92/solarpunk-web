@@ -119,16 +119,14 @@ for (const [i, { x, z, link }] of mirrors.entries()) {
   await frames(6);
 }
 await shot('3b-light-garden');
-await page.keyboard.press('Escape');
-await page
-  .getByRole('button', { name: /Wider wings|◆/ })
-  .first()
-  .click();
-check(
-  'a light garden gives a crystal, and it buys a skill',
-  (await page.locator('.skill--taken').count()) === 1,
-);
-await page.getByRole('button', { name: 'Continue' }).click();
+await page.keyboard.press('KeyK');
+await page.getByRole('button', { name: /^Long wings/ }).click();
+// The first click chooses a bud, unless it is chosen already. The next one learns.
+const learned = page.getByRole('button', { name: 'Long wings, learned' });
+if (!(await learned.isVisible())) await page.getByRole('button', { name: /^Learn for/ }).click();
+check('a light garden gives a crystal, and it buys a skill', await learned.isVisible());
+await shot('3c-skills');
+await page.keyboard.press('KeyK');
 
 // Each mirror also turns the one before it, so the last one comes first.
 for (const [mirror, turns] of [
