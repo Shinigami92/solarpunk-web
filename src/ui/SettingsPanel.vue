@@ -25,6 +25,14 @@ const reload = computed(() => needsReload(loaded, qualityOf(values.value)));
       Shadows, textures, residents and light effects follow when you reload the page.
     </p>
     <label>
+      Frames per second
+      <select v-model.number="values.maxFps">
+        <option :value="0">No limit</option>
+        <option :value="60">At most 60</option>
+        <option :value="30">At most 30</option>
+      </select>
+    </label>
+    <label>
       Time of day
       <select v-model="values.time">
         <option value="story">Follows the story</option>

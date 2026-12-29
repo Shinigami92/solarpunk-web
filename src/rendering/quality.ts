@@ -93,20 +93,23 @@ const STEPS = [
 ] as const;
 /** Seconds that are judged together. */
 const WINDOW = 3;
-/** Fewer pictures a second than this are too few. */
-const TARGET = 54;
-/** Milliseconds. Below this, the graphics chip isn't the one that is late. */
-const BUSY = 11;
+/** Fewer pictures than this share of what is wanted are too few. */
+const TARGET = 0.9;
+/** Share of the time for one picture. Below this, the graphics chip isn't the one that is late. */
+const BUSY = 0.66;
 /** Seconds without trouble before a step back up is tried, and the longest wait after failures. */
 const CALM = 20;
 const LONGEST = 320;
 
 /**
- * Makes the picture a little coarser when the graphics chip can't keep up with 60 pictures a second.
+ * Makes the picture a little coarser when the graphics chip can't keep up with 60 pictures a second,
+ * or with the limit that the player has set.
  * It looks at pictures that really come late: a chip that has time to spare lowers its clock, so its
  * working time alone says little.
  */
 export class ResolutionGuard {
+  /** Pictures a second that the player wants. */
+  rate = 60;
   private step = 0;
   private time = 0;
   private frames = 0;
@@ -142,7 +145,8 @@ export class ResolutionGuard {
     if (this.time < WINDOW) return false;
     const { step, time, frames, work } = this;
     this.time = this.frames = this.work = 0;
-    if (frames / time < TARGET && work / frames > BUSY) {
+    const { rate } = this;
+    if (frames / time < rate * TARGET && work / frames > (1000 / rate) * BUSY) {
       this.calm = 0;
       // The last step up was too much. The next try comes later.
       if (this.tried < CALM) this.wait = Math.min(LONGEST, this.wait * 2);

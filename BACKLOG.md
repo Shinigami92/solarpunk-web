@@ -14,7 +14,7 @@ Feedback from four players of the live game on 27 and 28 December 2026, sorted b
 - **Rest of the guidance in the world.** Signposts point to sites and districts and carry the names of their streets, and light on the ground runs to the next goal. Still open: symbols, and names at the borders of districts.
 - **Rest of the quick travel.** The map takes the player to every restored site and every stone flower that blooms. Squares, lifts and sky gardens can't be chosen yet. Think about what is left for the tram stops, which only offer the districts.
 - **Rest of the swimming.** Diving works, with fish, weeds and sun drops on the bed. Missing: something to discover below the sea in front of the beach.
-- **Rest of the graphics settings.** "Custom" offers resolution, shadows, textures, grass, plants, residents and light effects, and the frame rate can be shown. Missing: a limit for the frame rate, and shadows, textures, residents and effects that change without a reload.
+- **Rest of the graphics settings.** "Custom" offers resolution, shadows, textures, grass, plants, residents and light effects, and the frame rate can be shown. A limit of 60 or 30 pictures a second saves battery. Missing: shadows, textures, residents and effects that change without a reload.
 - **Turbines with a task of their own.** The wind site wakes the turbines on the hills one after another now, and the message says why. Each of them could get its own short task instead, if all of them can be reached.
 
 ## Later: large items that need a plan

@@ -185,6 +185,8 @@ export interface Settings {
   /** Draws fewer pixels for a while when the graphics chip can't keep up. */
   autoResolution: boolean;
   showFps: boolean;
+  /** Most pictures a second, 0 is as many as the screen shows. */
+  maxFps: number;
   reducedMotion: boolean;
   /** `story` moves towards evening with every site, `cycle` lets day and night take turns. */
   time: 'story' | 'cycle' | 'day' | 'evening';

@@ -55,6 +55,15 @@ describe('ResolutionGuard', () => {
   it('does nothing without measurements', () => {
     expect(run(new ResolutionGuard(), null, 20)).toBe(0);
   });
+
+  it('is content with the limit that the player has set', () => {
+    const guard = new ResolutionGuard();
+    guard.rate = 30;
+    for (let i = 0; i < 30 * 12; i++) guard.update(20, 1 / 30);
+    expect(guard.scale).toBe(1);
+    for (let i = 0; i < 20 * 12; i++) guard.update(40, 1 / 20);
+    expect(guard.scale).toBeLessThan(1);
+  });
 });
 
 describe('custom quality', () => {

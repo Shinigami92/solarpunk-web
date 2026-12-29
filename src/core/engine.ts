@@ -1306,9 +1306,17 @@ export async function createGame(
     publishStats(now);
   };
 
+  /** Limit of the player for pictures a second, and when the next one may come. */
+  let maxFps = 0;
+  let due = 0;
   const frame = (): void => {
     if (lost) return;
     const now = performance.now();
+    if (maxFps > 0) {
+      // The screen may be a little early.
+      if (now < due - 2) return;
+      due = Math.max(due, now - 2) + 1000 / maxFps;
+    }
     const delta = now - last;
     last = now;
     frames++;
@@ -1678,6 +1686,8 @@ export async function createGame(
       ({ time } = settings);
       sound.audio.setVolume(volume);
       sound.audio.setMusic(music);
+      ({ maxFps } = settings);
+      guard.rate = maxFps > 0 ? Math.min(60, maxFps) : 60;
       const next = qualityOf(settings);
       if (
         JSON.stringify(next) !== JSON.stringify(preset) ||
