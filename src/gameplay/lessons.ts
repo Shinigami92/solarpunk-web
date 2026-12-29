@@ -136,14 +136,15 @@ export const LESSONS: readonly Lesson[] = [
     title: 'Dive',
     text: 'You fly where you look. Look down until the wind roars.',
     keys: ['look'],
-    progress: ({ speed }) => (speed - 14) / 8,
+    // A ring on the way teaches the same.
+    progress: ({ speed, rings }) => (rings > 0 ? 1 : (speed - 14) / 8),
   },
   {
     id: 'climb',
     title: 'Climb',
     text: 'Now look up. The speed carries you higher.',
     keys: ['look'],
-    progress: ({ rose }) => rose / 4,
+    progress: ({ rose, rings }) => (rings > 0 ? 1 : rose / 4),
   },
   {
     id: 'ring',

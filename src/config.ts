@@ -67,6 +67,8 @@ export const CONFIG = {
     sink: 1.1,
     /** The wing keeps about this speed for whoever just looks ahead. */
     cruise: 9.5,
+    /** Seconds after opening in which the same key doesn't fold it again. */
+    sure: 0.7,
     turn: 1.9,
     /** Upward speed, seconds and forward speed of the gust over blooming ground. */
     gust: { rise: 14.5, time: 1.15, speed: 15 },

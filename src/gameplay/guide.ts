@@ -63,6 +63,9 @@ const PUZZLES: Record<SiteId, Objective> = {
   },
 };
 
+/** Names of the sites, for the map. */
+export const siteName = (site: SiteId): string => PUZZLES[site].title;
+
 const WATER_HELP: readonly Objective[] = [
   {
     title: 'What stays behind',
@@ -176,10 +179,11 @@ export function objective(state: GuideState): Objective | undefined {
       goal: state.liftReady ? 'lift' : state.carried > 0 ? 'heart' : 'seed',
     };
   }
-  if (state.rings < 3) {
+  // Whoever has found a riddle to like doesn't need to fly first.
+  if (state.rings < 3 && state.riddles === 0 && state.sites.size === 0) {
     return {
       title: 'Ride the light rings',
-      text: 'Jump from the roof and glide through the rings. Each one wakes the streets below.',
+      text: `Jump from the roof and glide through the rings, ${state.rings} of 3 so far. Each one wakes the streets below.`,
       goal: 'ring',
     };
   }
@@ -189,7 +193,7 @@ export function objective(state: GuideState): Objective | undefined {
       text: 'Press K and let your skill tree grow: new moves for you, your wing and your bicycle.',
     };
   }
-  if (state.riddles === 0) {
+  if (state.riddles === 0 && state.sites.size < 3) {
     return {
       title: 'Riddles of light',
       text: 'Three light gardens wait in the city, blue on the map. Each solved riddle gives you a crystal.',

@@ -1,5 +1,6 @@
 import type { MapPainter, MapView } from './bridge.ts';
 import type { Director } from '../gameplay/director.ts';
+import { siteName } from '../gameplay/guide.ts';
 import { DISTRICTS, HALF, SITES } from '../world/plan/layout.ts';
 import { toCity } from '../world/plan/crossings.ts';
 import type { CityPlan } from '../world/plan/plan.ts';
@@ -325,6 +326,18 @@ function drawCity(
     const y = atZ(z) - reach * scale * 0.42;
     context.strokeText(label, atX(x), y);
     context.fillText(label, atX(x), y);
+  }
+  // Places with a riddle have a smaller name below their sign.
+  context.font = `600 ${11.5 * unit}px 'Avenir Next', 'Century Gothic', 'Segoe UI', sans-serif`;
+  context.lineWidth = 3 * unit;
+  const named = [
+    ...SITES.map(({ id, x, z }) => ({ name: siteName(id), x, z, done: progress.sites.has(id) })),
+    ...director.gardens.list.map(({ spec, done }) => ({ ...spec, done })),
+  ];
+  for (const { name, x, z, done } of named) {
+    context.fillStyle = done ? '#b6f2d6' : '#ffe3ad';
+    context.strokeText(name, atX(x), atZ(z) + 22 * unit);
+    context.fillText(name, atX(x), atZ(z) + 22 * unit);
   }
 
   if (goal) {

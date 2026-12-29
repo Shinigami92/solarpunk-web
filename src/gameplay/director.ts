@@ -767,6 +767,8 @@ export class Director {
       if (distance > USE_RADIUS || Math.abs(control.y - y) > 3) continue;
       // Where several stand close together, the one in view counts more than the nearest one.
       const facing = -(dx * Math.sin(yaw) + dz * Math.cos(yaw)) / Math.max(distance, 0.3);
+      // Nobody means a lever behind their back.
+      if (facing < -0.25 && distance > 1) continue;
       const order = distance - facing * 1.6;
       if (order >= rank) continue;
       const prompt = this.describe(control);
@@ -1232,6 +1234,13 @@ export class Director {
       return best ? [best] : [];
     };
     const { progress, goals } = this;
+    const sites = SITES.filter(({ id }) => !progress.sites.has(id))
+      .map((site) => {
+        const place = (site.id === 'garden' && this.nextBlossom) || site;
+        const distance = Math.hypot(place.x - x, place.z - z);
+        return { kind: site.id, x: place.x, z: place.z, distance };
+      })
+      .toSorted((a, b) => a.distance - b.distance);
     return [
       ...nearest(
         'seed',
@@ -1254,15 +1263,8 @@ export class Director {
             this.gardens.list.filter(({ done }) => !done).map(({ spec }) => spec),
           )
         : []),
-      ...SITES.filter(({ id }) => !progress.sites.has(id)).map((site) => {
-        const place = (site.id === 'garden' && this.nextBlossom) || site;
-        return {
-          kind: site.id,
-          x: place.x,
-          z: place.z,
-          distance: Math.hypot(place.x - x, place.z - z),
-        };
-      }),
+      // Two are enough to choose from, until the player knows what a site is.
+      ...(progress.sites.size === 0 ? sites.slice(0, 2) : sites),
     ];
   }
 }

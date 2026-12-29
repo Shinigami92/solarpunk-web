@@ -116,6 +116,8 @@ export class Player {
   private sinceGround = 0;
   private sinceJump = Infinity;
   private airTime = 0;
+  /** Seconds since the wing has opened. */
+  private opened = 0;
   private stride = 0;
   private safeTimer = 0;
   private swimTime = 0;
@@ -713,11 +715,14 @@ export class Player {
       this.events.gust?.();
     }
     this.gustReady = false;
+    this.opened = 0;
     this.setMode('glide');
   }
 
   private stepGlide(delta: number, intent: Intent, yaw: number, pitch: number): void {
-    if (intent.jump) {
+    this.opened += delta;
+    // Whoever presses the key twice to be sure should not fold the wing again.
+    if (intent.jump && this.opened > glide.sure) {
       this.sinceJump = Infinity;
       this.setMode('walk');
       return;

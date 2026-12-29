@@ -386,6 +386,10 @@ const share = (value: number, of: number): string => `${(value / of) * 100}%`;
           <i v-if="offerOf(id) !== 'taken'">{{ cost }}◆</i>
         </span>
       </button>
+      <p class="tree-note">
+        {{ total }} crystals can be found, and all skills cost
+        {{ costOf(SKILLS.map(({ id }) => id)) }}. Choose what you like. Pruning gives them back.
+      </p>
     </section>
 
     <aside class="tree-info">

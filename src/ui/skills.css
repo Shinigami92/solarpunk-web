@@ -526,6 +526,16 @@
 .tree-sources li.done {
   color: var(--mint);
 }
+.tree-screen .tree-note {
+  position: absolute;
+  bottom: 1.2rem;
+  left: 1.4rem;
+  max-width: 13.5rem;
+  margin: 0;
+  font-size: 0.86rem;
+  line-height: 1.4;
+  opacity: 0.8;
+}
 .tree-info footer {
   margin-top: auto;
 }

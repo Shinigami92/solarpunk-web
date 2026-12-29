@@ -212,9 +212,13 @@ describe('director', () => {
 
   it('always has a goal for the compass', () => {
     const { director } = setup();
-    expect(director.hints().map(({ kind }) => kind)).toEqual(
-      expect.arrayContaining(['seed', 'solar', 'wind', 'garden', 'water', 'tram']),
-    );
+    const kinds = (): string[] => director.hints().map(({ kind }) => kind);
+    const sites = new Set(['solar', 'wind', 'garden', 'water', 'tram']);
+    expect(kinds()).toContain('seed');
+    // Two at first, and all that are left for somebody who knows them.
+    expect(kinds().filter((kind) => sites.has(kind))).toHaveLength(2);
+    director.progress.sites.add('tram');
+    expect(kinds()).toEqual(expect.arrayContaining(['solar', 'wind', 'garden', 'water']));
   });
 
   it('lets the player climb blooming walls after the garden is restored', () => {
