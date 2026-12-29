@@ -54,9 +54,10 @@ function meets(
   return { at: nearest, back };
 }
 
+const plan = createPlan();
+
 describe('street furniture', () => {
   it('shows no holes where only the back of a surface would be seen', () => {
-    const plan = createPlan();
     const rng = new Random(91);
     const kinds = new Map<string, (typeof plan.furniture)[number][]>();
     for (const item of plan.furniture) {
@@ -108,7 +109,6 @@ describe('street furniture', () => {
 
 describe('sites', () => {
   it('show no holes to players who stand in front of the machines', () => {
-    const plan = createPlan();
     const rng = new Random(5);
     const seen = new Set<string>();
     const open: string[] = [];

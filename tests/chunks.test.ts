@@ -16,6 +16,8 @@ import { SurfaceBuilder, surfaceId } from '../src/world/surface.ts';
 import type { PlantPlacement } from '../src/world/vegetation/kinds.ts';
 import { unpackPlants } from '../src/world/vegetation/packing.ts';
 
+const plan = createPlan();
+
 describe('chunks', () => {
   it('covers the terrain with whole chunks', () => {
     expect(Number.isInteger(CHUNK_COUNT)).toBe(true);
@@ -32,7 +34,6 @@ describe('chunks', () => {
   });
 
   it('builds valid geometry in every level of detail', () => {
-    const plan = createPlan();
     const key = chunkKey(chunkIndex(0), chunkIndex(0));
     const sizes = Array.from({ length: LOD_COUNT }, (_, lod) => {
       const { terrain, structures } = buildChunk(plan, key, lod);
@@ -51,7 +52,6 @@ describe('chunks', () => {
   });
 
   it('delivers the plants in the planters and beds of every square', () => {
-    const plan = createPlan();
     const name = ({ kind, x, y, z }: PlantPlacement): string =>
       [kind, ...[x, y, z].map(Math.fround)].join(' ');
     for (const { id, x, z } of DISTRICTS) {
@@ -67,7 +67,6 @@ describe('chunks', () => {
   });
 
   it('show water only in round pools, never behind a window', () => {
-    const plan = createPlan();
     const pane = surfaceId('window');
     let pools = 0;
     for (const { x, z } of DISTRICTS)

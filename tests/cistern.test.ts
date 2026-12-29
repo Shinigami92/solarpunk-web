@@ -227,6 +227,8 @@ describe('the hall', () => {
   };
 
   it('lets nobody into a column, a stone or a wall', () => {
+    let out = 0;
+    let gap = Infinity;
     for (let k = 0; k < 48; k++) {
       const a = (k / 48) * Math.PI * 2;
       const feet = { x: LIFT.x + 3, y: 0, z: 0 };
@@ -237,11 +239,13 @@ describe('the hall', () => {
         feet.x = spot.x;
         feet.z = spot.z;
         feet.y = standAt(feet.x, feet.z);
-        expect(Math.max(Math.abs(feet.x), Math.abs(feet.z))).toBeLessThan(HALF - BODY);
+        out = Math.max(out, Math.abs(feet.x), Math.abs(feet.z));
         for (const { x, z, r } of OBSTACLES)
-          expect(Math.hypot(x - feet.x, z - feet.z)).toBeGreaterThan(r + BODY - 0.06);
+          gap = Math.min(gap, Math.hypot(x - feet.x, z - feet.z) - r);
       }
     }
+    expect(out).toBeLessThan(HALF - BODY);
+    expect(gap).toBeGreaterThan(BODY - 0.06);
   });
 
   it('has a free way from the lift to every stone and to the pictures', () => {

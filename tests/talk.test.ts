@@ -20,6 +20,7 @@ const state: TalkState = {
   finale: false,
 };
 
+const plan = createPlan();
 const said = (from: TalkState): Set<string> =>
   new Set(Array.from({ length: 400 }, (_, i) => answer(from, (i % 20) / 20, i)));
 
@@ -61,7 +62,6 @@ describe('talking to residents', () => {
   });
 
   it('puts somebody behind the counter of every stall', () => {
-    const plan = createPlan();
     const { residents } = new Crowd(plan, new Actors(), 1);
     const stalls = plan.furniture.filter(({ kind }) => kind === 'stall');
     const sellers = residents.filter(({ sells }) => sells);
@@ -79,7 +79,7 @@ describe('talking to residents', () => {
   });
 
   it('makes a walker stop and turn, and go on afterwards', () => {
-    const crowd = new Crowd(createPlan(), new Actors(), 1);
+    const crowd = new Crowd(plan, new Actors(), 1);
     const camera = { x: 0, y: 2, z: 0 };
     const far = { x: 5000, y: 0, z: 5000 };
     for (let i = 0; i < 30; i++) crowd.update(camera, far, FRAME, () => 1);

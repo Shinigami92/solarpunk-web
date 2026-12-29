@@ -103,6 +103,8 @@ await lesson('fly', async () => {
   else if (mode !== 'glide') await rest(100);
 });
 await lesson('dive', () => face(-0.7));
+// The picture of the next lesson takes a moment, and the ground comes closer.
+await face(0.45);
 await lesson('climb', () => face(0.45));
 await page.screenshot({ path: '.screenshots/lesson-ring.png' });
 console.log(problems.length === 0 ? 'ok  ' : 'FAIL', 'no console problems');

@@ -60,7 +60,8 @@ describe('tower lifts', () => {
     const trapped: string[] = [];
     for (const { foot, roof } of lifts) {
       let ways = 0;
-      for (let i = 0; i < 24; i++) {
+      // Two ways are enough, so the rest needs no test.
+      for (let i = 0; i < 24 && ways < 2; i++) {
         const yaw = (i / 24) * Math.PI * 2;
         const player = new Player(physics);
         player.teleport(roof.x, roof.y + 0.1, roof.z);
