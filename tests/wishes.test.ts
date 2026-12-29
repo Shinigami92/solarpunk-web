@@ -191,7 +191,11 @@ describe('neighbours with a wish', () => {
     expect(wild.log).toContain('spill');
     expect(wild.log.at(-1)).toBe('Too little is left');
 
+    // The soup stays warm for somebody who still reads.
     const slow = begin('oskar');
+    slow.step({}, 200);
+    expect(slow.wishes.task).toBeInstanceOf(Soup);
+    slow.step({ x: slow.body.x + 4 });
     slow.step({}, 200);
     expect(slow.log.at(-1)).toBe('The soup is cold');
   });

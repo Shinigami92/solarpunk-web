@@ -97,6 +97,22 @@ describe('player', () => {
     wall.setTranslation({ x, y: -500, z });
   });
 
+  it('glides far for somebody who just looks ahead, and stalls when it looks up', () => {
+    const glide = (pitch: number): { way: number; drop: number } => {
+      const player = spawn(-400, 200, 700);
+      for (let i = 0; i < 20; i++) player.step(STEP, intent(), 0, pitch);
+      player.step(STEP, intent({ jump: true }), 0, pitch);
+      const { x, y, z } = player.position;
+      for (let i = 0; i < 16 * 60; i++) player.step(STEP, intent(), 0, pitch);
+      const { position } = player;
+      return { way: Math.hypot(position.x - x, position.z - z), drop: y - position.y };
+    };
+    const level = glide(0);
+    expect(level.way).toBeGreaterThan(110);
+    expect(level.drop).toBeLessThan(20);
+    expect(glide(0.5).drop).toBeGreaterThan(50);
+  });
+
   it('rides faster than it runs', () => {
     expect(fastest(false)).toBeCloseTo(7.6, 0);
     expect(fastest(true)).toBeGreaterThan(11);

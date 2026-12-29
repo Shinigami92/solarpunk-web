@@ -160,6 +160,34 @@ function isInWall({ sim, player, ride }: World): boolean {
 }
 
 describe('stations', () => {
+  it('drives past somebody who waits at the edge of the platform', () => {
+    const late: string[] = [];
+    // At the ends, trams arrive from the other side.
+    const middle = stations.filter(({ index, line }) => index > 0 && index < line.length - 1);
+    for (const station of middle.slice(0, 8)) {
+      const world = new World();
+      for (const b of [-13, 0, 13]) {
+        const tram = world.bring(station);
+        tram.at = station.stop + (station.direction > 0 ? -50 : 50);
+        Object.assign(tram, {
+          direction: station.direction,
+          wait: 0,
+          doors: 0,
+          target: station.stop,
+        });
+        world.stand(station, along(station.edge, b) - 0.35, b);
+        // Another tram may stand at the stop, but nobody on the platform is in the way.
+        let stopped = false;
+        for (let i = 0; i < 60 * 15 && tram.wait === 0; i++) {
+          world.step(IDLE);
+          stopped ||= i > 180 && tram.blocked === true && tram.speed < 0.3;
+        }
+        if (stopped) late.push(`${station.name} ${b}`);
+      }
+    }
+    expect(late).toEqual([]);
+  });
+
   it('are at every place where a tram halts, on both sides of the way', () => {
     const { tracks } = new Trams(plan);
     const stops = tracks.reduce((sum, track) => sum + track.stops.length, 0);

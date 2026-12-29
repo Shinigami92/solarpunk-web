@@ -1,7 +1,7 @@
 import { CONFIG } from '../config.ts';
 import type { Gear } from '../gameplay/lessons.ts';
 import type { SkillId } from '../gameplay/skills.ts';
-import { clamp, lerp } from '../world/random.ts';
+import { clamp, lerp, smoothstep } from '../world/random.ts';
 import type { Intent } from './input.ts';
 import { findEdge, MOVES, PetalWhirl, throwSpeed, VineRide, type Move } from './moves.ts';
 import { BODY, type Physics } from './physics.ts';
@@ -736,6 +736,9 @@ export class Player {
     this.speed -= Math.sin(dive) * (this.folded ? falcon.pull : glide.lift) * delta;
     this.speed -= this.speed * this.speed * glide.drag * this.gift('wings', 0.8) * drag * delta;
     if (intent.moveZ > 0) this.speed += 1.4 * delta * intent.moveZ;
+    // Nobody who looks at the horizon should fall out of the sky. Only looking up costs speed.
+    if (intent.moveZ >= 0 && this.speed < glide.cruise)
+      this.speed += (glide.cruise - this.speed) * (1 - smoothstep(0.04, 0.2, pitch)) * delta;
     if (intent.moveZ < 0) this.speed += 7 * delta * intent.moveZ;
     this.sinceBoost += delta;
     const usual = glide.max * (this.sinceBoost < 2 ? 1.15 : 1);

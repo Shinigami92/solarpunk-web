@@ -461,6 +461,10 @@ export class Ride {
     this.patience = 0;
     // It is just about to leave. The next one is on its way as soon as this one is gone.
     if (metres < 1) return;
+    if (tram.blocked && tram.speed < 0.3) {
+      this.prompt = 'Step back from the rails, so that the tram can reach its stop.';
+      return;
+    }
     const metresText = Math.max(10, Math.round(metres / 10) * 10);
     this.prompt = `Tram to ${station.towards}, ${metresText} m away`;
   }

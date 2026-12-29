@@ -65,6 +65,8 @@ export const CONFIG = {
     lift: 11,
     drag: 0.0085,
     sink: 1.1,
+    /** The wing keeps about this speed for whoever just looks ahead. */
+    cruise: 9.5,
     turn: 1.9,
     /** Upward speed, seconds and forward speed of the gust over blooming ground. */
     gust: { rise: 14.5, time: 1.15, speed: 15 },

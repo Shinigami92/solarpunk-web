@@ -65,6 +65,8 @@ export interface Tram {
   /** Seconds until the departure, or 0 on the way. */
   wait: number;
   target: number;
+  /** The player stands in the way. */
+  blocked?: boolean;
   /** How far the doors are open, from 0 to 1. */
   doors: number;
   /** Which doors: 1 on the side of +x of the sections, or -1. */
@@ -563,7 +565,9 @@ export class Trams {
       this.probe,
     );
     const aside = Math.abs((x - there.x) * there.dz - (z - there.z) * there.dx);
-    return aside < TRAM_WIDTH / 2 + width ? ahead - 2 : Infinity;
+    // Whoever waits at the edge of a platform is not in the way.
+    const room = y - there.y > 0.12 ? Math.min(width, 0.3) : width;
+    return aside < TRAM_WIDTH / 2 + room ? ahead - 2 : Infinity;
   }
 
   /** Free way up to the next tram, or to the turnout at the end while another one is there. */
@@ -646,6 +650,7 @@ export class Trams {
     const free =
       tram === this.rider ? Infinity : this.clearTo(tram, player.x, player.y, player.z, 0.9);
     const blocked = free < Infinity;
+    tram.blocked = blocked;
     if (blocked) space = Math.min(space, free - 3.5);
     space = Math.max(0, space);
     // The last metre is soft, so that nobody falls over.

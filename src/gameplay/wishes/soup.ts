@@ -9,7 +9,9 @@ const LOSS = 170;
 /** Less than this is no soup any more. */
 const LEAST = 50;
 /** Metres per second that the way needs at least. Walking is a little too slow. */
-const PACE = 5.1;
+const PACE = 4.8;
+/** Metres from the kitchen after which the soup begins to cool. Until then there is time to read. */
+const DOOR = 2.5;
 
 /** Bring a bowl through the streets while it is hot, but not so fast that it spills. */
 export class Soup implements Task {
@@ -24,6 +26,8 @@ export class Soup implements Task {
   private speedZ = 0;
   private before: Body | undefined;
   private lost = 0;
+  private start: Spot | undefined;
+  private going = false;
 
   constructor(goal: Spot, length: number, stage: Stage) {
     this.goal = goal;
@@ -32,7 +36,9 @@ export class Soup implements Task {
   }
 
   get text(): string {
-    return 'Ilse waits at the golden mark. Be quick, but start, turn and brake gently, and do not jump.';
+    if (!this.going)
+      return 'Ilse waits at the golden mark. Run, or take your bicycle. The time starts when you leave.';
+    return 'Be quick, but start, turn and brake gently, and do not jump.';
   }
 
   get state(): string {
@@ -42,7 +48,9 @@ export class Soup implements Task {
   step(delta: number, body: Body): Result {
     const { before } = this;
     this.before = { ...body };
-    this.left -= delta;
+    this.start ??= { x: body.x, y: body.y, z: body.z };
+    this.going ||= far(this.start, body) > DOOR;
+    if (this.going) this.left -= delta;
     if (before) {
       // The start and the end of a jump, but not the steps of stairs
       const change = Math.max(0, body.vy - before.vy);

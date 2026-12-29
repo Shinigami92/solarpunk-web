@@ -269,6 +269,8 @@ export async function createGame(
   let missedAt = -Infinity;
   /** Letters wait until the messages about the same event are gone. */
   const letters: { letter: Letter; wait: number }[] = [];
+  /** Seconds in which no letter arrives, because something else can be read. */
+  let hush = 0;
   player.teleport(START.x, city.plan.height.sample(START.x, START.z) + 0.1, START.z);
   input.yaw = START.yaw;
   input.pitch = -0.06;
@@ -451,6 +453,7 @@ export async function createGame(
       motion.spark(x, y + 1.3, z, 0x9fe8ff, first ? 1.8 : 1);
       sound.audio.move('crystal');
       events.emit('crystal', { title, crystals, first });
+      hush = first ? 14 : 8;
     },
     thrown: (flight) => {
       moves.throw(flight);
@@ -1398,8 +1401,9 @@ export async function createGame(
   };
 
   const deliverLetters = (step: number): void => {
-    // Nobody reads in the air.
-    const calm = player.grounded || player.cabin?.inside;
+    hush = Math.max(0, hush - step);
+    // Nobody reads in the air, or next to other news.
+    const calm = hush === 0 && (player.grounded || player.cabin?.inside);
     if (calm && letters[0] && (letters[0].wait -= step) <= 0) {
       const { id, title, text, where } = letters.shift()!.letter;
       if (letters[0]) letters[0].wait = readingTime({ text });
