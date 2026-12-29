@@ -241,3 +241,6 @@ Until 09:00, same rules as before. `BACKLOG.md` lists the result under "Done on 
 - **The occlusion node** of three.js sets itself up again for every material that reads it. `setUpOnce` stops that.
 - **Skills never decide whether something is possible.** All 20 cost more crystals than the city gives, so there is a real choice, and pruning is free.
 - **The voices** can't be judged by a machine. A spectrogram shows vowels and consonants like those of speech, but nobody has listened to them.
+- **Trams** brake for whoever is close to the rails, and somebody at the edge of a platform had counted as well. Whoever stands higher than the rails now only counts within 0.3 m.
+- **The wing** stalled for whoever looked straight ahead (3.6 m/s and falling). It now keeps about 9.5 m/s unless the player looks up.
+- The work ended at 06:40 because the usage limit was nearly reached.

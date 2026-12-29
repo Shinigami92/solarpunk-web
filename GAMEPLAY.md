@@ -78,13 +78,17 @@ At every riddle the hint key (H) gives one thought after another, and after the 
 
 The key K opens a living plant with 20 skills that branch and join. Some make things better (longer wings, faster wheels), eleven are **new moves**: the wheel leap, the dolphin leap out of the water, the falcon dive, a whirl of petals in the middle of a flight, lily pads below running feet, a vine that pulls up to an edge, seeds that are thrown, flowers that catapult, a whistle for drones, neighbours who give their sun drops, and eyes that see seeds from the air.
 
-Light crystals pay for them. They come from the gardens of light (12), the five sites (5), ring trails (1, 4 and 8), postcards (5, 10 and 15), wishes (2, 4 and 7), the cistern and the whole city in bloom. All skills cost 42 crystals and 28 can be earned, so everybody grows another tree. Giving a skill back is free, and nothing in the city needs one.
+Light crystals pay for them. They come from the gardens of light (12), the five sites (5), ring trails (1, 4 and 8), postcards (5, 10 and 15), wishes (2, 4 and 7), the cistern, the living roots and the whole city in bloom. All skills cost 42 crystals and 29 can be earned, so everybody grows another tree. Giving a skill back is free, and nothing in the city needs one.
 
 ## The hall of the lily
 
 The foot of the Solar Lily in the middle of the city is a glass hall with three doors. On its table stands the whole city as a model, built from the same houses, hills and trees. It sleeps and wakes with the city: what blooms outside gets its colours inside, windows light up at dusk, and small trams and airships move where the real ones are. The five sites are diamonds, amber until they run, and a beam of light stands at the next goal.
 
 Whoever touches the rim of the table (E) sees a golden spark at every place where a seed is still hidden, for 18 seconds. A shelf keeps one jar for each seed, and the jars of found ones glow. Mira looks after the model and tells what is left.
+
+## The living roots
+
+Once the rooftop garden runs, a round plate in the hall of the lily sinks to a lake between the roots, far below the city. The player carries a light over roots that lie between small islands. Every root may be used only once, some carry the light in one direction only, and all of them have to bloom. A plan at the edge of the screen shows what is left, and the light can be let go at any time to try again. There are eight levels: the first four give a crystal, each further one a seed.
 
 ## The old cistern
 

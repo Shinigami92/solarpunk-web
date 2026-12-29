@@ -64,7 +64,7 @@ const rootSource = (solved: number): CrystalSource => ({
   text:
     solved >= MAIN_ROOTS
       ? 'The Lily drinks from the deep again.'
-      : `Let ${MAIN_ROOTS} levels of living roots bloom, far below the hall of the Lily. ${solved} so far.`,
+      : `Let ${MAIN_ROOTS} levels bloom, far below the Lily. ${solved} so far.`,
   got: solved >= MAIN_ROOTS ? 1 : 0,
   of: 1,
 });

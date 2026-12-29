@@ -48,7 +48,10 @@ import { DOME_SIZE, DOME_SPAN, PANEL, PANELS } from './murals.ts';
 
 type Vec3Node = Node<'vec3'>;
 
-const plain = (color: Node, name: string): MeshBasicNodeMaterial => {
+/** What a material needs to know about the light around it. Another hall can bring its own. */
+export type SoftLight = Pick<HallLight, 'place' | 'time' | 'wave' | 'edge' | 'shade' | 'haze'>;
+
+export const plain = (color: Node, name: string): MeshBasicNodeMaterial => {
   const material = new MeshBasicNodeMaterial();
   material.name = name;
   material.colorNode = color as never;
@@ -303,7 +306,7 @@ export function mosaicMaterial(
 }
 
 /** Mushrooms that shine through their caps. */
-export function mushroomMaterial(light: HallLight): MeshBasicNodeMaterial {
+export function mushroomMaterial(light: SoftLight): MeshBasicNodeMaterial {
   const color = Fn(() => {
     const tone = attribute<'vec3'>('tone', 'vec3').toVar();
     const seed = attribute<'float'>('seed', 'float').toVar();

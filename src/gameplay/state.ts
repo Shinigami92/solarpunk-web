@@ -10,6 +10,7 @@ import {
 } from '../world/plan/layout.ts';
 import type { CisternSave } from './cistern.ts';
 import type { ElevatorSave } from './harbour.ts';
+import { NO_ROOTS, rootSeeds, rootsState, type RootsSave } from './roots.ts';
 import { DROPS_PER_SEED, QUICK_DROPS } from './drops.ts';
 import { MAIN_LEVELS } from './gardens.ts';
 import type { Goals } from './goals.ts';
@@ -69,6 +70,8 @@ export interface SaveData {
   cistern?: CisternSave;
   /** The journey to the end of the tether. Older saves don't have it. */
   elevator?: ElevatorSave;
+  /** The living roots below the Solar Lily. Older saves don't have them. */
+  roots?: RootsSave;
   /** Neighbours whose wish came true. */
   wishes?: string[];
   lessons?: LessonSave;
@@ -190,6 +193,7 @@ export class Progress {
   readonly cards = new Set<MotifId>();
   cistern: CisternSave = { solved: false, stones: [] };
   elevator: ElevatorSave = { seen: false, planted: false };
+  roots: RootsSave = NO_ROOTS;
   readonly wishes = new Set<WishId>();
   lessons: LessonSave = { step: 0, since: NOTHING };
   readonly journey = new Journey();
@@ -204,7 +208,8 @@ export class Progress {
   get carried(): number {
     const gifts = this.thanks + this.cards.size + this.wishes.size;
     const hall = this.cistern.solved ? HALL_SEEDS : 0;
-    return this.seeds.size + this.grown + gifts + hall - this.hearts.size;
+    const deep = rootSeeds(this.roots);
+    return this.seeds.size + this.grown + gifts + hall + deep - this.hearts.size;
   }
 
   /** Sun drops that a seed needs. */
@@ -318,6 +323,7 @@ export class Progress {
     this.gardens = {};
     this.cistern = { solved: false, stones: [] };
     this.elevator = { seen: false, planted: false };
+    this.roots = NO_ROOTS;
     this.wishes.clear();
     this.lessons = { step: 0, since: NOTHING };
     this.journey.clear();
@@ -348,6 +354,7 @@ export class Progress {
       cards: [...this.cards],
       cistern: this.cistern,
       ...(this.elevator.seen && { elevator: this.elevator }),
+      roots: this.roots,
       wishes: [...this.wishes],
       lessons: this.lessons,
       journey: this.journey.save(),
@@ -384,6 +391,7 @@ export class Progress {
       }
       this.cistern = cisternState(data.cistern);
       this.elevator = elevatorState(data.elevator);
+      this.roots = rootsState(data.roots);
       for (const { id } of WISHES) if (data.wishes?.includes(id)) this.wishes.add(id);
       for (const { id } of SITES) if (data.sites?.includes(id)) this.sites.add(id);
       for (const ring of numbers(data.rings, 1000)) this.rings.add(ring);

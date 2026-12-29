@@ -19,7 +19,7 @@ A first-person exploration game that runs in the browser on WebGPU. You wander t
 
 Collect glowing seeds and plant them in the sleeping stone flowers. Each one brings the block around it back to life. A few lessons lead you through the first minutes and bring you a bicycle and a glider.
 
-Five sites wait for somebody who solves their riddles: solar array, wind turbine, rooftop garden, water channel and tram stop. Each one gives the city, and you, something new. Three gardens of light have 36 more riddles, and below the water channel sleeps something older than the city.
+Five sites wait for somebody who solves their riddles: solar array, wind turbine, rooftop garden, water channel and tram stop. Each one gives the city, and you, something new. Three gardens of light have 36 more riddles, and more waits below the ground.
 
 When the whole city is awake, a train crosses the sea to the space elevator, and up there waits a garden in the sky.
 

@@ -7,6 +7,7 @@ import GardenPlan from './GardenPlan.vue';
 import { keysOf } from './keys.ts';
 import LessonCard from './LessonCard.vue';
 import LetterCard from './LetterCard.vue';
+import RootsPlan from './RootsPlan.vue';
 import SkillNews from './SkillNews.vue';
 
 const props = defineProps<{ game: GameHandle; state: HudState | undefined }>();
@@ -245,6 +246,9 @@ const bloom = computed(() =>
     </Transition>
     <Transition name="plan">
       <GardenPlan v-if="state?.riddle" :plan="state.riddle" />
+    </Transition>
+    <Transition name="plan">
+      <RootsPlan v-if="state?.roots" :plan="state.roots" />
     </Transition>
     <SkillNews :game="game" :device="state?.device ?? 'keyboard'" />
     <div class="reticle" />

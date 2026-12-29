@@ -1,6 +1,7 @@
 import { clamp, Random } from '../world/random.ts';
 import { Ambience } from './ambience.ts';
 import { Cave } from './cave.ts';
+import { RootSound } from './roots.ts';
 import { Heights, type JourneySound } from './heights.ts';
 import { Cues, type ControlKind } from './cues.ts';
 import { SoundLibrary } from './library.ts';
@@ -85,6 +86,7 @@ interface Core {
   ambience: Ambience;
   cues: Cues;
   cave: Cave;
+  roots: RootSound;
   speech: Speech;
   heights: Heights;
   rain: RainSound;
@@ -162,6 +164,7 @@ export class AudioEngine {
       ambience: new Ambience(mixer),
       cues: new Cues(mixer, music),
       cave: new Cave(mixer, music),
+      roots: new RootSound(mixer, music),
       speech: new Speech(mixer),
       heights: new Heights(mixer, music),
       rain: new RainSound(mixer),
@@ -180,6 +183,11 @@ export class AudioEngine {
   /** Sounds of the old cistern, once there is any sound at all. */
   get heights(): Heights | undefined {
     return this.core?.heights;
+  }
+
+  /** Melodies of the living roots below the Solar Lily. */
+  get roots(): RootSound | undefined {
+    return this.core?.roots;
   }
 
   get cave(): Cave | undefined {

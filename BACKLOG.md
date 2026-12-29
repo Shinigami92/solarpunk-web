@@ -6,6 +6,8 @@ Feedback from four players of the live game on 27 and 28 December 2026, sorted b
 
 - **Rest of the back sides.** Street furniture is covered by a test. The machines of the five sites still have some thin parts without a back side (0.5 to 4 % of the views). Stone flowers, lifts, trams and glider have their own materials and were not checked.
 
+- **Leftovers of the third night.** A review of the journey, the showers and the root hall for bugs was stopped before it found anything. Levels 6 and 7 of the root hall were only solved by tests, not walked in the browser. The light on the lily after the roots bloom is faint by day. The text at the tram stop is long, and the way to the wind turbine leads up a steep slope without a path.
+
 ## Then: more to do and a livelier city
 
 - **Rest of the models with more detail.** Residents, houses, street furniture, shops, trams, stations, trees, flowers, sites, bicycles, boats, skyscrapers and sky gardens were rebuilt. Still plain when seen closely: bark below 1 m. More variety between copies matters more now than more triangles.
@@ -44,11 +46,13 @@ Built in the third night. Tests, scripts and pictures have checked these points,
 - 112 streets, squares and ways along the water have names. They stand on plates at the signposts, in the colour of the district, and on the map after zooming in.
 - Far sense and Bird's eyes show seeds as far as they promise.
 - The space elevator is a destination: a pier, a train across the sea, an island, a climber with a view of the whole city, and a garden in the sky with a stone flower.
+- A second hall below the city: living roots under the Solar Lily, with eight levels of a riddle about ways that can be used only once.
 - Summer showers with wet streets, puddles, the sound of rain and a rainbow at the end.
 - Players can set their own mark on the map, a pink flag that the light on the ground leads to.
 - Houses wake up together with their block: windows light up and colours return.
 - Trams stop at the platform even when somebody waits at its edge, and say so when somebody stands on the rails.
 - The wing holds its height better for whoever looks straight ahead.
+- After an hour of play by a tester who saw only the screen: sites and light gardens have names on the map, the goal moves on from the light rings, the compass starts with two sites, levers behind the back don't answer, pressing Space twice no longer folds the wing, and the skill screen says that crystals don't pay for everything.
 - The bicycle no longer sinks into walls, and bells, soup and letters give more time.
 
 ## Done on 28 December 2026

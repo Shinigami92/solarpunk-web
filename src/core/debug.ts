@@ -11,6 +11,7 @@ import type { Ride } from '../gameplay/ride.ts';
 import type { Voyage } from '../gameplay/voyage.ts';
 import type { Cistern } from '../gameplay/cistern.ts';
 import type { Harbour } from '../gameplay/harbour.ts';
+import type { Roots } from '../gameplay/roots.ts';
 import type { Lead } from '../gameplay/lead.ts';
 import type { Airline } from '../world/life/airline.ts';
 import { planStations } from '../world/life/stations.ts';
@@ -58,6 +59,7 @@ export interface DebugHost {
   voyage: Voyage;
   cistern: Cistern;
   harbour: Harbour;
+  roots: Roots;
   lead: Lead;
   airline: Airline;
   start(): void;
@@ -171,6 +173,8 @@ export function createDebugApi(host: DebugHost) {
     cistern: () => host.cistern,
     /** `harbour().visit('island' | 'climber' | 'sky')` and `line.rest(0 | 1)` for the train. */
     harbour: () => host.harbour,
+    /** The hall of living roots below the Solar Lily: `roots().visit()` goes there at once. */
+    roots: () => host.roots,
     lead: () => host.lead,
     lessons: () => ({
       current: director.lessons.current?.id,

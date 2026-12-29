@@ -11,6 +11,7 @@ import { BloomField } from './bloom.ts';
 import { BLOOM_RADIUS, ladderTest, wallTest, type Goals, type Heart, type Seed } from './goals.ts';
 import { LightChain, Basins, Shunting, VineTrail, WindRings } from './puzzles.ts';
 import type { CisternSave } from './cistern.ts';
+import type { RootsSave } from './roots.ts';
 import type { ElevatorSave } from './harbour.ts';
 import { objective, thoughtsOf, type GoalKind, type Objective } from './guide.ts';
 import { solarStep, tramStep, waterStep, windStep } from './hints.ts';
@@ -335,6 +336,12 @@ export class Director {
   keepElevator(elevator: ElevatorSave, yaw: number): void {
     this.progress.elevator = elevator;
     for (const letter of this.findLetters()) this.events.letter?.(letter);
+    this.save(yaw);
+  }
+
+  /** Remembers how far the light in the living roots is. */
+  keepRoots(roots: RootsSave, yaw: number): void {
+    this.progress.roots = roots;
     this.save(yaw);
   }
 

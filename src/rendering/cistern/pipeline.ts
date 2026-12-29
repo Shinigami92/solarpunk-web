@@ -54,6 +54,13 @@ import { noise4Sharp } from '../noise-map.ts';
 import type { PipelineOptions } from '../pipeline.ts';
 import type { HallLight } from './light.ts';
 
+/** Another hall that brings light in its air of its own. */
+export interface OwnAir {
+  time: HallLight['time'];
+  /** Light between the eye and what `depth` shows, for each place of the screen. */
+  air(depth: { sample(uv: Node<'vec2'>): Node<'vec4'> }, camera: PerspectiveCamera): Node<'vec4'>;
+}
+
 const STEPS = 18;
 /** The haze ends at the walls. */
 const REACH = 58;
@@ -124,7 +131,7 @@ export class HallPipeline {
     renderer: WebGPURenderer,
     scene: Scene,
     camera: PerspectiveCamera,
-    light: HallLight,
+    light: HallLight | OwnAir,
     options: Pick<PipelineOptions, 'occlusion' | 'shafts' | 'bloom' | 'effectScale'>,
   ) {
     const main = (this.main = pass(scene, camera));
@@ -152,7 +159,9 @@ export class HallPipeline {
       color = vec4(color.rgb.mul(mix(open.mul(0.92).add(0.08), float(1), bright)), 1);
     }
     if (options.shafts) {
-      const air = rtt(damp(depth as never, camera, light), null, null, {
+      const mist =
+        'air' in light ? light.air(depth as never, camera) : damp(depth as never, camera, light);
+      const air = rtt(mist, null, null, {
         type: HalfFloatType,
         depthBuffer: false,
         resolutionScale: options.effectScale,

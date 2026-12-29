@@ -43,6 +43,14 @@ export const KEEPER = {
   x: Math.cos(DOORS[0]! + 0.62) * 3.95,
   z: Math.sin(DOORS[0]! + 0.62) * 3.95,
 };
+/** The plate that sinks to the roots below the hall lies in front of the third root. */
+export const LIFT_PLATE = {
+  angle: ROOTS[2]!,
+  r: 4.28,
+  radius: 0.74,
+  x: Math.cos(ROOTS[2]!) * 4.28,
+  z: Math.sin(ROOTS[2]!) * 4.28,
+} as const;
 /** Bays of glass between two doors. */
 const BAYS = 6;
 const SPLIT = 4.7;
@@ -133,21 +141,43 @@ function ring(d: Draft, inner: number, outer: number, y: number, up = true, side
   });
 }
 
+/** The same, with a round hole for the plate of the lift. */
+function pierced(d: Draft, inner: number, outer: number, y: number, sides = 96): void {
+  const { angle, r: middle, radius } = LIFT_PLATE;
+  const hole = radius + 0.012;
+  // The edge of a circle needs small steps at its ends.
+  const rows = [inner, outer];
+  for (let k = 0; k <= 24; k++) rows.push(middle - hole * Math.cos((k / 24) * Math.PI));
+  const steps = rows.filter((r) => r >= inner && r <= outer).toSorted((a, b) => b - a);
+  const half = steps.map((r) =>
+    Math.acos(Math.min(1, (r * r + middle * middle - hole * hole) / (2 * r * middle))),
+  );
+  d.grid(sides, steps.length - 1, false, (i, j, p) => {
+    const a = angle + TAU - half[j]! - (i / sides) * (TAU - 2 * half[j]!);
+    const r = steps[j]!;
+    p[0] = Math.cos(a) * r;
+    p[1] = y;
+    p[2] = Math.sin(a) * r;
+    p[3] = -(a - angle) * Math.round((inner + outer) / 2);
+    p[4] = r;
+  });
+}
+
 function floor(d: Draft): void {
   const y = FLOOR_LEVEL;
   d.use('timber', [1.05, 0.88, 0.7], 0.12, 0.35, 0.62);
-  ring(d, 4.25, 6.62, y);
+  pierced(d, 4.25, 6.62, y);
   d.use('mosaic', [0.8, 1.05, 1.05], 0.05, 0.3, 0.62);
-  ring(d, 3.52, 4.2, y);
+  pierced(d, 3.52, 4.2, y);
   d.use('mosaic', [1, 0.95, 0.85], 0.05, 0.7, 0.66);
   ring(d, 6.68, 7.3, y);
   d.use('brass', [1, 0.86, 0.62], 0.1, 0.4, 0.7);
   for (const [a, b] of [
     [3.47, 3.52],
-    [4.2, 4.25],
     [6.62, 6.68],
   ] as const)
     ring(d, a, b, y + 0.002);
+  pierced(d, 4.2, 4.25, y + 0.002);
   d.use('ceramic', [1, 0.98, 0.94], 0.1, 0.4, 0.55);
   ring(d, 1.4, 3.47, y);
 }

@@ -62,6 +62,8 @@ export interface HudState {
   offer: { action: 'reach' | 'use'; text: string; ready: boolean } | undefined;
   /** Plan of the light garden that the player is in. */
   riddle: RiddlePlan | undefined;
+  /** Plan of the living roots below the Solar Lily, while the player is there. */
+  roots: RootPlan | undefined;
 }
 
 export interface LessonCard {
@@ -85,6 +87,29 @@ export interface GoalMark {
   distance: number;
   /** The player has set this mark on the map. */
   own?: boolean;
+}
+
+/** The roots in the lake below the Solar Lily, from above. Places go from -1 to 1, y points down. */
+export interface RootPlan {
+  /** Gold and blue have to take turns. */
+  turns: boolean;
+  asleep: boolean;
+  islands: { x: number; y: number; light: boolean; hinted: boolean }[];
+  ways: {
+    from: { x: number; y: number };
+    to: { x: number; y: number };
+    /** 0 is a jetty to the shore. */
+    strands: number;
+    /** Strands that are still dark. */
+    left: number;
+    oneWay: boolean;
+    /** 0 is gold and 1 is blue. */
+    color: number;
+    /** The light can go here now. */
+    open: boolean;
+    hinted: boolean;
+  }[];
+  player: { x: number; y: number; turn: number };
 }
 
 /** A light garden from above. Cells count from 0, north is up. */
