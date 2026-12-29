@@ -230,3 +230,14 @@ The lead, in this order: slopes of streets, M and Escape close the map, answers 
 - **The ground shader is the most sensitive place.** Sand, river beds and rock were computed for each pixel of ground in the whole city and had cost 6 to 7 fps in the centre. They are in branches now. Several results leave such a branch as the columns of one matrix, because a TSL function returns only one value.
 - To find what costs time, builds of several commits were measured in turns (`git archive` into a temporary folder). Single measurements differ by up to 5 fps, so one run proves nothing.
 - **Tests with a time limit** run on GitHub before each deploy, on a slower machine. `taskpolicy -b` runs them on the efficiency cores, which are about six times slower, and shows limits that are too tight.
+
+## 29 December, 02:20 Third night
+
+Until 09:00, same rules as before. `BACKLOG.md` lists the result under "Done on 29 December 2026". Every finished piece is a commit of its own, so `main` can be pushed at any time. Decisions and lessons that the code doesn't show:
+
+- **Commits while agents share the folder.** Only chosen lines are staged. The staged state is exported into a folder of its own, where types, lint, format and all tests run, and for larger pieces also `play.ts`, `ride.ts` and `lessons.ts` from a second server.
+- **One queue for heavy work.** Five workers on one Mac had filled 8 GB of swap. Since then at most two browsers and one heavy job for the processor run at once, and everybody waits for a turn. Everything got faster.
+- **First start.** three.js writes the whole lighting into the shaders of the prepass and compiles them one after another in the first frame. `shape-only.ts` leaves it out (120,000 characters became 2,000), `Pipeline.compile` compiles both passes in parallel, and `compileRest` prepares what is hidden or outside of the view. To test it, a script changes a number in every shader, so that no cache knows them: 82 s until playable became 24 s on the busy Mac, and the worst frame of a tour through the city 81 ms instead of 1,700 ms.
+- **The occlusion node** of three.js sets itself up again for every material that reads it. `setUpOnce` stops that.
+- **Skills never decide whether something is possible.** All 20 cost more crystals than the city gives, so there is a real choice, and pruning is free.
+- **The voices** can't be judged by a machine. A spectrogram shows vowels and consonants like those of speech, but nobody has listened to them.
