@@ -43,6 +43,7 @@ const IDLE: Intent = {
   interact: false,
   bicycle: false,
   sense: false,
+  hint: false,
 };
 const FORWARD = { ...IDLE, moveZ: 1 };
 /** Directions of view in the frame of the port. */

@@ -18,6 +18,8 @@ export interface HudState {
   prompt: string;
   /** False when the prompt only explains something. */
   usable: boolean;
+  /** What the key of the sense does here, if anything. */
+  second: string;
   seeds: number;
   carried: number;
   /** How far the next seed has grown from sun drops, from 0 to 1. */
@@ -34,7 +36,9 @@ export interface HudState {
   /** Metres that rising air has carried the glider up, 0 outside of it. */
   climbed: number;
   /** The next thing worth doing. */
-  objective: { title: string; text: string; goal?: string; stays?: boolean } | undefined;
+  objective:
+    | { title: string; text: string; goal?: string; stays?: boolean; help?: boolean }
+    | undefined;
   /** What the player learns at this moment. */
   lesson: LessonCard | undefined;
   /** The camera shows something, so everything else steps back. */

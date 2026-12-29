@@ -13,6 +13,8 @@ import {
 import { Choir, STONES, type Touch } from '../world/cistern/stones.ts';
 import { standAt, walk } from '../world/cistern/walk.ts';
 import { clamp, lerp, smoothstep } from '../world/random.ts';
+import type { Objective } from './guide.ts';
+import { stoneStep } from './hints.ts';
 
 export type HallSurface = 'stone' | 'water';
 
@@ -72,6 +74,10 @@ const HINTS: readonly (readonly [number, string])[] = [
   [90, 'Blue, green, white, rose, white, green, violet, green, white, turquoise.'],
 ];
 
+/** So many of them only help to think. */
+const THOUGHTS = 4;
+const waited = (tries: number): number => HINTS.filter(([from]) => tries >= from).length;
+
 const ORDINARY = { x: 0, y: 0, z: 0 };
 
 /**
@@ -108,6 +114,9 @@ export class Cistern {
   private stride = 0;
   private sinceJump = Infinity;
   private aim: number | 'bud' | 'lift' | undefined;
+  /** Thoughts that the player has asked for, and the next step in words until a stone sings. */
+  private asked = 0;
+  private nextStep = '';
 
   constructor(
     ground: number,
@@ -163,7 +172,7 @@ export class Cistern {
   }
 
   /** Advice for the corner of the screen. */
-  get objective(): { title: string; text: string; stays: boolean } | undefined {
+  get objective(): Objective | undefined {
     if (this.place !== 'below') return undefined;
     if (this.choir.solved)
       return {
@@ -174,8 +183,21 @@ export class Cistern {
     const { tries, silent } = this.choir;
     // Stones that still ring from an earlier visit need their rules too.
     if (tries === 0 && silent) return { ...GOAL, stays: true };
-    const hint = HINTS.findLast(([from]) => tries >= from)?.[1];
-    return { ...RULES, text: hint ? `${RULES.text} ${hint}` : RULES.text, stays: true };
+    if (this.nextStep)
+      return { title: 'The next step', text: this.nextStep, stays: true, help: true };
+    const hint = HINTS[Math.max(this.asked, waited(tries)) - 1]?.[1];
+    const text = hint ? `${RULES.text} ${hint}` : RULES.text;
+    return { ...RULES, text, stays: true, help: true };
+  }
+
+  /** The player asks for help: first the thoughts one after another, then the very next step. */
+  help(): void {
+    const { choir } = this;
+    if (this.place !== 'below' || choir.solved) return;
+    const known = Math.max(this.asked, waited(choir.tries));
+    // The last thoughts give away the whole way, so they are only for those who have tried a lot.
+    if (known < THOUGHTS) this.asked = known + 1;
+    else this.nextStep = stoneStep(choir);
   }
 
   private say(prompt: string, usable = false): void {
@@ -415,11 +437,13 @@ export class Cistern {
     }
     if (aim === 'bud') {
       choir.hush();
+      this.nextStep = '';
       this.events.hush?.();
       return;
     }
     const before = [...choir.left];
     const result = choir.touch(aim);
+    if (result === 'sings') this.nextStep = '';
     const dark = before.flatMap((left, i) => (left > 0 && choir.left[i] === 0 ? [i] : []));
     this.events.touch?.(aim, result, dark);
     if (choir.solved) this.events.solved?.();
@@ -438,6 +462,8 @@ export class Cistern {
   /** A new game. The engine puts the player somewhere else. */
   reset(): void {
     this.choir.reset();
+    this.asked = 0;
+    this.nextStep = '';
     this.leave();
     this.wanted = false;
   }

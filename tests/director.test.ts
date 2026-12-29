@@ -31,7 +31,7 @@ function setup(storage?: Storage) {
     player.position.x = place.x;
     player.position.y = place.y;
     player.position.z = place.z;
-    director.step(1 / 60, use, false, 0);
+    director.step(1 / 60, use, false, false, 0);
   };
   return { log, player, director, at };
 }
@@ -98,9 +98,10 @@ describe('director', () => {
           interact: false,
           bicycle: false,
           sense: false,
+          hint: false,
         };
         player.step(1 / 60, intent, yaw, 0.05);
-        director.step(1 / 60, false, false, yaw);
+        director.step(1 / 60, false, false, false, yaw);
         top = Math.max(top, player.position.y - ground);
       }
       return top;
@@ -166,7 +167,7 @@ describe('director', () => {
       player.position.z = middle.z + (other.z - middle.z) * 0.2;
       player.position.y = wheel.y;
       const { x, z } = player.position;
-      director.step(1 / 60, false, false, Math.atan2(x - wheel.x, z - wheel.z));
+      director.step(1 / 60, false, false, false, Math.atan2(x - wheel.x, z - wheel.z));
       expect(director.target).toBe(wheel);
     }
   });
@@ -238,6 +239,7 @@ describe('director', () => {
         bicycle: false,
         interact: false,
         sense: false,
+        hint: false,
       };
       for (let i = 0; i < 300; i++) player.step(1 / 60, intent, yaw, 0);
       return player.position.y;

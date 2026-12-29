@@ -23,6 +23,7 @@ const REST: Intent = {
   interact: false,
   bicycle: false,
   sense: false,
+  hint: false,
 };
 
 let plan: CityPlan;
@@ -57,14 +58,14 @@ function solve(director: Director, player: Player, garden: Garden): void {
     if (garden.riddle.turns[i] === turns![i]) return;
     const { x, z } = garden.place(mirror);
     player.teleport(x, garden.y + 0.4, z + 1);
-    director.step(STEP, false, false, 0);
+    director.step(STEP, false, false, false, 0);
     expect(director.target).toMatchObject({ site: 'riddle', index: i });
-    director.step(STEP, true, false, 0);
+    director.step(STEP, true, false, false, 0);
   });
 }
 
 const wait = (director: Director, seconds: number): void => {
-  for (let t = 0; t < seconds; t += STEP) director.step(STEP, false, false, 0);
+  for (let t = 0; t < seconds; t += STEP) director.step(STEP, false, false, false, 0);
 };
 
 describe('light gardens in the city', () => {
@@ -121,7 +122,7 @@ describe('light gardens in the city', () => {
     const [garden] = director.gardens.list as [Garden];
     player.teleport(garden.spec.x, garden.y + 0.4, garden.spec.z + 9);
     const ask = (): number | undefined => {
-      director.step(STEP, false, true, 0);
+      director.step(STEP, false, true, false, 0);
       return garden.hinted;
     };
     expect(ask()).toBeUndefined();

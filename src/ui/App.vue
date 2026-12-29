@@ -60,7 +60,10 @@ onMounted(async () => {
       { debug, settings: { ...settings.value } },
       (next) => (progress.value = next),
     );
-    created.on('paused', () => (phase.value = 'paused'));
+    created.on('paused', () => {
+      pausedAt = performance.now();
+      phase.value = 'paused';
+    });
     created.on('hud', (next) => (hud.value = next));
     created.on('photo', (next) => (photo.value = next));
     created.on('map', () => openMap([]));
@@ -95,11 +98,16 @@ function openMap(stops: Destination[]): void {
   phase.value = 'map';
 }
 
-// The key that opens the map also closes it. The game itself ignores all keys while it rests.
+/** Where the browser does not lock the mouse, the same press of Escape arrives here as well. */
+let pausedAt = 0;
+// The key that opens a menu also closes it. The game itself ignores all keys while it rests.
 useEventListener(window, 'keydown', (event) => {
-  if (event.repeat || phase.value !== 'map') return;
-  if (event.code !== 'KeyM' && event.code !== 'Escape') return;
-  // Otherwise the game, which listens again from now on, would open the map with the same key.
+  if (event.repeat) return;
+  const leaves =
+    (phase.value === 'map' && (event.code === 'KeyM' || event.code === 'Escape')) ||
+    (phase.value === 'paused' && event.code === 'Escape' && event.timeStamp > pausedAt + 120);
+  if (!leaves) return;
+  // Otherwise the game, which listens again from now on, would open it with the same key.
   event.stopImmediatePropagation();
   play();
 });

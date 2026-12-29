@@ -39,12 +39,12 @@ describe('start over', () => {
     used.skipLessons();
     for (const { id, x, y, z } of goals.seeds.slice(0, 9)) {
       used.player.teleport(x, y + 0.1, z);
-      used.step(0.2, false, false, 0.4);
+      used.step(0.2, false, false, false, 0.4);
       expect(progress.seeds.has(id)).toBe(true);
     }
     for (const { x, y, z } of goals.hearts.slice(0, 5)) {
       used.player.teleport(x + 1, y + 0.1, z);
-      used.step(0.2, true, true, 0.4);
+      used.step(0.2, true, true, false, 0.4);
     }
     for (const { id } of SITES) used.finish(id);
     for (const garden of used.gardens.list) garden.open(garden.levels.length);
@@ -53,7 +53,7 @@ describe('start over', () => {
     for (let i = 0; i < 90; i++) progress.drops.add(i);
     progress.rings.add(3);
     progress.best.set(1, 20);
-    for (let i = 0; i < 40; i++) used.step(0.25, i % 2 === 0, i % 7 === 0, i);
+    for (let i = 0; i < 40; i++) used.step(0.25, i % 2 === 0, i % 7 === 0, false, i);
     used.save(1);
     expect(progress.hearts.size).toBeGreaterThan(3);
     expect(data.size).toBe(1);

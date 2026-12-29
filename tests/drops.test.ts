@@ -20,6 +20,7 @@ const IDLE: Intent = {
   interact: false,
   bicycle: false,
   sense: false,
+  hint: false,
 };
 let plan: CityPlan;
 let physics: Physics;
@@ -81,7 +82,7 @@ describe('sun drops', () => {
         const { x, z } = player.position;
         const yaw = Math.atan2(x - goal.x, z - goal.z);
         player.step(STEP, { ...IDLE, moveZ: 1 }, yaw, 0);
-        director.step(STEP, false, false, yaw);
+        director.step(STEP, false, false, false, yaw);
       }
     }
     expect(log.slice(0, 3)).toEqual(['drop 0', 'drop 1', 'drop 2']);
@@ -97,7 +98,7 @@ describe('sun drops', () => {
     const { player, director, log } = setup(storage);
     for (const { x, y, z } of director.drops.slice(0, DROPS_PER_SEED + 3)) {
       player.teleport(x, y - 1, z);
-      director.step(STEP, false, false, 0);
+      director.step(STEP, false, false, false, 0);
     }
     expect(log.filter((entry) => entry === 'grown')).toHaveLength(1);
     expect(director.progress.carried).toBe(1);

@@ -65,7 +65,9 @@ Any order works. Abilities create shortcuts and joy, they never lock the way, so
 Three gardens hold the riddles that need thinking. A beam has to reach all blossoms: with **mirrors** that are linked to each other, with **colours** that mix, and with **gates** that open only while a bud is lit. The player sees the whole garden as a plan and can take all the time they want.
 
 - Twelve riddles in each garden. The first four give a crystal. The other eight are harder and give a seed each.
-- After 75 seconds or 10 turns without success, the sense (Q) shows which piece is wrong. Nobody has to use it.
+- After 75 seconds or 10 turns without success, the hint key (H) shows which piece is wrong. Nobody has to use it.
+
+At every riddle the hint key (H) gives one thought after another, and after the last one the very next step. The winches of the wind turbine turn both ways, and the text says how many steps each ring still needs.
 
 Crystals buy **skills** in three rows of three: Wind (long wings, tight turns, strong gust), Ways (light wheels, strong strokes, spring step) and Garden (far sense, quick seeds, wide bloom). Skills make things more fun. Nothing in the city needs one of them.
 

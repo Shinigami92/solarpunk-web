@@ -90,19 +90,40 @@ export class WindRings {
   pulls = 0;
 
   reset(): void {
-    this.set(WindRings.START);
+    this.restart();
     this.pulls = 0;
+  }
+
+  /** The lever at the mast. It keeps the count of pulls, or whoever uses it would wait for help. */
+  restart(): void {
+    this.set(WindRings.START);
+  }
+
+  /** The rings of a winch in words. */
+  static pairName(winch: number): string {
+    const [a, b] = WindRings.PAIRS[winch]!.toSorted();
+    return `${WindRings.NAMES[a!]} and the ${WindRings.NAMES[b!]}`;
+  }
+
+  get atStart(): boolean {
+    return this.rings.every((turn, i) => turn === WindRings.START[i]);
+  }
+
+  /** How many steps forwards each gate is away from the wind. */
+  get missing(): number[] {
+    return this.rings.map((turn) => (this.wind - turn + WindRings.STEPS) % WindRings.STEPS);
   }
 
   set(rings: readonly number[]): void {
     rings.forEach((turn, i) => (this.rings[i] = turn % WindRings.STEPS));
   }
 
-  pull(winch: number): void {
+  pull(winch: number, back = false): void {
     const pair = WindRings.PAIRS[winch];
     if (!pair) return;
     this.pulls++;
-    for (const ring of pair) this.rings[ring] = (this.rings[ring]! + 1) % WindRings.STEPS;
+    const step = back ? WindRings.STEPS - 1 : 1;
+    for (const ring of pair) this.rings[ring] = (this.rings[ring]! + step) % WindRings.STEPS;
   }
 
   isOpen(ring: number): boolean {

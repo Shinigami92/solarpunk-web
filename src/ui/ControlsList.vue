@@ -7,10 +7,11 @@ const CONTROLS = [
   ['E', 'Use'],
   ['B', 'Bicycle'],
   ['Q', 'Sense seeds, once the solar array runs'],
+  ['H', 'A hint, wherever there is a riddle'],
   ['M', 'Map'],
   ['F', 'Fullscreen'],
   ['P', 'Photo mode'],
-  ['H', 'Hide the interface'],
+  ['U', 'Hide the interface'],
   ['Esc', 'Pause'],
 ] as const;
 </script>

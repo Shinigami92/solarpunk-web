@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import type { RiddlePlan } from '../core/bridge.ts';
-import { keysOf, type Device } from './keys.ts';
 
-const props = defineProps<{ plan: RiddlePlan; device: Device }>();
+const props = defineProps<{ plan: RiddlePlan }>();
 
 /** Light by its bits. The sign on each flower tells the colour without seeing it. */
 const COLORS = ['', '#ff6a55', '#5dee74', '#ffd34a', '#6f95ff', '#ff72dd', '#4fe6ff', '#fff3d8'];
@@ -130,14 +129,6 @@ const legend = computed(() => {
       </g>
       <path :transform="arrow" d="M0 -6L4 5L0 2.8L-4 5Z" class="plan__player" />
     </svg>
-    <p v-if="!plan.solved" class="plan__goal">
-      Bring light to every flower{{ coloured ? ', in the colour of its letter' : '' }}.
-    </p>
-    <p v-if="plan.solved" class="plan__hint">All flowers are open.</p>
-    <p v-else class="plan__hint">{{ plan.hint }}</p>
-    <p v-if="plan.helps" class="plan__help">
-      <kbd>{{ keysOf(device, 'sense')[0] }}</kbd> shows a mirror that has to turn
-    </p>
     <ul v-if="legend.length" class="plan__legend">
       <li v-for="[kind, text] in legend" :key="kind">
         <svg viewBox="-9 -9 18 18" aria-hidden="true">

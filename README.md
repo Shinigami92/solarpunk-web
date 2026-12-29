@@ -32,9 +32,10 @@ In between you can fly through rings, take the lifts to the sky gardens, dive in
 | B                 | Get on or off the bicycle                     |
 | E                 | Use                                           |
 | Q                 | Sense seeds nearby, once the solar array runs |
+| H                 | A hint, wherever there is a riddle            |
 | M                 | Map                                           |
 | P                 | Photo mode: free camera, lens, light, saving  |
-| H                 | Hide the interface, for screenshots           |
+| U                 | Hide the interface, for screenshots           |
 | Esc               | Pause and settings                            |
 
 A gamepad works as well, also in the menus. It was only tested with a simulated one. The game saves by itself in the browser.

@@ -7,7 +7,7 @@ import type { Device } from './keys.ts';
 const props = defineProps<{ photo: PhotoState; device: Device }>();
 const hidden = ref(false);
 useEventListener(window, 'keydown', ({ code, repeat }) => {
-  if (code === 'KeyH' && !repeat) hidden.value = !hidden.value;
+  if (code === 'KeyU' && !repeat) hidden.value = !hidden.value;
 });
 const KEYS: Record<Device, readonly (readonly [string, string])[]> = {
   keyboard: [
@@ -16,7 +16,7 @@ const KEYS: Record<Device, readonly (readonly [string, string])[]> = {
     ['Shift', 'Faster'],
     ['Wheel', 'Lens'],
     ['T', 'Light'],
-    ['H', 'Hide this'],
+    ['U', 'Hide this'],
     ['P', 'Leave'],
   ],
   gamepad: [

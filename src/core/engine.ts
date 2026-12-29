@@ -1008,6 +1008,7 @@ export async function createGame(
     const next = {
       prompt,
       usable: !passive,
+      second: guide === director.prompt && !cistern.inside ? director.second : '',
       seeds: progress.seeds.size,
       carried: progress.carried - (hall?.waiting ?? 0),
       growth: progress.growth,
@@ -1109,6 +1110,7 @@ export async function createGame(
         continue;
       }
       player.step(CONFIG.loop.step, intent, input.yaw, input.pitch);
+      if (intent.hint) cistern.help();
     }
     if (running && !rig.reducedMotion) input.yaw += gaze.update(false, input.yaw, step, () => 0);
     // Something that was in view before the ride must not count here.
@@ -1225,6 +1227,7 @@ export async function createGame(
         CONFIG.loop.step,
         intent.interact && !player.cabin?.inside,
         intent.sense,
+        intent.hint,
         input.yaw,
       );
       if (intent.interact && courier) follow(courier);

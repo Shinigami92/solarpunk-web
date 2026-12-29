@@ -19,6 +19,7 @@ const REST: Intent = {
   interact: false,
   bicycle: false,
   sense: false,
+  hint: false,
 };
 
 let plan: CityPlan;
@@ -54,7 +55,7 @@ function game(storage = memory()) {
   const step = (intent: Partial<Intent> = {}): void => {
     const all = { ...REST, ...intent };
     player.step(STEP, all, yaw, pitch);
-    director.step(STEP, all.interact, false, yaw);
+    director.step(STEP, all.interact, false, false, yaw);
   };
   const look = (to: number, up = -0.05): void => {
     yaw = to;

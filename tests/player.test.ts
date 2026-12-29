@@ -20,6 +20,7 @@ const intent = (changes: Partial<Intent> = {}): Intent => ({
   interact: false,
   bicycle: false,
   sense: false,
+  hint: false,
   ...changes,
 });
 

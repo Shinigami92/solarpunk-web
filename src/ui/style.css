@@ -94,6 +94,51 @@ body {
     opacity 0.5s,
     transform 0.8s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
+/* Only turns whole elements, which goes on while the game keeps the page busy with its work. */
+.growing {
+  position: relative;
+}
+.growing .seed-mark {
+  display: block;
+  animation: turn 14s linear infinite;
+  will-change: transform;
+}
+.growing i {
+  position: absolute;
+  inset: 4%;
+  animation: turn 2.6s linear infinite;
+  will-change: transform;
+}
+.growing i::after {
+  position: absolute;
+  top: -0.25rem;
+  left: 50%;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-left: -0.25rem;
+  border-radius: 50%;
+  background: var(--amber);
+  box-shadow: 0 0 1rem 0.2rem rgb(255 200 107 / 60%);
+  content: '';
+}
+@keyframes turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .growing .seed-mark {
+    animation: none;
+  }
+  .growing i {
+    animation: breathe 1.6s ease-in-out infinite alternate;
+  }
+}
+@keyframes breathe {
+  to {
+    opacity: 0.2;
+  }
+}
 progress {
   width: min(22rem, 70vw);
   height: 3px;
@@ -509,8 +554,13 @@ kbd {
   font-weight: 600;
   letter-spacing: 0.02em;
 }
+.objective small {
+  margin-top: 0.35rem;
+  color: var(--mint);
+  font-size: 0.9rem;
+}
 .objective span {
-  max-height: 6rem;
+  max-height: 14rem;
   overflow: hidden;
   transition:
     max-height 1s,
@@ -668,6 +718,12 @@ kbd {
   margin-right: 0.5rem;
   border-color: var(--mint);
   color: var(--mint);
+}
+
+.prompt__second {
+  margin-left: 0.9rem;
+  padding-left: 0.9rem;
+  border-left: 1px solid var(--line);
 }
 
 /* Messages */
@@ -1021,9 +1077,10 @@ aside.letter {
   top: 50%;
   right: 1.8rem;
   display: grid;
-  gap: 0.6rem;
-  width: min(19rem, 30vw);
-  padding: 0.9rem 1rem 1rem;
+  gap: 0.45rem;
+  width: min(13rem, 20vw);
+  padding: 0.7rem 0.75rem 0.75rem;
+  font-size: 0.85rem;
   border: 1px solid var(--line);
   border-radius: 1.1rem;
   background: rgb(var(--night) / 66%);
@@ -1081,11 +1138,6 @@ aside.letter {
     opacity: 0.25;
   }
 }
-.plan__help {
-  margin: 0;
-  color: var(--amber);
-  font-size: 0.9rem;
-}
 .plan__sign {
   fill: none;
   stroke-width: 1.5;
@@ -1124,11 +1176,6 @@ aside.letter {
   fill: #fff;
   stroke: rgb(var(--night));
   stroke-width: 0.8;
-}
-.plan__hint {
-  margin: 0;
-  font-size: 0.92rem;
-  line-height: 1.4;
 }
 .plan__legend {
   display: flex;

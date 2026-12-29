@@ -15,6 +15,7 @@ const IDLE: Intent = {
   interact: false,
   bicycle: false,
   sense: false,
+  hint: false,
 };
 let plan: CityPlan;
 let physics: Physics;

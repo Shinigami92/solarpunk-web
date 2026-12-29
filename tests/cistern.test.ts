@@ -39,6 +39,7 @@ const IDLE: Intent = {
   interact: false,
   bicycle: false,
   sense: false,
+  hint: false,
 };
 const PRESS = { ...IDLE, interact: true };
 const FORWARD = { ...IDLE, moveZ: 1 };

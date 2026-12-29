@@ -13,6 +13,9 @@ export interface Intent {
   interact: boolean;
   bicycle: boolean;
   sense: boolean;
+  hint: boolean;
+  /** Throws a vine, once the player has learned that. */
+  reach?: boolean;
 }
 
 /** What only the camera of photo mode listens to. */
@@ -28,8 +31,11 @@ type Action =
   | 'interact'
   | 'bicycle'
   | 'sense'
+  | 'hint'
   | 'pause'
   | 'map'
+  | 'reach'
+  | 'skills'
   | 'photo'
   | 'light'
   | 'snap';
@@ -39,7 +45,10 @@ const KEYS: Record<string, Action> = {
   KeyE: 'interact',
   KeyB: 'bicycle',
   KeyQ: 'sense',
+  KeyH: 'hint',
   KeyM: 'map',
+  KeyR: 'reach',
+  KeyK: 'skills',
   KeyP: 'photo',
   KeyT: 'light',
   Enter: 'snap',
@@ -49,9 +58,12 @@ const BUTTONS: Record<number, Action> = {
   2: 'interact',
   3: 'bicycle',
   4: 'sense',
+  5: 'reach',
   8: 'map',
   9: 'pause',
   12: 'photo',
+  13: 'hint',
+  15: 'skills',
 };
 const DEAD_ZONE = 0.15;
 
@@ -71,6 +83,7 @@ export class Input {
     interact: false,
     bicycle: false,
     sense: false,
+    hint: false,
   };
   readonly flight: Flight = { rise: 0, zoom: 0 };
   /** What the player has used last, so that hints name the right buttons. */
@@ -83,6 +96,7 @@ export class Input {
   readonly script = { moveX: 0, moveZ: 0, sprint: false, jumpHeld: false };
   onPause: () => void = () => {};
   onMap: () => void = () => {};
+  onSkills: () => void = () => {};
   onPhoto: () => void = () => {};
   /** Another light or a picture, for photo mode. */
   onCamera: (action: 'light' | 'snap') => void = () => {};
@@ -94,6 +108,8 @@ export class Input {
   private readonly buttons: boolean[] = [];
   private readonly abort = new AbortController();
   private active = false;
+  /** When the mouse was last asked for. */
+  private lockAt = 0;
   /** Turns of the mouse wheel since the last step. */
   private wheel = 0;
 
@@ -116,7 +132,7 @@ export class Input {
       () => {
         if (!this.active) return;
         if (document.pointerLockElement === canvas) this.press('snap');
-        else this.lock();
+        else this.lock(true);
       },
       { signal },
     );
@@ -142,15 +158,20 @@ export class Input {
     if (document.pointerLockElement === this.canvas) document.exitPointerLock();
   }
 
-  private lock(): void {
+  /** `sure` is true for a click, after which only a browser without this feature refuses. */
+  private lock(sure = false): void {
     if (document.pointerLockElement === this.canvas) return;
+    this.lockAt = performance.now();
     // The game stays playable with keys and a gamepad when the browser refuses the lock.
-    Promise.resolve(this.canvas.requestPointerLock()).catch(() => this.onLockFailed());
+    Promise.resolve(this.canvas.requestPointerLock?.()).catch(() => {
+      if (sure) this.onLockFailed();
+    });
   }
 
   press(action: Action): void {
     if (action === 'pause') this.onPause();
     else if (action === 'map') this.onMap();
+    else if (action === 'skills') this.onSkills();
     else if (action === 'photo') this.onPhoto();
     else if (action === 'light' || action === 'snap') this.onCamera(action);
     else this.pressed.add(action);
@@ -165,6 +186,10 @@ export class Input {
     if (event.repeat) return;
     this.held.add(event.code);
     if (action) this.press(action);
+    // After Escape a browser only gives the mouse back when the player does something else, and not
+    // before a second has passed. The first step does it, so that nobody has to click.
+    if (this.active && event.code !== 'Escape' && performance.now() - this.lockAt > 300)
+      this.lock();
   }
 
   private onMouse(event: MouseEvent): void {
@@ -227,6 +252,8 @@ export class Input {
     intent.interact = this.pressed.has('interact');
     intent.bicycle = this.pressed.has('bicycle');
     intent.sense = this.pressed.has('sense');
+    intent.hint = this.pressed.has('hint');
+    intent.reach = this.pressed.has('reach');
     this.pressed.clear();
     return intent;
   }

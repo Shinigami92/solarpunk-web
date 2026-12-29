@@ -1,4 +1,5 @@
 import type { SiteId } from '../world/plan/layout.ts';
+import { WindRings } from './puzzles.ts';
 
 /** What the guide needs to know about the game. */
 export interface GuideState {
@@ -20,6 +21,10 @@ export interface GuideState {
   crystals: number;
   /** Whether a skyscraper stands in an awake block. */
   liftReady: boolean;
+  /** Steps that the gates of the wind turbine are away from the wind. */
+  missing: readonly number[];
+  /** The next step of the riddle, if the player has asked for it. */
+  nextStep: string;
 }
 
 /** What the golden mark points at. */
@@ -31,6 +36,8 @@ export interface Objective {
   goal?: GoalKind;
   /** Rules of a riddle stay on the screen as long as the player is there. */
   stays?: boolean;
+  /** Whether the hint key knows more about it. */
+  help?: boolean;
 }
 
 const PUZZLES: Record<SiteId, Objective> = {
@@ -40,7 +47,7 @@ const PUZZLES: Record<SiteId, Objective> = {
   },
   wind: {
     title: 'Wind turbine',
-    text: 'Three rings of sails keep the wind away from the mast. Bring all three round gates into the golden wind. Every winch turns two rings, and its dial shows them from above.',
+    text: 'Bring the round gates of all three rings into the golden wind. Every winch turns two rings.',
   },
   garden: {
     title: 'Rooftop garden',
@@ -52,7 +59,7 @@ const PUZZLES: Record<SiteId, Objective> = {
   },
   tram: {
     title: 'Tram stop',
-    text: 'Line up the wagons behind the tram, as on the board. A lever pulls the front wagon of its track onto the turntable, or pushes the one there onto a track with room.',
+    text: 'Line up the wagons behind the tram, as on the board. A lever pulls the front wagon of its track onto the turntable, or pushes the one there onto a track with room. The long siding holds two wagons, each short one a single wagon.',
   },
 };
 
@@ -69,11 +76,11 @@ const WATER_HELP: readonly Objective[] = [
 const WIND_HELP: readonly Objective[] = [
   {
     title: 'Count before you pull',
-    text: 'One ring after the other never works, because each winch moves a second one. Count the steps that each ring still needs, from gate to wind. How often do two rings need to move together?',
+    text: 'One ring alone never works, because each winch moves two. The order does not matter, only how often you use each winch.',
   },
   {
     title: 'A little sum',
-    text: 'Take the steps of the two rings of a winch, subtract the steps of the third ring, and halve the rest. That is how often this winch has to pull. Add 8 if the result is negative.',
+    text: 'For each winch: add the steps of its two rings, subtract the third, halve the rest. So often it has to pull. Below 0 means back.',
   },
 ];
 const TRAM_HELP: readonly Objective[] = [
@@ -90,20 +97,37 @@ const MIRROR_HELP: Objective = {
   title: 'Think backwards',
   text: 'Whoever follows the light undoes their own work. Set the mirror next to the tower first, and go back from there.',
 };
+const THOUGHTS = {
+  solar: [MIRROR_HELP],
+  wind: WIND_HELP,
+  water: WATER_HELP,
+  tram: TRAM_HELP,
+} as const;
+
+/** How many thoughts there are before the game gives away the next step. */
+export const thoughtsOf = (site: keyof typeof THOUGHTS): number => THOUGHTS[site].length;
+
+const stepsOf = (missing: readonly number[]): string =>
+  `Steps to go: ${missing.map((n, i) => `${WindRings.NAMES[i]} ${n}`).join(', ')}.`;
 
 /** The next thing worth doing. It suggests and never forces. */
 export function objective(state: GuideState): Objective | undefined {
-  if (state.site === 'solar' && state.puzzled.solar > 0) return { ...MIRROR_HELP, stays: true };
   const { site, puzzled } = state;
+  const riddle = site !== undefined && site !== 'garden';
+  if (riddle && state.nextStep) {
+    return { title: 'The next step', text: state.nextStep, stays: true, help: true };
+  }
   const thought =
-    (site === 'water' && WATER_HELP[puzzled.water - 1]) ||
-    (site === 'wind' && WIND_HELP[puzzled.wind - 1]) ||
-    (site === 'tram' && TRAM_HELP[puzzled.tram - 1]);
-  if (thought) return { ...thought, stays: true };
+    site === undefined || site === 'garden' ? undefined : THOUGHTS[site][puzzled[site] - 1];
+  const steps = site === 'wind' ? ` ${stepsOf(state.missing)}` : '';
+  if (thought) return { ...thought, text: thought.text + steps, stays: true, help: true };
   if (state.site) {
+    const { title, text } = PUZZLES[state.site];
     return {
-      ...PUZZLES[state.site],
+      title,
+      text: text + steps,
       stays: true,
+      help: riddle,
       goal: state.site === 'garden' ? 'blossom' : undefined,
     };
   }

@@ -105,13 +105,28 @@ onBeforeUnmount(() => stop?.());
 // The explanation steps back after a while. The title stays.
 const explained = ref(true);
 let timer = 0;
+/** The text in the corner. In a light garden it belongs to the plan. */
+const task = computed(() => {
+  const { riddle, objective } = props.state ?? {};
+  if (!riddle) return objective;
+  const { name, solved, hint, helps, pieces } = riddle;
+  const coloured = pieces.some(({ kind, color }) => kind === 'flower' && color !== 7);
+  const goal = `Bring light to every flower${coloured ? ', in the colour of its letter' : ''}.`;
+  return {
+    title: solved ? 'All flowers are open' : name,
+    text: solved ? '' : `${goal} ${hint}`,
+    goal: undefined,
+    stays: true,
+    help: helps,
+  };
+});
 watch(
-  () => props.state?.objective?.title,
+  () => task.value?.title,
   () => {
     explained.value = true;
     window.clearTimeout(timer);
     // The rules of a riddle stay until it is solved.
-    if (props.state?.objective?.stays) return;
+    if (task.value?.stays) return;
     timer = window.setTimeout(() => (explained.value = false), 16000);
   },
   { immediate: true },
@@ -121,7 +136,7 @@ onBeforeUnmount(() => window.clearTimeout(timer));
 // For quiet walks and pictures.
 const hidden = ref(false);
 useEventListener(window, 'keydown', ({ code, repeat }) => {
-  if (code === 'KeyH' && !repeat) hidden.value = !hidden.value;
+  if (code === 'KeyU' && !repeat) hidden.value = !hidden.value;
 });
 
 const bloom = computed(() =>
@@ -156,9 +171,10 @@ const bloom = computed(() =>
       <span ref="caption" class="compass__name" />
     </div>
     <Transition name="objective" mode="out-in">
-      <div v-if="state?.objective" :key="state.objective.title" class="objective">
-        <strong>{{ state.objective.title }}</strong>
-        <span :class="{ gone: !explained }">{{ state.objective.text }}</span>
+      <div v-if="state && task" :key="task.title" class="objective">
+        <strong>{{ task.title }}</strong>
+        <span :class="{ gone: !explained }">{{ task.text }}</span>
+        <small v-if="task.help"><kbd>{{ keysOf(state.device, 'hint')[0] }}</kbd> Hint</small>
       </div>
     </Transition>
     <div v-if="state" class="bag">
@@ -215,12 +231,15 @@ const bloom = computed(() =>
       />
     </Transition>
     <Transition name="plan">
-      <GardenPlan v-if="state?.riddle" :plan="state.riddle" :device="state.device" />
+      <GardenPlan v-if="state?.riddle" :plan="state.riddle" />
     </Transition>
     <div class="reticle" />
     <p v-if="state?.prompt" class="prompt" aria-live="polite">
       <kbd v-if="state.usable">{{ keysOf(state.device, 'use')[0] }}</kbd>
       {{ state.prompt }}
+      <span v-if="state.second" class="prompt__second">
+        <kbd>{{ keysOf(state.device, 'sense')[0] }}</kbd> {{ state.second }}
+      </span>
     </p>
   </div>
 </template>

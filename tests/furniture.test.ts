@@ -416,7 +416,14 @@ describe('volumes', () => {
     const physics = await Physics.create(plan);
     const player = new Player(physics);
     const still = { moveX: 0, sprint: false, jumpHeld: false, jump: false };
-    const intent = { ...still, moveZ: 1, interact: false, bicycle: false, sense: false };
+    const intent = {
+      ...still,
+      moveZ: 1,
+      interact: false,
+      bicycle: false,
+      sense: false,
+      hint: false,
+    };
     /** Walks towards the middle for two seconds and returns the distance that remains. */
     const walk = (item: Furniture): number => {
       const c = Math.cos(item.angle);

@@ -39,6 +39,7 @@ const IDLE: Intent = {
   interact: false,
   bicycle: false,
   sense: false,
+  hint: false,
 };
 const FORWARD = { ...IDLE, moveZ: 1 };
 let plan: CityPlan;

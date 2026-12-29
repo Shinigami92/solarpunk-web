@@ -19,6 +19,7 @@ const WALK = {
   interact: false,
   bicycle: false,
   sense: false,
+  hint: false,
 };
 let plan: CityPlan;
 beforeAll(() => {

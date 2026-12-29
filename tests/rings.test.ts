@@ -18,6 +18,7 @@ const IDLE = {
   interact: false,
   bicycle: false,
   sense: false,
+  hint: false,
 };
 let plan: CityPlan;
 let physics: Physics;
@@ -69,7 +70,7 @@ describe('sky rings', () => {
         const start = player.mode === 'walk' && (t > 0.4 || !player.grounded);
         const jump = start && Math.floor(t / STEP) % 20 === 0;
         player.step(STEP, { ...IDLE, moveZ: 1, sprint: true, jump, jumpHeld: true }, yaw, pitch);
-        director.step(STEP, false, false, yaw);
+        director.step(STEP, false, false, false, yaw);
         while (next < rings.length && flown.includes(rings[next]!)) next++;
       }
       if (next < rings.length) missed.push(`trail ${trail}: ${next} of ${rings.length}`);
@@ -104,7 +105,7 @@ describe('sky rings', () => {
       const over = !player.grounded && player.mode === 'walk' && player.position.y < roof.y + 1.3;
       const jump = Math.abs(time - 0.6) < STEP / 2 || (over && time > 0.8);
       player.step(STEP, { ...IDLE, moveZ: 1, sprint: true, jump, jumpHeld: true }, yaw, pitch);
-      director.step(STEP, false, false, yaw);
+      director.step(STEP, false, false, false, yaw);
       while (next < rings.length && flown.includes(rings[next]!)) next++;
     }
     expect(next).toBe(RINGS_PER_TRAIL);
@@ -131,6 +132,8 @@ describe('guide', () => {
     liftReady: false,
     puzzled: { solar: 0, wind: 0, water: 0, tram: 0 },
     site: undefined,
+    missing: [0, 0, 0],
+    nextStep: '',
   };
 
   it('leads from the first step to the finale without repeating itself', () => {

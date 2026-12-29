@@ -10,7 +10,8 @@ import { BloomField } from './bloom.ts';
 import { BLOOM_RADIUS, ladderTest, wallTest, type Goals, type Heart, type Seed } from './goals.ts';
 import { LightChain, Basins, Shunting, VineTrail, WindRings } from './puzzles.ts';
 import type { CisternSave } from './cistern.ts';
-import { objective, type GoalKind, type Objective } from './guide.ts';
+import { objective, thoughtsOf, type GoalKind, type Objective } from './guide.ts';
+import { solarStep, tramStep, waterStep, windStep } from './hints.ts';
 import { createDrops, type Drop } from './drops.ts';
 import { createRings, RINGS_PER_TRAIL, passes, type Ring } from './rings.ts';
 import { GIFTS, Lessons, NOTHING, type Gear, type LessonId } from './lessons.ts';
@@ -113,11 +114,13 @@ function schoolOf(
 }
 
 /** Turns of the big mirrors after which the guide gives away where to begin. */
-const MIRROR_PATIENCE = 22;
+const MIRROR_PATIENCE = [22] as const;
 /** Pours after which the guide gives a thought, and later the first half of the way. */
 const POUR_PATIENCE = [12, 26] as const;
 const PULL_PATIENCE = [14, 30] as const;
 const LEVER_PATIENCE = [30, 64] as const;
+const waited = (patience: readonly number[], tries: number): number =>
+  patience.filter((limit) => tries > limit).length;
 
 /** Connects the player's actions with goals, puzzles, abilities and saving. */
 export class Director {
@@ -129,6 +132,10 @@ export class Director {
   readonly wind = new WindRings();
   readonly water = new Basins();
   readonly tram = new Shunting();
+  /** How often the player has asked for help at each riddle. */
+  private readonly asked = { solar: 0, wind: 0, water: 0, tram: 0 };
+  /** The next step of a riddle in words, until the player has moved something. */
+  private nextStep: { site: SiteId; text: string } | undefined;
   readonly vine: VineTrail;
   readonly gardens: LightGardens;
   readonly lessons = new Lessons();
@@ -244,6 +251,8 @@ export class Director {
     if (this.storage) Progress.clear(this.storage);
     this.progress.clear();
     for (const puzzle of [this.solar, this.wind, this.water, this.tram]) puzzle.reset();
+    Object.assign(this.asked, { solar: 0, wind: 0, water: 0, tram: 0 });
+    this.nextStep = undefined;
     this.vine.reached = 0;
     this.gardens.reset();
     this.lessons.restart(NOTHING);
@@ -416,7 +425,7 @@ export class Director {
     return rise;
   }
 
-  step(delta: number, use: boolean, sense: boolean, yaw: number): void {
+  step(delta: number, use: boolean, sense: boolean, hint: boolean, yaw: number): void {
     const { x, y, z } = this.player.position;
     this.teach(delta, yaw);
     this.progress.journey.add(x, z, this.player.mode);
@@ -444,10 +453,12 @@ export class Director {
     }
     const garden = this.gardens.at(x, z, 1.5);
     garden?.think(delta);
-    if (sense && garden && !garden.over && garden.rest <= 0) {
+    if ((sense || hint) && garden && !garden.over && garden.rest <= 0) {
       garden.help();
       this.events.helped?.(garden, garden.hinted);
-    } else if (sense && this.progress.has('sense') && this.senseTimer === 0) {
+    } else if (hint) this.help();
+    else if (sense && this.second) this.use(true);
+    else if (sense && this.progress.has('sense') && this.senseTimer === 0) {
       this.senseTimer = 4;
       const reach = SENSE_RADIUS * (this.progress.skills.has('sense') ? 2 : 1);
       const found = this.goals.seeds.filter(
@@ -559,13 +570,29 @@ export class Director {
     return reached > 0 && !solved ? this.goals.vine[reached] : undefined;
   }
 
+  /** The sleeping site around a place. */
+  private siteAt(x: number, z: number): (typeof SITES)[number] | undefined {
+    return SITES.find(
+      (s) => !this.progress.sites.has(s.id) && Math.hypot(s.x - x, s.z - z) < s.radius + 12,
+    );
+  }
+
+  /** How many thoughts each riddle has given, by key or after many tries. */
+  private get puzzled(): Record<Exclude<SiteId, 'garden'>, number> {
+    const { asked } = this;
+    return {
+      solar: Math.max(asked.solar, waited(MIRROR_PATIENCE, this.solar.turns)),
+      water: Math.max(asked.water, waited(POUR_PATIENCE, this.water.pours)),
+      wind: Math.max(asked.wind, waited(PULL_PATIENCE, this.wind.pulls)),
+      tram: Math.max(asked.tram, waited(LEVER_PATIENCE, this.tram.pulls)),
+    };
+  }
+
   /** The next thing worth doing. */
   get objective(): Objective | undefined {
     const { progress } = this;
     const { x, z } = this.player.position;
-    const site = SITES.find(
-      (s) => !progress.sites.has(s.id) && Math.hypot(s.x - x, s.z - z) < s.radius + 12,
-    );
+    const site = this.siteAt(x, z);
     const blossom = this.nextBlossom;
     const onVine = blossom && Math.hypot(blossom.x - x, blossom.z - z) < 40;
     return objective({
@@ -581,12 +608,9 @@ export class Director {
       riddles: this.gardens.crystals,
       crystals: progress.crystals,
       site: site?.id ?? (onVine ? 'garden' : undefined),
-      puzzled: {
-        solar: this.solar.turns > MIRROR_PATIENCE ? 1 : 0,
-        water: POUR_PATIENCE.filter((pours) => this.water.pours > pours).length,
-        wind: PULL_PATIENCE.filter((pulls) => this.wind.pulls > pulls).length,
-        tram: LEVER_PATIENCE.filter((pulls) => this.tram.pulls > pulls).length,
-      },
+      puzzled: this.puzzled,
+      missing: this.wind.missing,
+      nextStep: this.nextStep?.site === site?.id ? (this.nextStep?.text ?? '') : '',
       liftReady: this.awakeLifts().length > 0,
     });
   }
@@ -670,11 +694,43 @@ export class Director {
     if (site === 'water') return this.describeBasin(index);
     if (site === 'tram') return this.describeWagon(index);
     if (site !== 'wind') return '';
-    const pair = WindRings.PAIRS[index];
     // The lever at the mast is for everybody who has lost count.
-    if (!pair) return this.wind.pulls > 0 ? 'Turn all rings back to the beginning' : '';
-    const [a, b] = pair.toSorted();
-    return `Turn the ${WindRings.NAMES[a!]} and the ${WindRings.NAMES[b!]} ring`;
+    if (!WindRings.PAIRS[index]) {
+      return this.wind.atStart ? '' : 'Turn all rings back to the beginning';
+    }
+    return `Turn the ${WindRings.pairName(index)} ring`;
+  }
+
+  /** What the second key does with the control in front of the player. */
+  get second(): string {
+    const { target } = this;
+    if (!target || !('site' in target) || target.site !== 'wind') return '';
+    return WindRings.PAIRS[target.index] ? 'Turn them back' : '';
+  }
+
+  /** The riddle whose rules are on the screen. */
+  private get riddle(): Exclude<SiteId, 'garden'> | undefined {
+    const { x, z } = this.player.position;
+    const site = this.siteAt(x, z)?.id;
+    return site === 'garden' ? undefined : site;
+  }
+
+  /** The player asks for help: first the thoughts one after another, then the very next step. */
+  private help(): void {
+    const { riddle } = this;
+    if (!riddle) return;
+    const known = this.puzzled[riddle];
+    if (known < thoughtsOf(riddle)) {
+      this.asked[riddle] = known + 1;
+      return;
+    }
+    const steps = {
+      solar: () => solarStep(this.solar),
+      wind: () => windStep(this.wind),
+      water: () => waterStep(this.water),
+      tram: () => tramStep(this.tram),
+    };
+    this.nextStep = { site: riddle, text: steps[riddle]() };
   }
 
   private describeBasin(index: number): string {
@@ -718,7 +774,8 @@ export class Director {
     return target.site !== 'tower' || this.liftRuns(target.index);
   }
 
-  private use(): void {
+  /** `back` is true for the second key. */
+  private use(back = false): void {
     const { target } = this;
     if (!target) return;
     if (!('site' in target)) {
@@ -748,9 +805,10 @@ export class Director {
     } else if (site === 'tram') {
       if (!this.tram.use(index)) return;
     } else if (site === 'wind') {
-      if (index < 3) this.wind.pull(index);
-      else this.wind.reset();
+      if (index < 3) this.wind.pull(index, back);
+      else this.wind.restart();
     }
+    this.nextStep = undefined;
     this.events.control?.(target);
     if (this.isSolved(site)) this.finish(site);
     else this.save(this.progress.position?.[3] ?? 0);

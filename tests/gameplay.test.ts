@@ -25,6 +25,7 @@ const IDLE = {
   interact: false,
   bicycle: false,
   sense: false,
+  hint: false,
 };
 let plan: CityPlan;
 let goals: Goals;
@@ -175,6 +176,15 @@ describe('puzzles', () => {
       wind.pull(winch);
     }
     expect(wind.solved).toBe(true);
+    const { pulls } = wind;
+    wind.pull(1);
+    wind.pull(1, true);
+    expect(wind.solved).toBe(true);
+    // Whoever starts over has still tried as often, so help must not move away again.
+    wind.restart();
+    expect(wind.rings).toEqual([...START]);
+    expect(wind.missing).toEqual([3, 5, 4]);
+    expect(wind.pulls).toBe(pulls + 2);
   });
 
   it('grows the vine only in order', () => {

@@ -8,6 +8,7 @@ export const KEY_NAMES = {
     use: ['E'],
     ride: ['B'],
     sense: ['Q'],
+    hint: ['H'],
     map: ['M'],
   },
   gamepad: {
@@ -18,6 +19,7 @@ export const KEY_NAMES = {
     use: ['X'],
     ride: ['Y'],
     sense: ['LB'],
+    hint: ['D-pad ▼'],
     map: ['View'],
   },
 } as const;

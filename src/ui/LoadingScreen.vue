@@ -6,7 +6,10 @@ defineProps<{ value: number; label: string }>();
 
 <template>
   <main class="screen screen--solid">
-    <SeedMark :value="value" />
+    <div class="growing">
+      <i />
+      <SeedMark :value="value" />
+    </div>
     <h1>Solarpunk City</h1>
     <progress :value="value" max="1" :aria-label="label" />
     <p class="quiet" aria-live="polite">{{ label }}</p>

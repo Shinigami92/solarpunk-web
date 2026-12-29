@@ -19,6 +19,7 @@ const IDLE = {
   interact: false,
   bicycle: false,
   sense: false,
+  hint: false,
 };
 
 describe('travelling', () => {
