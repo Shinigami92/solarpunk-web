@@ -152,11 +152,26 @@ function pieces(p: Plan): number[] {
   return result;
 }
 
-/** Distance along the edge in metres. */
-export function measure(p: Plan): { length: number; at: (q: number) => number } {
+export interface Edge {
+  length: number;
+  /** Distance along the edge in metres at a position from 0 to 8. */
+  at: (q: number) => number;
+  /** The way back: position at a distance. */
+  on: (metres: number) => number;
+}
+
+/** Measures the edge of a plan. */
+export function measure(p: Plan): Edge {
   const sums = pieces(p);
   return {
     length: sums[8]!,
+    on: (metres) => {
+      const turns = Math.floor(metres / sums[8]!);
+      const rest = metres - turns * sums[8]!;
+      let piece = 0;
+      while (piece < 7 && sums[piece + 1]! <= rest) piece++;
+      return turns * 8 + piece + (rest - sums[piece]!) / (sums[piece + 1]! - sums[piece]!);
+    },
     at: (q) => {
       const turns = Math.floor(q / 8);
       const w = q - turns * 8;

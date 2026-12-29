@@ -4,6 +4,7 @@ import type { Design, Terrace } from './design.ts';
 import type { Draft, Tint } from './draft.ts';
 import { PLANT_SIZE, type PlantKind } from '../vegetation/kinds.ts';
 import { bush, fork, tree, vine } from './foliage.ts';
+import { drawHeart, shaftOf, toLine, type Heart } from './hearts.ts';
 import { curb, furnish, lantern, viewBench } from './terrace.ts';
 import { designVolumes } from './volumes.ts';
 import { columns, distanceTo, grow, locate, measure, spaced, spot, type Plan } from './shape.ts';
@@ -138,6 +139,8 @@ export function garden(
   rng: Random,
   /** Places that stay free, so that people can arrive there. */
   landings: readonly { x: number; z: number }[] = [],
+  /** What fills the middle. */
+  heart?: Heart,
 ): void {
   const { palette } = design;
   const { y, outline, core, slab } = terrace;
@@ -322,6 +325,19 @@ export function garden(
   const corners = [1.5, 3.5, 5.5, 7.5].filter((q) => !isOpen(q));
   const first = rng.int(0, 3);
   const taken: (readonly [x: number, z: number, radius: number])[] = [];
+  if (heart) {
+    // Beds around it take the rest of the free floor.
+    taken.push([heart.x, heart.z, (heart.room > heart.r + 1.8 ? heart.r + 2.15 : heart.r) + 0.35]);
+    drawHeart(d.at(heart.x, y, heart.z, heart.turn), heart);
+  }
+  const isLanding = (px: number, pz: number, space: number): boolean =>
+    landings.some((place) => Math.hypot(place.x - px, place.z - pz) < space + 0.6);
+  // On the roof the cabin of the lift comes over the edge on the street side.
+  const shaft = y === design.height ? shaftOf(design) : 0;
+  const isCrossed = (px: number, pz: number, space: number): boolean =>
+    shaft > 0 && landings.some((place) => toLine(px, pz, place.x, place.z, shaft, 0) < space + 1);
+  const isTaken = (px: number, pz: number, space: number): boolean =>
+    taken.some(([tx, tz, r]) => Math.hypot(tx - px, tz - pz) < r + space);
   for (let k = 0; k < Math.min(most, corners.length); k++) {
     const corner = corners[(first + k) % corners.length]!;
     const pair = rng.chance(design.terraces.length > 4 ? 0.25 : 0.5) ? 2 : 1;
@@ -331,6 +347,8 @@ export function garden(
       const { x, z } = at;
       if (d.lod === 3 && i > 0) continue;
       if (!isClear(x, z, 2) || (core && distanceTo(core, x, z) < 0.6)) continue;
+      if (heart && Math.hypot(heart.x - x, heart.z - z) < heart.r + 0.5) continue;
+      if (isLanding(x, z, 2.2) || isCrossed(x, z, 0.6)) continue;
       tree(d, rng, x, y + 0.25, z, height);
       taken.push([x, z, 0.7]);
     }
@@ -354,8 +372,6 @@ export function garden(
         Math.abs(dz * c - dx * t) < wall.width / 2 + space
       );
     });
-  const isLanding = (px: number, pz: number, space: number): boolean =>
-    landings.some((place) => Math.hypot(place.x - px, place.z - pz) < space + 0.6);
   // Free floor between the beds
   const isFloor = (px: number, pz: number, space: number): boolean =>
     distanceTo(outline, px, pz) < lip - 1.8 - space && !isBlocked(px, pz, space);
@@ -373,6 +389,7 @@ export function garden(
         return (
           !isBlocked(px, pz, 0.35) &&
           !isLanding(px, pz, 0.4) &&
+          !isCrossed(px, pz, 0.3) &&
           taken.every(([tx, tz, r]) => Math.hypot(tx - px, tz - pz) > r + 0.3) &&
           distanceTo(outline, px, pz) < lip - (end === side ? 1.95 : 1.6)
         );
@@ -384,6 +401,9 @@ export function garden(
     const bz = z + nx * side * along;
     if (!isClear(bx, bz, 2.2) || (core && distanceTo(core, bx, bz) < 1)) continue;
     taken.push([bx, bz, half + 0.05]);
+    d.barrier(bx, bz, angle, 0.22, half, y, y + 0.45, true);
+    // Its back is on the side away from the view.
+    d.barrier(bx - nx * 0.28, bz - nz * 0.28, angle, 0.06, half, y, y + 0.86, false);
     if (d.lod === 0) {
       viewBench(
         d,
@@ -402,15 +422,17 @@ export function garden(
     if (isOpen(q)) continue;
     const at = locate(outline, q, -2.05, s);
     if (core && distanceTo(core, at.x, at.z) < 0.4) continue;
-    if (isLanding(at.x, at.z, 0.15)) continue;
+    if (isLanding(at.x, at.z, 0.15) || isCrossed(at.x, at.z, 0)) continue;
+    if (isTaken(at.x, at.z, 0.1)) continue;
     lantern(d, at.x, y, at.z, palette.light);
+    d.barrier(at.x, at.z, 0, 0.07, 0.07, y, y + 1.1, false);
     taken.push([at.x, at.z, 0.15]);
   }
   if (d.lod > 0) return;
   const own = fork(rng);
   const take = (px: number, pz: number, radius: number): boolean => {
     if (!isClear(px, pz, 1.4 + radius) || isBlocked(px, pz, radius + 0.2)) return false;
-    if (isLanding(px, pz, radius)) return false;
+    if (isLanding(px, pz, radius) || isCrossed(px, pz, radius)) return false;
     if (core && distanceTo(core, px, pz) < 1.7 + radius) return false;
     if (taken.some(([tx, tz, r]) => Math.hypot(tx - px, tz - pz) < r + radius)) return false;
     taken.push([px, pz, radius]);

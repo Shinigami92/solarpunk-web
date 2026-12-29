@@ -433,6 +433,8 @@ function crownCards(rng: Random, lobes: readonly Lobe[], options: CrownOptions):
 }
 
 interface FoliageOptions extends CrownOptions {
+  /** Metres from the trunk within which leaves have to end. */
+  reach?: number;
   /** Cards on each spray. */
   spray?: number;
   /** 1 lets the leaves lie flat like the storeys of a cherry, 0 turns them all outwards. */
@@ -540,7 +542,11 @@ function foliage(rng: Random, lobes: readonly Lobe[], options: FoliageOptions): 
     }
     tips.push(ends);
   }
-  return { cards: shuffled(rng, cards), tips };
+  // Taking them out at the end keeps the rest of the plant as it is.
+  const { reach = Infinity } = options;
+  const inside = ({ pivot, up, height }: Card): boolean =>
+    Math.hypot(pivot[0] + up[0] * height, pivot[2] + up[2] * height) < reach;
+  return { cards: shuffled(rng, cards).filter(inside), tips };
 }
 
 /** Every level of detail takes cards from the front, so all parts of the plant must be there. */
@@ -912,6 +918,8 @@ function willow(): PlantShape {
       rise: -0.2,
       flutter: 1.4,
       stray: 0,
+      // Farther out only strands hang. In their gaps a leaf there would float in the air.
+      reach: 4,
     },
     middle: 170,
     shadow: 40,

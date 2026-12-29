@@ -138,7 +138,29 @@ export function planQuays(plan: Pick<CityPlan, 'waters' | 'height' | 'streetEdge
         while (wide > 0.6 && !free(x - nx * wide, z - nz * wide)) wide -= 0.2;
         return [x, z, nx, nz, top, wide];
       };
+      /**
+       * At a river the wall of a canal ends below the promenade. Lying on top of it, the strip would
+       * show its edge and a sharp corner.
+       */
+      const sink = (end: QuaySample): void => {
+        const atRiver = waters.some((other) => {
+          if (other === own || other.kind !== 'river') return false;
+          const { x: xs, z: zs } = other.line;
+          const reach = other.halfWidth - RIVER.face + 0.6;
+          for (let i = 0; i < xs.length - 1; i++)
+            if (distanceToSegment(end[0], end[1], xs[i]!, zs[i]!, xs[i + 1]!, zs[i + 1]!) < reach)
+              return true;
+          return false;
+        });
+        if (!atRiver) return;
+        run = run.map((sample): QuaySample => {
+          const [x, z, nx, nz, top, width] = sample;
+          if (Math.hypot(x - end[0], z - end[1]) > RIVER.shelf) return sample;
+          return [x, z, nx, nz, Math.min(top, RIVER.top - 0.05), width];
+        });
+      };
       const finish = (): void => {
+        if (!river) for (const end of [run[0]!, run.at(-1)!]) sink(end);
         for (let i = 0; i < run.length - 1; i += PIECE) {
           const samples = run
             .slice(i, i + PIECE + 1)

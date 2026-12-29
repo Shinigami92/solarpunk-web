@@ -550,6 +550,23 @@ function easel(d: Draft, at: Place, rng: Random): void {
 
 const THINGS = ['tea', 'vegetables', 'hives', 'potted', 'reading', 'easel'] as const;
 
+/** Boxes that stop the player: place away from the edge and along it, half the size, and height. */
+const SOLID: Record<
+  (typeof THINGS)[number],
+  readonly (readonly [a: number, b: number, hx: number, hz: number, top: number])[]
+> = {
+  tea: [[0, 0, 0.26, 0.26, 0.72]],
+  vegetables: [[0, 0, 0.33, 0.73, 0.54]],
+  hives: [
+    [0, -0.32, 0.25, 0.27, 0.95],
+    [0, 0.32, 0.25, 0.27, 0.76],
+  ],
+  potted: [[-0.05, 0, 0.27, 0.27, 0.52]],
+  // One may walk over a rug with cushions.
+  reading: [],
+  easel: [[-0.05, 0, 0.16, 0.26, 1.5]],
+};
+
 export interface Room {
   outline: Plan;
   y: number;
@@ -571,35 +588,41 @@ export function furnish(
   most: number,
   rng: Random,
 ): void {
-  fine(d, () => {
-    for (const side of rng.chance(0.5) ? [-1, 1] : [1, -1]) {
-      const p = locate(outline, view, lip - 0.95, s);
-      const [x, z] = [p.x - p.nz * side * 2.1, p.z + p.nx * side * 2.1];
-      const { nx, nz } = p;
-      // Not where the bed of the next side begins
-      if (!isFloor(x - nx * 1.6, z - nz * 1.6, 0.3) || !take(x, z, 0.5)) continue;
-      telescope(d, (a, up, b) => [x - nx * a + nz * b, y + up, z - nz * a - nx * b]);
-      break;
+  // Only the drawing is left out from afar and for walls. Where things stand never depends on it.
+  for (const side of rng.chance(0.5) ? [-1, 1] : [1, -1]) {
+    const p = locate(outline, view, lip - 0.95, s);
+    const [x, z] = [p.x - p.nz * side * 2.1, p.z + p.nx * side * 2.1];
+    const { nx, nz } = p;
+    // Not where the bed of the next side begins
+    if (!isFloor(x - nx * 1.6, z - nz * 1.6, 0.3) || !take(x, z, 0.5)) continue;
+    fine(d, () => telescope(d, (a, up, b) => [x - nx * a + nz * b, y + up, z - nz * a - nx * b]));
+    d.barrier(x - nx * 0.1, z - nz * 0.1, 0, 0.2, 0.2, y, y + 1.2, false);
+    break;
+  }
+  let left = most;
+  let next = rng.int(0, THINGS.length - 1);
+  for (const q of places) {
+    if (left === 0) return;
+    const p = locate(outline, q, lip - 2.42, s);
+    const { x, z, nx, nz } = p;
+    // It must not reach into a bed around the corner, and leave room to walk past.
+    if (!isFloor(x, z, 0.6) || !isFloor(x - nx * 1.9, z - nz * 1.9, 0.9)) continue;
+    if (!take(x, z, 0.95)) continue;
+    const at: Place = (a, up, b) => [x - nx * a + nz * b, y + up, z - nz * a - nx * b];
+    const angle = Math.atan2(-nz, -nx);
+    const thing = THINGS[next++ % THINGS.length]!;
+    left--;
+    for (const [a, b, hx, hz, top] of SOLID[thing]) {
+      const [px, , pz] = at(a, 0, b);
+      d.barrier(px, pz, angle, hx, hz, y, y + top, top < 0.6);
     }
-    let left = most;
-    let next = rng.int(0, THINGS.length - 1);
-    for (const q of places) {
-      if (left === 0) return;
-      const p = locate(outline, q, lip - 2.42, s);
-      const { x, z, nx, nz } = p;
-      // It must not reach into a bed around the corner, and leave room to walk past.
-      if (!isFloor(x, z, 0.6) || !isFloor(x - nx * 1.9, z - nz * 1.9, 0.9)) continue;
-      if (!take(x, z, 0.95)) continue;
-      const at: Place = (a, up, b) => [x - nx * a + nz * b, y + up, z - nz * a - nx * b];
-      const angle = Math.atan2(-nz, -nx);
-      const thing = THINGS[next++ % THINGS.length]!;
-      left--;
+    fine(d, () => {
       if (thing === 'tea') teaTable(d, at, rng);
       else if (thing === 'vegetables') vegetables(d, at, angle, rng);
       else if (thing === 'hives') hives(d, at, angle, rng);
       else if (thing === 'potted') potted(d, at, rng);
       else if (thing === 'reading') reading(d, (a, up, b) => at(a + 0.14, up, b), angle, rng);
       else easel(d, at, rng);
-    }
-  });
+    });
+  }
 }

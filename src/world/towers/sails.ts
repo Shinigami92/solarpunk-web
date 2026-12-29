@@ -2,6 +2,7 @@ import type { Lot } from '../plan/buildings.ts';
 import { clamp } from '../random.ts';
 import type { Vec3 } from '../surface.ts';
 import { BASE, describeTower, type Design } from './design.ts';
+import { gardenVolumes } from './gardens.ts';
 import { locate, spot, type Plan } from './shape.ts';
 import type { Volume } from './volumes.ts';
 
@@ -82,10 +83,14 @@ const SLICE = 2.4;
 const THICK = 0.3;
 
 /**
- * The sails on the roofs as walls. They are only for the player: plans for goals and lifts don't
- * know them, so that no place in the city moves because of them.
+ * Walls that are only for the player: the sails on the roofs, and the furniture, trees and hearts of
+ * the sky gardens. Plans for goals and lifts don't know them, so that no place in the city moves
+ * because of them.
  */
-export function sailVolumes(lot: Lot): Volume[] {
+export const sailVolumes = (lot: Lot): Volume[] => [...sailWalls(lot), ...gardenVolumes(lot)];
+
+/** The sails on the roofs as walls. */
+export function sailWalls(lot: Lot): Volume[] {
   const design = describeTower(lot);
   const cos = Math.cos(lot.facing);
   const sin = Math.sin(lot.facing);

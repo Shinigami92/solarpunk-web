@@ -51,6 +51,21 @@ export class Draft {
     );
   }
 
+  /**
+   * Marks a box that the player cannot walk through: its middle, its turn, half its size and its
+   * lower and upper end. A drawing ignores it, see `GhostDraft`.
+   */
+  barrier(
+    _x: number,
+    _z: number,
+    _turn: number,
+    _hx: number,
+    _hz: number,
+    _bottom: number,
+    _top: number,
+    _walkable: boolean,
+  ): void {}
+
   /** Puts a real plant here. Returns false when the caller wants a modelled one. */
   plant(kind: PlantKind, x: number, y: number, z: number, look: PlantLook): boolean {
     const { plants } = this.out;

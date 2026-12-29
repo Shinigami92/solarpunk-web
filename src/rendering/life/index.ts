@@ -34,6 +34,7 @@ import { SkyView } from './sky.ts';
 import { PortView } from './skyport.ts';
 import { createStationArt } from './stations.ts';
 import { TramView } from './tram.ts';
+import { WindWheels } from './wind-wheels.ts';
 
 export interface CityLifeOptions {
   /** How awake a place of the city is, from 0 to 1. */
@@ -83,6 +84,7 @@ export class CityLife {
   private readonly bikeView: BikeView;
   private readonly boats: Boats;
   private readonly boatView: BoatView;
+  private readonly windWheels: WindWheels;
   /** Small birds near the player. */
   readonly birds: Birds;
   private readonly birdView: BirdView;
@@ -129,6 +131,7 @@ export class CityLife {
     this.bikeView = new BikeView(this.bikes, dusk);
     this.boats = new Boats(plan, this.actors, amount);
     this.boatView = new BoatView(this.boats, dusk);
+    this.windWheels = new WindWheels(plan, dusk);
     this.vehicles = [
       ...this.tramView.vehicles,
       ...this.sky.vehicles,
@@ -157,6 +160,7 @@ export class CityLife {
       this.port.group,
       this.bikeView.group,
       this.boatView.group,
+      this.windWheels.mesh,
       this.birdView.mesh,
       this.critterView.group,
       this.fish.mesh,
@@ -192,6 +196,7 @@ export class CityLife {
     this.bikeView.update();
     this.boats.update(this.eye, delta);
     this.boatView.update(delta);
+    this.windWheels.update(delta);
     this.crowd.update(this.eye, player, delta, bloomAt);
     this.people.update(camera, delta);
     this.birds.update(player, delta, this.crowd.near);
@@ -212,6 +217,7 @@ export class CityLife {
     this.port.dispose();
     this.bikeView.dispose();
     this.boatView.dispose();
+    this.windWheels.dispose();
     this.birdView.dispose();
     this.critterView.dispose();
     this.fish.dispose();

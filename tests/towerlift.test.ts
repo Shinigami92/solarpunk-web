@@ -4,7 +4,7 @@ import { Physics } from '../src/player/physics.ts';
 import { Player } from '../src/player/player.ts';
 import { createPlan, type CityPlan } from '../src/world/plan/plan.ts';
 import { describeTower } from '../src/world/towers/design.ts';
-import { onWave, sailVolumes, wavesOf } from '../src/world/towers/sails.ts';
+import { onWave, sailWalls, wavesOf } from '../src/world/towers/sails.ts';
 
 const STEP = 1 / 60;
 const IDLE = {
@@ -96,7 +96,7 @@ describe('tower lifts', () => {
         expect(hit).toBeLessThan(5);
       }
       const { roof } = lifts.find(({ foot }) => Math.hypot(foot.x - lot.x, foot.z - lot.z) < 40)!;
-      for (const v of sailVolumes(lot)) {
+      for (const v of sailWalls(lot)) {
         const [dx, dz] = [roof.x - v.x, roof.z - v.z];
         const along = Math.abs(dx * Math.cos(v.angle) + dz * Math.sin(v.angle)) - v.depth / 2;
         const across = Math.abs(dz * Math.cos(v.angle) - dx * Math.sin(v.angle)) - v.width / 2;

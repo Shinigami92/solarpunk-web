@@ -227,6 +227,26 @@ function waves(d: Draft, design: Design, body: Body): void {
     if (d.lod < 2) {
       d.use('timber', palette.accent, 0.3, 0, 0.85);
       d.ledge(shape, y, around, true, -0.1, out);
+      if (d.lod === 0)
+        fine(d, () => {
+          // A handrail and a rope below it follow the edge of the slab.
+          d.use('brass', [1, 0.9, 0.72], 0.15, 0.3);
+          for (const [up, wide] of [
+            [1, 0.05],
+            [0.62, 0.02],
+          ] as const)
+            moulding(
+              d,
+              shape,
+              y + up,
+              around,
+              [
+                [-0.14, 0],
+                [-0.14, wide],
+              ],
+              (q, extra) => out(q) + extra,
+            );
+        });
       // Plants grow where the balconies are deep.
       const rng = seeded(design, y);
       const start = rng.range(0, 8);
@@ -307,6 +327,39 @@ function bands(d: Draft, design: Design, body: Body): void {
   }
 }
 
+/** Half the width of the glass strip in a corner shell, as a share of the corner. */
+const SLOT = 0.23;
+
+/** Bars across the glass strips of the corner shells, and a line of light on one side. */
+function slots(d: Draft, { palette }: Design, body: Body, shape: Plan): void {
+  const step = d.by(1, 2, 4, 9);
+  const tall = d.by(0.34, 0.5, 1, 2);
+  const cells = d.by(2, 1, 1, 1);
+  frame(d, palette, true, 0.6);
+  for (let y = body.y0 + FLOOR * step; y < body.y1 - 1; y += FLOOR * step)
+    for (const piece of [1, 3, 5, 7])
+      d.grid(cells, d.lod === 0 ? 2 : 1, false, (i, j, p) => {
+        const q = piece + 0.5 + SLOT * ((i / cells) * 2 - 1);
+        const at = locate(shape, q, d.lod === 0 && j !== 1 ? 0.02 : 0.24, s);
+        p[0] = at.x;
+        p[1] = y - 0.1 + (j / (d.lod === 0 ? 2 : 1)) * tall;
+        p[2] = at.z;
+        p[3] = i;
+        p[4] = j * tall;
+      });
+  if (d.lod > 1) return;
+  d.use('lightline', palette.glow, 0, 0.85);
+  for (const piece of [1, 7])
+    d.grid(1, 1, false, (i, j, p) => {
+      const at = locate(shape, piece + 0.5 - SLOT + i * 0.035, 0.3, s);
+      p[0] = at.x;
+      p[1] = j ? body.y1 : body.y0;
+      p[2] = at.z;
+      p[3] = i * 0.1;
+      p[4] = p[1]!;
+    });
+}
+
 /** Smooth ceramic edges and rows of thin sun blades, some of them solar. */
 function blade(d: Draft, design: Design, body: Body): void {
   const { palette } = design;
@@ -326,23 +379,34 @@ function blade(d: Draft, design: Design, body: Body): void {
   // The four corners are one white shell each.
   if (palette.finish === 'clay') d.use('ceramic', palette.shell, 0.12, 0.3);
   else frame(d, palette, false, 0.3);
-  const across = d.by(5, 3, 3, 2);
+  const across = d.by(3, 2, 1, 2);
   const rows = d.by(3, 2, 1, 1);
+  // It opens in the middle, where balconies stand in front of a strip of glass.
+  const gap = d.lod < 3 ? SLOT : 0;
   for (const piece of [1, 3, 5, 7]) {
     // Near by, the edges of the shell turn back to the glass.
     const turn = d.lod < 2 ? 1 : 0;
-    d.grid(across + turn * 2, rows, false, (i, j, p) => {
-      const inner = turn === 0 || (i > 0 && i < across + 2);
-      const reach = piece === 1 || piece === 7 ? 0.24 : 0.1;
-      const q = piece - reach + (1 + reach * 2) * clamp((i - turn) / across, 0, 1);
-      const at = locate(shape, q, inner ? 0.42 : -0.1, s);
-      p[0] = at.x;
-      p[1] = body.y0 + ((top - body.y0) * j) / rows;
-      p[2] = at.z;
-      p[3] = i * 0.9;
-      p[4] = p[1]!;
-    });
+    const reach = piece === 1 || piece === 7 ? 0.24 : 0.1;
+    const parts =
+      gap > 0
+        ? [
+            [piece - reach, piece + 0.5 - gap],
+            [piece + 0.5 + gap, piece + 1 + reach],
+          ]
+        : [[piece - reach, piece + 1 + reach]];
+    for (const [from, to] of parts)
+      d.grid(across + turn * 2, rows, false, (i, j, p) => {
+        const inner = turn === 0 || (i > 0 && i < across + 2);
+        const q = from! + (to! - from!) * clamp((i - turn) / across, 0, 1);
+        const at = locate(shape, q, inner ? 0.42 : -0.1, s);
+        p[0] = at.x;
+        p[1] = body.y0 + ((top - body.y0) * j) / rows;
+        p[2] = at.z;
+        p[3] = i * 0.9;
+        p[4] = p[1]!;
+      });
   }
+  if (gap > 0) slots(d, design, body, shape);
   const outer = shape.z > 0 ? 6 : 2;
   const step = d.by(1, 1, 2, 5);
   const cells = d.by(3, 2, 1, 1);
@@ -517,6 +581,22 @@ export function dress(d: Draft, design: Design, body: Body): void {
   }
 }
 
+/** Number of fins of a `helix` tower. */
+export const FINS = 24;
+
+/** Positions of the fins. The middle of every side lies between two of them. */
+export function finPlaces(base: Plan): number[] {
+  const edge = measure(base);
+  return spaced(base, FINS, (edge.at(0.5) / edge.length) * FINS + 0.5);
+}
+
+/** Number of ribs of the diagonal net in each direction, and how far it leans on its way up. */
+export const netOf = (shape: Plan): { count: number; lean: number } => {
+  const { length } = measure(shape);
+  // One turn for each 100 m, rounded so that the net closes at the top.
+  return { count: Math.max(4, Math.round(length / 6.4)), lean: 1 / (length * 1.75) };
+};
+
 /** Structure that runs over several bodies, up into the crown. */
 export function structure(d: Draft, design: Design): void {
   const { palette, height, bodies, family } = design;
@@ -525,10 +605,8 @@ export function structure(d: Draft, design: Design): void {
   if (family === 'helix') {
     const base = main.at(BASE);
     const every = d.by(1, 1, 2, 3);
-    const total = 24;
-    // The middle of every side lies between two fins.
-    const edge = measure(base);
-    const places = spaced(base, total, (edge.at(0.5) / edge.length) * total + 0.5);
+    const total = FINS;
+    const places = finPlaces(base);
     const extra = clamp(lift * 0.13, 7, 24);
     const rise = (i: number): number =>
       height + extra * (0.3 + 0.7 * (0.5 - 0.5 * Math.cos((places[i * every]! / 8) * TAU + 0.6)));
@@ -727,8 +805,7 @@ function weave(d: Draft, design: Design, body: Body): void {
     const b = i === 255 ? 8 : table[i + 1]!;
     return a + (b - a) * (at - i);
   };
-  // One turn for each 100 m, rounded so that the net closes at the top.
-  const lean = 1 / (edge.length * 1.75);
+  const { lean } = netOf(shape);
   const heights = levels(body.y0, body.y1, FLOOR * d.by(1.6, 3, 5, 5));
   frame(d, palette, false);
   for (const way of [1, -1])
