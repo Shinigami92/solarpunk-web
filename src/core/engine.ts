@@ -1149,7 +1149,7 @@ export async function createGame(
     motif = next;
     if (photo.on || !motif || director.progress.cards.has(motif.id) || seenFor < 0.75) return;
     tipIn = 200;
-    toast('A good motif', `Press P and take a postcard: ${motif.title}.`);
+    toast(`A good motif: ${motif.title}`, `${motif.hint}. Press P and take a postcard.`);
   };
   const takeCard = (): void => {
     const { cards } = director.progress;

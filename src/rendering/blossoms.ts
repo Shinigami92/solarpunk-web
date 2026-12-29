@@ -55,6 +55,16 @@ const POD_SHAPE = [
   [0.09, 0.28],
   [0, 0.284],
 ] as const;
+/** A green cup holds the feet of the petals. It rests in the water of the bowl. */
+const CUP_SIDES = 14;
+const CUP_SHAPE = [
+  [0, -0.05],
+  [0.15, -0.045],
+  [0.235, -0.01],
+  [0.285, 0.045],
+  [0.3, 0.085],
+  [0.24, 0.07],
+] as const;
 
 /** Width of a petal, for a share of its length: a slim foot, a full belly and a small point. */
 const profile = (t: number): number =>
@@ -152,6 +162,21 @@ function flower(): InstancedBufferGeometry {
         normal.push((0.38 * u) / size, lid / size, -(1 - lid * 0.9) / size);
         coordinates.push(u * 0.5 + 0.5, j / (POD_SHAPE.length - 1));
         petal.push((n / POD_SIDES) * Math.PI * 2, 0, 0, POD);
+      }
+    });
+  }
+  for (let n = 0; n < CUP_SIDES; n++) {
+    grid(1, CUP_SHAPE.length - 1);
+    CUP_SHAPE.forEach(([radius, height], j) => {
+      const [inner, low] = CUP_SHAPE[Math.max(0, j - 1)]!;
+      const [outer, high] = CUP_SHAPE[Math.min(CUP_SHAPE.length - 1, j + 1)]!;
+      const size = Math.hypot(outer - inner, high - low);
+      for (const u of [1, -1]) {
+        position.push(u * Math.tan(Math.PI / CUP_SIDES) * radius, height, -radius);
+        // Seen from the middle, the outside of the cup looks away and down.
+        normal.push(0, -(outer - inner) / size, -(high - low) / size);
+        coordinates.push(u * 0.5 + 0.5, 0.3 + j * 0.012);
+        petal.push((n / CUP_SIDES) * Math.PI * 2, 0, 0, POD);
       }
     });
   }

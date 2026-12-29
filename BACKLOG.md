@@ -19,10 +19,9 @@ Feedback from four players of the live game on 27 and 28 December 2026, sorted b
 
 ## Later: large items that need a plan
 
-- **More of the story.** Thirteen letters from Juna, the last gardener, tell why the city fell asleep, one after each big step. They are only text. Voices, places that belong to the letters, and an end at the space elevator are missing.
+- **More of the story.** Thirteen letters from Juna, the last gardener, tell why the city fell asleep, one after each big step. They are only text. The journey to the space elevator is the end of it now. Voices and places that belong to the letters are missing.
 - **More buildings to go inside.** The foot of the Solar Lily is the first one: a glass hall with the whole city as a model on its table. All other buildings are solid, and their rooms are only painted by the shader. Next could be the lobby of a tower with its lift, a library, a greenhouse or a café, each with something to find. `src/world/towers/hall.ts` and `src/rendering/hall/` show how geometry, light and collision fit together.
 - **More below the ground.** The old cistern below the water channel is the first hall under the city, with a lift and a riddle of its own. It is a world of its own (`src/rendering/cistern/`), so more halls can follow the same way: tunnels with roots, an underground garden, or a metro.
-- **Travel to the space elevator.** "You want to go to the spaceport, but at the water you get reset." It draws players to the shore, but it stands 3.3 km outside the world and is only scenery (`src/rendering/elevator.ts`). Make it a destination, for example by ferry, airship or a sea bridge, with a harbour to explore and a ride up with a view of the whole city. It would be a strong goal after the finale. Until then the shore should say why the way ends here.
 - **Rest of the beach.** The south has sand, surf, dunes, parasols, boats, a fire, strollers, gulls and a city of sand now. Missing: a wooden walk, shells to collect, and something to do with the rowing boats.
 - **Play on a phone.** "Can the game also be played on phone?" Not yet: there are no touch controls, only mouse, keyboard and gamepad. It needs a stick for walking, a drag to look around, buttons for jump, use, sense and map, menus and HUD for small screens, and landscape format. It also has to be tested on real phones, because even the Low preset, which draws at most 1280 x 720 pixels, takes 7 to 9 ms per frame on an M1 Max, and the game used 520 to 655 MB of graphics memory on High. A "Phone" preset will be necessary. Starting also calls `requestPointerLock` without checking that it exists (`src/player/input.ts`), so the game may already fail there.
 
@@ -44,6 +43,13 @@ Built in the third night. Tests, scripts and pictures have checked these points,
 - About 17 % shorter frames at 2560 x 1440 on High in the centre (16.2 to 13.4 ms), with about 130 MB less graphics memory.
 - 112 streets, squares and ways along the water have names. They stand on plates at the signposts, in the colour of the district, and on the map after zooming in.
 - Far sense and Bird's eyes show seeds as far as they promise.
+- The space elevator is a destination: a pier, a train across the sea, an island, a climber with a view of the whole city, and a garden in the sky with a stone flower.
+- Summer showers with wet streets, puddles, the sound of rain and a rainbow at the end.
+- Players can set their own mark on the map, a pink flag that the light on the ground leads to.
+- Houses wake up together with their block: windows light up and colours return.
+- Trams stop at the platform even when somebody waits at its edge, and say so when somebody stands on the rails.
+- The wing holds its height better for whoever looks straight ahead.
+- The bicycle no longer sinks into walls, and bells, soup and letters give more time.
 
 ## Done on 28 December 2026
 

@@ -53,6 +53,8 @@ export class Neighbourhood {
   readonly things: Object3D;
   private readonly view: WishView;
   private readonly parts: Parts;
+  /** Where the drone was when the race began. */
+  private from: Spot | undefined;
   private hide: Hide | undefined;
   private leaves = 0;
   /** Neighbours whom the player has come close to. */
@@ -119,6 +121,20 @@ export class Neighbourhood {
     };
   }
 
+  /** The waiting drone floats around Jun, so that it never hides the face from the player. */
+  private beside(delta: number, jun: Spot, eye: Spot): void {
+    const { racer } = this.parts.couriers;
+    const [x, z] = [eye.x - jun.x, eye.z - jun.z];
+    const far = Math.hypot(x, z);
+    if (far < 0.5) return;
+    // To the left or to the right, whichever is nearer.
+    const side = (racer.x - jun.x) * -z + (racer.z - jun.z) * x < 0 ? -1 : 1;
+    const t = 1 - Math.exp(-2.5 * delta);
+    racer.x = lerp(racer.x, jun.x - (z / far) * side, t);
+    racer.y = lerp(racer.y, jun.y + HOVER, t);
+    racer.z = lerp(racer.z, jun.z + (x / far) * side, t);
+  }
+
   /** What a resident answers, or undefined for somebody without a wish. */
   talk({ neighbour }: Resident): { name: string; line: string } | undefined {
     const who = this.wishes.people.find(({ id }) => id === neighbour);
@@ -174,15 +190,20 @@ export class Neighbourhood {
     const { racer } = parts.couriers;
     if (task instanceof Race && task.running > 0) {
       const { x, y, z, yaw, speed } = task.racer;
-      const from = this.resting();
+      const from = (this.from ??= { x: racer.x, y: racer.y, z: racer.z });
       const t = smoothstep(0, 1.6, task.running);
       racer.x = lerp(from.x, x, t);
       racer.y = lerp(from.y, y, t) + Math.sin(task.running * 2.1) * 0.07;
       racer.z = lerp(from.z, z, t);
       racer.yaw = yaw;
       racer.pitch = Math.min(0.4, speed * 0.035);
-    } else if (Math.hypot(racer.x - eye.x, racer.z - eye.z) > 60)
-      Object.assign(racer, this.resting());
+    } else {
+      this.from = undefined;
+      const jun = wishes.of('jun');
+      if (Math.hypot(racer.x - jun.x, racer.z - jun.z) < 3) this.beside(delta, jun, eye);
+      else if (Math.hypot(racer.x - eye.x, racer.z - eye.z) > 60)
+        Object.assign(racer, this.resting());
+    }
     view.update(
       delta,
       eye,

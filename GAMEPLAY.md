@@ -34,7 +34,10 @@ People in the city wish for 15 postcards: the space elevator, a landing airship,
 - **Messenger drones** wait at street corners. E sends one ahead, and it leads the way to a seed that nobody has picked up.
 - **Sky port** north of the towers: a lift goes up to the platform, an airship lands about once a minute, and the player can walk aboard for a round over the whole city.
 - **Crossings:** nine more ways over the water next to the bridges of the streets: footbridges, stepping pads and an island.
-- **Beach** in the south, the end of the world with a view of the space elevator.
+- **Beach** in the south, with a view of the space elevator and the pier that leads to it.
+- **Summer showers** come after some minutes of play: clouds, rain that wets streets and fills puddles, then sun and a rainbow.
+- **Street names:** 112 streets, squares and ways along the water have one. Plates at the signposts and the map show them.
+- **Own mark:** a click on the map sets a pink flag that the compass and the light on the ground lead to, until the player arrives or removes it.
 - **Sun drops** lie along the ways, on roofs and on the beds of river, canals and sea. Enough of them grow into a seed.
 
 ## Lessons
@@ -86,6 +89,10 @@ Whoever touches the rim of the table (E) sees a golden spark at every place wher
 ## The old cistern
 
 When the water channel runs, a glass lift next to it leads 45 m down into a hall that is older than the city. Six **singing stones** stand around a closed bud. A touched stone glows as long as it is tall, and every touch takes one gold band from all others. A stone only answers when the last one is its neighbour along a channel in the floor. All six have to glow at once: ten touches at best, with exactly one shortest way. No state is a dead end, and the hints in the corner grow with the number of touches. The hall gives three seeds and a letter.
+
+## The journey to the space elevator
+
+Once the whole city is awake, the sea line runs again. It starts at the Southern Pier at the beach and crosses the sea to an island on the horizon. There a climber takes the player up the cable, with a view of the whole city, to a garden in the sky, where one last bed is still empty. The same way leads home at any time.
 
 ## Story
 
