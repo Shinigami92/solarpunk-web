@@ -71,6 +71,7 @@ import { Underwater } from '../rendering/underwater.ts';
 import { Wake } from '../rendering/wake.ts';
 import { createWater } from '../rendering/water.ts';
 import { createSignTexts } from '../rendering/sign-text.ts';
+import { createStreetPlates } from '../rendering/street-plates.ts';
 import { HillTurbines } from '../rendering/turbines.ts';
 import { updateWind } from '../rendering/wind.ts';
 import { DISTRICTS, SITES, START, type SiteId } from '../world/plan/layout.ts';
@@ -554,7 +555,8 @@ export async function createGame(
     physics.setTrunks(key, trunksOf(placements));
   };
   const lamps = new LampLight(city.plan, fields, awake, atmosphere.dusk);
-  scene.add(plants.group, grass.group, lamps, createSignTexts(city.plan.furniture));
+  scene.add(plants.group, grass.group, lamps);
+  scene.add(createSignTexts(city.plan.furniture), createStreetPlates(city.plan));
   camera.layers.enable(GRASS_LAYER);
   camera.layers.enable(NEAR_LAYER);
   const view = new GoalView(director);

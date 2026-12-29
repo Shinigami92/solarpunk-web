@@ -11,7 +11,7 @@ Feedback from four players of the live game on 27 and 28 December 2026, sorted b
 - **Rest of the models with more detail.** Residents, houses, street furniture, shops, trams, stations, trees, flowers, sites, bicycles, boats, skyscrapers and sky gardens were rebuilt. Still plain when seen closely: bark below 1 m. More variety between copies matters more now than more triangles.
 - **Rest of the new ways across the water.** Residents cross six of the nine now. The island and the stepping pads are still only for the player. The hanging bridge and the island draw more triangles than planned.
 - **Rest of the talks with residents.** They give hints, talk about their quarter and what they sell, have wishes and a voice. Missing: lines for children, and voices for the letters of Juna.
-- **Rest of the guidance in the world.** Signposts point to sites and districts, and light on the ground runs to the next goal. Still open: names on streets and districts, and symbols.
+- **Rest of the guidance in the world.** Signposts point to sites and districts and carry the names of their streets, and light on the ground runs to the next goal. Still open: symbols, and names at the borders of districts.
 - **Rest of the quick travel.** The map takes the player to every restored site and every stone flower that blooms. Squares, lifts and sky gardens can't be chosen yet. Think about what is left for the tram stops, which only offer the districts.
 - **Rest of the swimming.** Diving works, with fish, weeds and sun drops on the bed. Missing: something to discover below the sea in front of the beach.
 - **Rest of the graphics settings.** "Custom" offers resolution, shadows, textures, grass, plants, residents and light effects, and the frame rate can be shown. Missing: a limit for the frame rate, and shadows, textures, residents and effects that change without a reload.
@@ -42,6 +42,7 @@ Built in the third night. Tests, scripts and pictures have checked these points,
 - Finer bicycles and boats, skyscrapers with real storeys, and sky gardens with ponds, tea houses, orchards, observatories and wind sculptures.
 - A faster first start. With an empty cache, the game compiled about 230 shaders one after another, and stopped for up to two seconds whenever something new came into view. Now the start takes about a third of the time, and the rest compiles while the start screen is read.
 - About 17 % shorter frames at 2560 x 1440 on High in the centre (16.2 to 13.4 ms), with about 130 MB less graphics memory.
+- 112 streets, squares and ways along the water have names. They stand on plates at the signposts, in the colour of the district, and on the map after zooming in.
 - Far sense and Bird's eyes show seeds as far as they promise.
 
 ## Done on 28 December 2026

@@ -4,6 +4,7 @@ import { DISTRICTS, HALF, SITES } from '../world/plan/layout.ts';
 import { toCity } from '../world/plan/crossings.ts';
 import type { CityPlan } from '../world/plan/plan.ts';
 import { PORT } from '../world/life/skyport.ts';
+import { nameStreets, type StreetName } from '../world/street/names.ts';
 
 const VIEW = HALF + 30;
 
@@ -81,6 +82,7 @@ export function createMapPainter(
   const ground = new OffscreenCanvas(GROUND, GROUND);
   const paint = ground.getContext('2d');
   let drawn: MapView | undefined;
+  const streets = [...nameStreets(plan.streets).values()];
   return (context, size, view, sharp, showWay) => {
     if (paint && (sharp || !drawn)) {
       paintGround(paint, plan, director, view);
@@ -95,14 +97,73 @@ export function createMapPainter(
       const top = size / 2 + (drawn.z - view.z) * pixels - side / 2;
       context.drawImage(ground, left, top, side, side);
     }
-    drawCity(context, size, plan, director, yaw, view, showWay, wishes);
+    drawCity(context, size, plan, streets, director, yaw, view, showWay, wishes);
   };
+}
+
+/** Writes the names along the streets, as often as there is room for them. */
+function writeStreets(
+  context: CanvasRenderingContext2D,
+  size: number,
+  streets: readonly StreetName[],
+  view: MapView,
+): void {
+  const scale = (size * view.zoom) / (2 * VIEW);
+  const unit = (size / 900) * view.zoom ** 0.35;
+  const written: { x: number; y: number; r: number }[] = [];
+  context.save();
+  context.font = `600 ${8.5 * unit}px 'Avenir Next', 'Century Gothic', 'Segoe UI', sans-serif`;
+  context.textAlign = 'center';
+  context.textBaseline = 'middle';
+  context.lineJoin = 'round';
+  context.lineWidth = 3 * unit;
+  context.strokeStyle = 'rgb(9 24 26 / 75%)';
+  context.fillStyle = '#d9efe6';
+  // The long streets come first, because everybody looks for them.
+  for (const { street, name } of streets.toSorted(
+    (a, b) => b.street.line.length - a.street.line.length,
+  )) {
+    const { x, z, at, length } = street.line;
+    const wide = context.measureText(name).width;
+    if (length * scale < wide * 1.15) continue;
+    const count = Math.max(1, Math.floor((length * scale) / (wide * 5)));
+    for (let n = 0; n < count; n++) {
+      const place = (length * (n + 0.5)) / count;
+      const half = wide / 2 / scale;
+      const i = Math.max(
+        1,
+        at.findIndex((metres) => metres >= place),
+      );
+      const a = Math.max(
+        0,
+        at.findIndex((metres) => metres >= place - half),
+      );
+      const last = at.findIndex((metres) => metres >= place + half);
+      const b = last < 0 ? at.length - 1 : last;
+      const [px, py] = [(x[i]! - view.x) * scale + size / 2, (z[i]! - view.z) * scale + size / 2];
+      if (px < 0 || py < 0 || px > size || py > size) continue;
+      // Names stay straight, so they need a straight piece of the street.
+      const [dx, dy] = [x[b]! - x[a]!, z[b]! - z[a]!];
+      if (Math.hypot(dx, dy) < (at[b]! - at[a]!) * 0.965) continue;
+      if (written.some((w) => Math.hypot(w.x - px, w.y - py) < (w.r + wide) * 0.42)) continue;
+      written.push({ x: px, y: py, r: wide });
+      const turn = Math.atan2(dy, dx);
+      context.save();
+      context.translate(px, py);
+      context.rotate(Math.cos(turn) < 0 ? turn + Math.PI : turn);
+      context.strokeText(name, 0, 0);
+      context.fillText(name, 0, 0);
+      context.restore();
+    }
+  }
+  context.restore();
 }
 
 function drawCity(
   context: CanvasRenderingContext2D,
   size: number,
   plan: CityPlan,
+  streets: readonly StreetName[],
   director: Director,
   yaw: number,
   view: MapView,
@@ -149,6 +210,8 @@ function drawCity(
     context.fillRect(-depth / 2, -width / 2, depth, width);
     context.restore();
   }
+
+  if (view.zoom > 1.9) writeStreets(context, size, streets, view);
 
   const { goals, progress, player, goal: next } = director.forMap();
   const goal = wishes.active ? wishes.goal : next;
