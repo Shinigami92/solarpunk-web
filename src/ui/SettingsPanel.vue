@@ -63,6 +63,7 @@ const reload = computed(() => needsReload(loaded, qualityOf(values.value)));
     </label>
     <label><input v-model="values.invertY" type="checkbox" /> Invert vertical look</label>
     <label><input v-model="values.reducedMotion" type="checkbox" /> Reduce camera motion</label>
+    <label><input v-model="values.showers" type="checkbox" /> Rain showers</label>
     <label><input v-model="values.showFps" type="checkbox" /> Show frames per second</label>
   </form>
 </template>

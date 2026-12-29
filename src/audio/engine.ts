@@ -8,6 +8,7 @@ import { Mixer, type Place } from './mixer.ts';
 import { playMove, type MoveSound } from './moves.ts';
 import { Music } from './music.ts';
 import { playWish, type WishSound } from './wishes.ts';
+import { RainSound, type ShowerSound } from './rain.ts';
 import { Sources, type SourceHandle, type SourceKind } from './sources.ts';
 import { Speech, syllablesOf, type Throat } from './speech.ts';
 
@@ -86,6 +87,7 @@ interface Core {
   cave: Cave;
   speech: Speech;
   heights: Heights;
+  rain: RainSound;
 }
 
 /** All sound of the game. Without audio in the browser every method does nothing. */
@@ -106,6 +108,8 @@ export class AudioEngine {
   private suspending: ReturnType<typeof setTimeout> | undefined;
   /** How deep the player is in the old cistern, its lift, and whether it is awake. */
   readonly depth = { inside: 0, ride: 0, awake: false };
+  /** The summer shower. The caller changes the numbers. */
+  readonly shower: ShowerSound = { clouds: 0, rain: 0, wet: 0, roof: 0 };
   /** The way to the space elevator. The caller keeps the object and changes its numbers. */
   journey: JourneySound = {
     island: 0,
@@ -160,6 +164,7 @@ export class AudioEngine {
       cave: new Cave(mixer, music),
       speech: new Speech(mixer),
       heights: new Heights(mixer, music),
+      rain: new RainSound(mixer),
     };
     this.sources.attach(mixer);
     const loading = this.library.load(context.sampleRate).then(() => mixer.openRooms());
@@ -244,6 +249,7 @@ export class AudioEngine {
     core.ambience.update(state, elapsed);
     core.cave.update(this.depth.inside, this.depth.ride, this.depth.awake, elapsed);
     core.heights.update(this.journey, elapsed);
+    core.rain.update(this.shower, state, elapsed);
     this.sources.update(state, core.music.chord, elapsed);
   }
 

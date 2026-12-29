@@ -7,11 +7,13 @@ import {
   mix,
   fract,
   getViewPosition,
+  int,
   interleavedGradientNoise,
   max,
   min,
   normalize,
   screenCoordinate,
+  select,
   step,
   texture,
   uniform,
@@ -22,6 +24,7 @@ import {
 } from 'three/tsl';
 import type { DepthTexture, Node, PerspectiveCamera } from 'three/webgpu';
 import type { Atmosphere } from './atmosphere.ts';
+import { rainCover } from './cloud-shade.ts';
 
 const REACH = 170;
 
@@ -57,7 +60,9 @@ export function lightShafts(
     ).toVar();
     const lit = float(0).toVar();
     const all = float(0).toVar();
-    Loop({ start: 0, end: steps, type: 'int', condition: '<' }, ({ i }) => {
+    // Shower clouds hide the sun. A march through its shadows would find almost nothing.
+    const count = select(rainCover.lessThan(0.97), int(steps), int(0));
+    Loop({ start: 0, end: count, type: 'int', condition: '<' }, ({ i }) => {
       const t = float(i).add(noise).div(steps).toVar();
       // More samples close to the camera, where shafts have the most detail.
       const distance = t.mul(t).mul(reach).toVar();

@@ -16,9 +16,13 @@ const SIZE = 256;
 const TILE = 1700;
 /** Height of the clouds. */
 const HEIGHT = 700;
-/** Share of the sun that gets through a cloud. */
+/** Share of the sun that gets through a cloud, and through the clouds of a shower. */
 const THROUGH = 0.34;
+const RAIN = 0.05;
 const SPEED = 2.2;
+
+/** Share of the sky that rain clouds cover for the sun. */
+export const rainCover = uniform(0);
 
 /** Soft hills of noise that repeat without a seam, from 0 to 1. */
 export function cloudPattern(size: number): Float32Array {
@@ -69,8 +73,12 @@ export class CloudShade {
     // Follow the light up to the clouds.
     const place = positionWorld.xz.add(this.slope.mul(float(HEIGHT).sub(positionWorld.y)));
     const cloud = (texture(this.map, place.div(TILE).sub(this.drift)) as unknown as Node<'vec4'>).r;
-    const shade = smoothstep(0.5, 0.62, cloud).mul(mix(float(1), float(0.25), dusk));
-    return mix(float(1), float(THROUGH), shade) as unknown as Node<'float'>;
+    // The shadows of all clouds grow until they are one.
+    const rain = rainCover;
+    const shade = smoothstep(0.5, 0.62, cloud.add(rain.mul(0.7))).mul(
+      mix(float(1), float(0.25), dusk).max(rain),
+    );
+    return mix(float(1), mix(float(THROUGH), RAIN, rain), shade) as unknown as Node<'float'>;
   }
 
   update(seconds: number, sun: { x: number; y: number; z: number }, wind: Vector2): void {

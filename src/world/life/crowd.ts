@@ -122,6 +122,8 @@ export class Crowd {
   private readonly children: Resident[] = [];
   /** Trams that people wait for. */
   hazards: readonly Hazard[] = [];
+  /** How much many people hurry, from 0 to 1, for example in the rain. */
+  hurry = 0;
   private readonly active: Resident[] = [];
   private readonly actors: Actors;
   private readonly plan: CityPlan;
@@ -792,7 +794,8 @@ export class Crowd {
     r.still += ((halt ? 1 : 0) - r.still) * Math.min(1, delta * 6);
     r.aside += (clamp(aside, -1.3, 1.3) - r.aside) * Math.min(1, delta * (aside === 0 ? 1.1 : 3));
 
-    const speed = r.speed * (1 - r.still);
+    const haste = r.seed < 0.65 ? 1 + 0.3 * this.hurry : 1;
+    const speed = r.speed * haste * (1 - r.still);
     const sign = r.reverse ? -1 : 1;
     r.at += speed * delta * sign;
     r.at -= Math.floor(r.at / route.length) * route.length;

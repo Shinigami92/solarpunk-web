@@ -2,9 +2,18 @@ import { LIGHT_GARDENS, SITES } from '../world/plan/layout.ts';
 import { MAIN_LEVELS } from './gardens.ts';
 import { MOTIFS } from './postcards.ts';
 import { RINGS_PER_TRAIL } from './rings.ts';
+import { MAIN_ROOTS } from '../world/roots/levels.ts';
 import { WISHES } from './wishes/index.ts';
 
-export type SourceId = 'gardens' | 'sites' | 'trails' | 'cards' | 'wishes' | 'cistern' | 'finale';
+export type SourceId =
+  | 'gardens'
+  | 'sites'
+  | 'trails'
+  | 'cards'
+  | 'wishes'
+  | 'cistern'
+  | 'roots'
+  | 'finale';
 
 /** A kind of deed that brings light crystals. */
 export interface CrystalSource {
@@ -25,12 +34,15 @@ export interface Deeds {
   cards: ReadonlySet<unknown>;
   wishes: ReadonlySet<unknown>;
   cistern: { solved: boolean };
+  /** Levels of the living roots that are done. Without it, that source is left out. */
+  roots?: { solved: number };
   finale: boolean;
 }
 
 /** Complete ring trails, postcards and fulfilled wishes that bring a crystal. */
 export const TRAIL_STEPS = [1, 4, 8] as const;
-export const CARD_STEPS = [5, 10, MOTIFS.length] as const;
+// Nobody can hurry the rainbow, so no crystal waits for it.
+export const CARD_STEPS = [5, 10, MOTIFS.length - 1] as const;
 export const WISH_STEPS = [2, 4, WISHES.length] as const;
 
 /** Ring trails of which every ring was flown through at least once. */
@@ -46,9 +58,20 @@ export function trailsOf(rings: ReadonlySet<number>): number {
 const passed = (steps: readonly number[], count: number): number =>
   steps.filter((step) => count >= step).length;
 
+const rootSource = (solved: number): CrystalSource => ({
+  id: 'roots',
+  title: 'Roots of the Lily',
+  text:
+    solved >= MAIN_ROOTS
+      ? 'The Lily drinks from the deep again.'
+      : `Let ${MAIN_ROOTS} levels of living roots bloom, far below the hall of the Lily. ${solved} so far.`,
+  got: solved >= MAIN_ROOTS ? 1 : 0,
+  of: 1,
+});
+
 /** All places where crystals come from, in the order in which most players find them. */
 export function sourcesOf(deeds: Deeds): CrystalSource[] {
-  const { gardens, sites, cards, wishes, cistern, finale } = deeds;
+  const { gardens, sites, cards, wishes, cistern, roots, finale } = deeds;
   const riddles = LIGHT_GARDENS.reduce(
     (sum, { id }) => sum + Math.min(MAIN_LEVELS, gardens[id]?.solved ?? 0),
     0,
@@ -86,7 +109,7 @@ export function sourcesOf(deeds: Deeds): CrystalSource[] {
       title: 'Postcards',
       text: nextCard
         ? `Collect ${nextCard} in photo mode. ${cards.size} so far.`
-        : 'The album is full.',
+        : 'The album has given all of its crystals.',
       got: passed(CARD_STEPS, cards.size),
       of: CARD_STEPS.length,
     },
@@ -108,6 +131,7 @@ export function sourcesOf(deeds: Deeds): CrystalSource[] {
       got: cistern.solved ? 1 : 0,
       of: 1,
     },
+    ...(roots ? [rootSource(roots.solved)] : []),
     {
       id: 'finale',
       title: 'The whole city',

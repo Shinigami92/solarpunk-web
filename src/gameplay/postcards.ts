@@ -14,7 +14,8 @@ export type MotifId =
   | 'evening'
   | 'fish'
   | 'sand'
-  | 'hall';
+  | 'hall'
+  | 'rainbow';
 
 export interface Motif {
   id: MotifId;
@@ -160,6 +161,14 @@ export const MOTIFS: readonly Motif[] = [
     size: 12,
     share: 0.3,
     below: -20,
+  },
+  {
+    id: 'rainbow',
+    title: 'After the shower',
+    hint: 'When the sun comes back after a summer rain, turn your back to it',
+    text: 'We ran outside, all of us, and nobody took an umbrella.',
+    size: 300,
+    share: 0.12,
   },
 ];
 

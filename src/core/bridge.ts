@@ -194,6 +194,8 @@ export interface Settings {
   time: 'story' | 'cycle' | 'day' | 'evening';
   /** Draws the way of the player on the map. */
   showWay: boolean;
+  /** Now and then a summer shower passes over the city. */
+  showers: boolean;
 }
 
 /** Part of the city that the map shows. */

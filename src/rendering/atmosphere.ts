@@ -52,12 +52,13 @@ import { SunLightNode } from 'three/addons/lights/SunLightNode.js';
 import { SkyMesh, SkyNode } from 'three/addons/objects/SkyMesh.js';
 import { clamp as clampNumber, lerp } from '../world/random.ts';
 
-import { CloudShade } from './cloud-shade.ts';
+import { CloudShade, rainCover } from './cloud-shade.ts';
 import { FarShadow } from './far-shadow.ts';
 import { HeapClouds } from './heap-clouds.ts';
 import { CityPulse } from './pulse.ts';
 import { windDirection, windTime } from './wind.ts';
 import { COARSE_SHADOW_LAYER, NEAR_LAYER } from './layers.ts';
+import { RainDeck } from './weather/deck.ts';
 import { PLANT_SHADOW_LAYER } from './plants/field.ts';
 SunLight.registerNode(SunLightNode);
 
@@ -68,6 +69,11 @@ const SUN_AZIMUTH = 3.45;
 const DAY_ELEVATION = 0.5;
 const DUSK_ELEVATION = 0.045;
 const DUSK_STEPS = 500;
+/** The weather changes the light in steps as well. */
+const WEATHER_STEPS = 90;
+/** How much thicker the haze gets while it rains, and how much of it the rain washes away. */
+const RAIN_HAZE = 6.5;
+const WASHED = 0.45;
 
 type SkySettings = Pick<
   SkyNode,
@@ -82,6 +88,17 @@ type SkySettings = Pick<
   | 'sunPosition'
   | 'showSunDisc'
 >;
+
+/** What a shower does to the light. All numbers go from 0 to 1. */
+export interface ShowerLight {
+  overcast: number;
+  /** The clouds leave with the wind. */
+  leaving: boolean;
+  /** Share of the sunlight that the clouds take away. */
+  shade: number;
+  rain: number;
+  fresh: number;
+}
 
 /** Sky, sun, ambient light and haze. Everything follows one value for the time of day. */
 export class Atmosphere {
@@ -104,6 +121,11 @@ export class Atmosphere {
   private environment: RenderTarget | undefined;
   private readonly farShadow: FarShadow;
   private readonly clouds = new CloudShade();
+  /** Grey clouds of a shower. */
+  private readonly deck = new RainDeck();
+  private readonly overcast = uniform(0);
+  /** `shade` of the shower when the light of the sky was made. */
+  private readonly veiled = uniform(0);
   private readonly heaps = new HeapClouds(this.dusk, this.sunDirection, [
     SUN_AZIMUTH,
     DAY_ELEVATION,
@@ -116,6 +138,19 @@ export class Atmosphere {
   private shown = -1;
   /** Time of day of the light that comes from the sky. */
   private lit = -1;
+  /** Sunlight and haze of the hour, without any shower. */
+  private readonly clearSun = new Color();
+  private readonly clearGround = new Color();
+  private clearHaze = 0;
+  private readonly shower: ShowerLight = {
+    overcast: 0,
+    leaving: false,
+    shade: 0,
+    rain: 0,
+    fresh: 0,
+  };
+  private showerKey = '';
+  private litOvercast = 0;
 
   constructor(renderer: WebGPURenderer, scene: Scene, shadowSize: number, shadowDistance: number) {
     this.renderer = renderer;
@@ -142,7 +177,8 @@ export class Atmosphere {
     this.sun.shadow.radius = 1.6;
     const view = normalize(positionWorld.sub(cameraPosition)).toVar();
     const sky = (this.sky.skyNode as unknown as Node<'vec4'>).rgb;
-    this.sky.material.colorNode = vec4(this.heaps.over(this.grade(sky, view), view), 1);
+    const clear = this.heaps.over(this.grade(sky, view), view);
+    this.sky.material.colorNode = vec4(this.deck.over(clear, view, this.sunDirection), 1);
     scene.add(this.sky, this.sun);
     this.farShadow = new FarShadow(renderer, scene);
     (this.sun as unknown as { colorNode: Node }).colorNode = this.directSun.mul(
@@ -161,16 +197,23 @@ export class Atmosphere {
     this.map.texture.wrapS = RepeatWrapping;
     const longitude = uv().x.sub(0.5).mul(TAU);
     const latitude = uv().y.sub(0.5).mul(Math.PI);
-    this.mapSky = new SkyNode(
-      vec3(cos(latitude).mul(cos(longitude)), sin(latitude), cos(latitude).mul(sin(longitude))),
+    const around = vec3(
+      cos(latitude).mul(cos(longitude)),
+      sin(latitude),
+      cos(latitude).mul(sin(longitude)),
+    );
+    this.mapSky = new SkyNode(around);
+    const below = this.deck.over(
+      (this.mapSky as unknown as Node<'vec4'>).rgb.min(6),
+      around,
+      this.sunDirection,
+      // `grade` makes clouds darker by this factor.
+      { pixel: TAU / 512, gain: 1 / 0.74 },
     );
     const material = new NodeMaterial();
     // Below the horizon lies the city, a warm surface in half shade.
     const above = smoothstep(-0.03, 0.01, sin(latitude));
-    material.fragmentNode = vec4(
-      mix(this.groundColor, (this.mapSky as unknown as Node<'vec4'>).rgb.min(6), above),
-      1,
-    );
+    material.fragmentNode = vec4(mix(this.groundColor, below, above), 1);
     this.mapQuad = new QuadMesh(material);
 
     this.pmrem = new PMREMGenerator(renderer);
@@ -178,7 +221,11 @@ export class Atmosphere {
     // The pure sky makes every shadow deep blue. Dust and bright walls soften that in a real city.
     const light = this.radiance(normalize(positionWorld), float(0));
     const soft = vec3(1.08, 1, 0.9).mul(dot(light, vec3(0.2126, 0.7152, 0.0722)));
-    dome.colorNode = mix(light, soft, mix(float(0.32), float(0), this.dusk));
+    // A grey sky is darker to the eye than a blue one, but it lights the streets from all sides.
+    // That ends when the sun is back, although some clouds are still there.
+    dome.colorNode = mix(light, soft, mix(float(0.32), float(0), this.dusk)).mul(
+      this.veiled.mul(1.9).add(1),
+    );
     this.surroundings.add(new Mesh(new SphereGeometry(10, 48, 24), dome));
 
     scene.fogNode = this.createFog();
@@ -188,9 +235,10 @@ export class Atmosphere {
   /**
    * How the sky looks in the picture. Reflections and far haze use it as well, so that they match.
    * It turns the white hole around the sun into gold: brightness bends towards a limit, so that the
-   * sky keeps its colours there, and only a small core stays blinding.
+   * sky keeps its colours there, and only a small core stays blinding. `sunny` is less than 1 where
+   * clouds hide the sun.
    */
-  grade(sky: Node<'vec3'>, view: Node<'vec3'>): Node<'vec3'> {
+  grade(sky: Node<'vec3'>, view: Node<'vec3'>, sunny: Node<'float'> = float(1)): Node<'vec3'> {
     // The real sun disc is so bright that bloom would flood the picture with it.
     const bright = sky.min(vec3(6, 5.4, 4.6)).toVar();
     // A camera that shows sunlit walls well would burn out the sky, so it gets darker by day.
@@ -215,9 +263,9 @@ export class Atmosphere {
     const over = max(light.sub(knee), 0);
     const bent = min(light, knee).add(exp(over.div(room).negate()).oneMinus().mul(room));
     // Mixed and not multiplied, because blue times gold is green.
-    const halo = pow(angle, 14).mul(0.4).add(pow(angle, 60).mul(0.4));
+    const halo = pow(angle, 14).mul(0.4).add(pow(angle, 60).mul(0.4)).mul(sunny);
     const gold = mix(vec3(1.36, 0.92, 0.42), vec3(1.6, 0.78, 0.3), this.dusk);
-    const core = pow(angle, 260).mul(0.5).add(pow(angle, 1800).mul(3));
+    const core = pow(angle, 260).mul(0.5).add(pow(angle, 1800).mul(3)).mul(sunny);
     const rich = mix(vec3(light), color, wide.mul(0.7).add(1)).max(0);
     return mix(rich.mul(bent.div(light)), gold.mul(bent), clamp(halo, 0, 1)).add(
       vec3(1, 0.8, 0.5).mul(core),
@@ -226,8 +274,9 @@ export class Atmosphere {
 
   /** The sky as a mirror shows it, with its clouds. */
   mirrored(direction: Node<'vec3'>): Node<'vec3'> {
-    const sky = this.grade(this.radiance(direction, float(1)), direction);
-    return this.heaps.over(sky, direction, 2);
+    const clear = this.overcast.oneMinus();
+    const sky = this.grade(this.radiance(direction, float(1)), direction, clear);
+    return this.heaps.over(sky, direction, 2, clear);
   }
 
   /** Colour of the sky in a direction. Higher levels are blurrier. */
@@ -279,7 +328,7 @@ export class Atmosphere {
       const plain = this.radiance(flat, mix(float(4), float(1), last)).toVar();
       // Most of the picture is close, where this makes no difference.
       If(last.greaterThan(0), () => {
-        plain.assign(mix(plain, this.grade(plain, flat), last));
+        plain.assign(mix(plain, this.grade(plain, flat, this.overcast.oneMinus()), last));
       });
       return plain;
     })();
@@ -307,14 +356,14 @@ export class Atmosphere {
     this.sun.color.setRGB(1, lerp(0.76, 0.42, low), lerp(0.48, 0.2, low));
     // The sun stays strong and shadows stay dark until shortly before it sets.
     this.sun.intensity = lerp(7.4, 0.85, dusk ** 1.8);
-    this.sunColor.value.copy(this.sun.color).multiplyScalar(this.sun.intensity);
-    this.directSun.value.copy(this.sunColor.value);
-    this.groundColor.value.setRGB(
+    this.clearSun.copy(this.sun.color).multiplyScalar(this.sun.intensity);
+    this.directSun.value.copy(this.clearSun);
+    this.clearGround.setRGB(
       lerp(0.36, 0.035, dusk),
       lerp(0.29, 0.032, dusk),
       lerp(0.19, 0.045, dusk),
     );
-    this.haze.value = lerp(0.00015, 0.00045, dusk);
+    this.clearHaze = lerp(0.00015, 0.00045, dusk);
     this.scene.environmentIntensity = lerp(0.33, 1.8, dusk ** 1.7);
     for (const sky of [this.sky as SkySettings, this.mapSky as SkySettings]) {
       sky.rayleigh.value = lerp(1.35, 2.1, dusk);
@@ -329,12 +378,54 @@ export class Atmosphere {
       sky.sunPosition.value.copy(direction);
     }
     this.mapSky.showSunDisc.value = 0;
+    this.dimForShower();
+    this.updateDeck();
     // The light from the sky is expensive to filter and changes slowly, so it follows in steps.
     const finished = dusk === 0 || dusk === 1;
     if (Math.abs(dusk - this.lit) > 0.03 || (finished && dusk !== this.lit)) {
       this.lit = dusk;
       this.renderSurroundings();
     }
+  }
+
+  /** Clouds of a shower in front of the sky, and what they do to the light. Call on every frame. */
+  setShower(shower: ShowerLight): void {
+    const { overcast, leaving, shade, rain, fresh } = shower;
+    if (overcast + this.shower.overcast + rain + fresh + this.shower.fresh === 0) return;
+    Object.assign(this.shower, { overcast, leaving, shade, rain, fresh });
+    this.updateDeck();
+    // Chunks keep these values for themselves, so they change in steps that nobody can see.
+    const key = [shade, rain, fresh].map((value) => Math.round(value * WEATHER_STEPS)).join(' ');
+    if (key !== this.showerKey) {
+      this.showerKey = key;
+      this.dimForShower();
+      refreshStill();
+    }
+    const settled = overcast === 0 || overcast === 1;
+    const change = Math.max(
+      Math.abs(overcast - this.litOvercast),
+      Math.abs(shade - this.veiled.value) * 0.8,
+    );
+    if (change > 0.05 || (settled && change > 0)) {
+      this.litOvercast = overcast;
+      this.overcast.value = overcast;
+      this.veiled.value = shade;
+      this.renderSurroundings();
+    }
+  }
+
+  private updateDeck(): void {
+    const { overcast, leaving } = this.shower;
+    this.deck.update(overcast, leaving, this.dusk.value, windTime.value);
+  }
+
+  private dimForShower(): void {
+    const { shade, rain, fresh } = this.shower;
+    rainCover.value = shade;
+    // Haze and water glow where the sun shines through them.
+    this.sunColor.value.copy(this.clearSun).multiplyScalar(1 - 0.95 * shade);
+    this.groundColor.value.copy(this.clearGround).multiplyScalar(1 - 0.5 * shade);
+    this.haze.value = this.clearHaze * (1 + RAIN_HAZE * rain) * (1 - WASHED * fresh * (1 - rain));
   }
 
   /** Draws the map of the sky and the light that comes from it. */

@@ -68,7 +68,12 @@ export class HeapClouds {
   }
 
   /** Puts the clouds in front of a sky that has its final colours. Higher levels are blurrier. */
-  over(sky: Node<'vec3'>, view: Node<'vec3'>, level = 0): Node<'vec3'> {
+  over(
+    sky: Node<'vec3'>,
+    view: Node<'vec3'>,
+    level = 0,
+    seen: Node<'float'> = float(1),
+  ): Node<'vec3'> {
     const up = asin(clamp(view.y, -1, 1)).toVar();
     const flat = vec2(atan(view.z, view.x).div(TAU), up.sub(STRIP.low).div(STRIP.high - STRIP.low));
     // The map has fewer pixels than the screen. Small curls hide that.
@@ -84,7 +89,8 @@ export class HeapClouds {
     ).toVar();
     const inside = smoothstep(0, 0.02, flat.y)
       .mul(smoothstep(1, 0.97, flat.y))
-      .mul(this.shown);
+      .mul(this.shown)
+      .mul(seen);
     const evening = smoothstep(0.25, 0.9, this.dusk);
     const late = smoothstep(0.75, 1, this.dusk);
     const light = mix(paint.x, paint.y, evening);
@@ -103,8 +109,8 @@ export class HeapClouds {
     const air = exp(max(up, 0).mul(-7.5)).mul(0.62).add(0.04);
     const glow = pow(max(dot(view, this.sun), 0), 10).mul(0.55);
     const through = clamp(air.add(glow), 0, 1);
-    const seen = mix(color, sky.mul(paint.w), through);
-    return sky.mul(paint.w.mul(inside).oneMinus()).add(seen.mul(inside)) as unknown as Node<'vec3'>;
+    const heap = mix(color, sky.mul(paint.w), through);
+    return sky.mul(paint.w.mul(inside).oneMinus()).add(heap.mul(inside)) as unknown as Node<'vec3'>;
   }
 
   dispose(): void {

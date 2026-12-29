@@ -50,9 +50,12 @@ import { Random } from '../world/random.ts';
 import type { Atmosphere } from './atmosphere.ts';
 import { breakers, offShore } from './surf.ts';
 import type { Wake } from './wake.ts';
+import { pictureCopy, rainFall, rainRings } from './weather/ripples.ts';
 import { windStrength, windTime } from './wind.ts';
 
 const SIZE = 256;
+/** Metres up to which rings of rain drops can be seen. */
+const RAIN_RINGS = 30;
 
 /** How much farther the sea is visible. It grows with the height of the climber at the harbour. */
 export const seaReach = uniform(1);
@@ -156,6 +159,11 @@ export function createWater(
     const picture = viewportSharedTexture(place);
     // Every such node copies the whole picture before the water is drawn. One copy is enough.
     if (copied) picture.updateBeforeType = NodeUpdateType.NONE;
+    else {
+      const copy = picture.updateBefore.bind(picture);
+      picture.updateBefore = (frame) =>
+        frame.renderId === pictureCopy.render ? undefined : copy(frame);
+    }
     copied = true;
     return (picture as unknown as Node<'vec4'>).rgb;
   };
@@ -169,6 +177,10 @@ export function createWater(
     // In the evening a steep wave would mirror the dark sky above and look like ink.
     slope.y.addAssign(surf.x.mul(mix(float(1), 0.2, atmosphere.dusk)));
     slope.addAssign(wake.slope(positionWorld.xz));
+    const near = smoothstep(RAIN_RINGS, RAIN_RINGS * 0.2, positionView.z.negate());
+    If(rainFall.mul(near).greaterThan(0), () => {
+      slope.addAssign(rainRings(positionWorld.xz, rainFall).mul(near).mul(0.13));
+    });
     const normal = normalize(vec3(slope.x.negate(), 1, slope.y.negate())).toVar();
     const look = normalize(positionWorld.sub(cameraPosition)).toVar();
     const facing = max(dot(look.negate(), normal), 0.02).toVar();

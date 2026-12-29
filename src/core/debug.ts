@@ -1,4 +1,5 @@
 import type { Wishes } from '../gameplay/wishes/index.ts';
+import type { Weather, WeatherPhase } from '../gameplay/weather.ts';
 import type { Scene } from 'three/webgpu';
 import type { Bird } from '../world/life/birds.ts';
 import type { Courier } from '../world/life/couriers.ts';
@@ -74,6 +75,7 @@ export interface DebugHost {
   couriers(): readonly Courier[];
   audio: AudioEngine;
   wishes: Wishes;
+  weather: Weather;
   /** For measurements of single parts of the picture. */
   scene: Scene;
   /** Triangles of the last frame, with all shadows and passes. */
@@ -135,6 +137,12 @@ export function createDebugApi(host: DebugHost) {
       pitch: input.pitch,
     }),
     dusk: (value: number) => host.dusk(value),
+    /** Jumps to `clouds`, `rain`, `sun` (with the rainbow), `drying` or `dry`. `still` stops there. */
+    weather(phase?: WeatherPhase, still = false): Weather {
+      if (phase) host.weather.jump(phase);
+      host.weather.still = still;
+      return host.weather;
+    },
     stats: () => host.stats(),
     /** Positions of everything that can be collected, planted or used. */
     goals: () => ({

@@ -27,6 +27,7 @@ const DEFAULTS: Settings = {
   maxFps: 0,
   time: 'story',
   showWay: true,
+  showers: true,
   reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches,
 };
 

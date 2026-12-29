@@ -32,6 +32,7 @@ import type { CityPlan } from '../world/plan/plan.ts';
 import { TERRAIN_HALF } from '../world/plan/layout.ts';
 import { CELL, SIDE } from '../world/plan/raster.ts';
 import { bakeLampLight } from '../world/street/lamps.ts';
+import { rainCover } from './cloud-shade.ts';
 import { fieldsAt } from './paving.ts';
 
 /**
@@ -87,7 +88,8 @@ export const waterNet = (place: Node<'vec2'>): Node<'float'> => {
     .add(sin(q.y.mul(1.7).add(y.mul(1.15))))
     .abs()
     .mul(0.5);
-  return pow(fold.oneMinus(), 7);
+  // There is none below rain clouds.
+  return pow(fold.oneMinus(), 7).mul(rainCover.oneMinus());
 };
 
 /** Direction of the sunlight that comes back from the glass of the towers. */
@@ -173,6 +175,7 @@ class LampLightNode extends AnalyticLightNode<LampLight> {
     // By day, the towers of the centre send some sun into the streets below.
     const tall = smoothstep(560, 330, place.length())
       .mul(smoothstep(0.55, 0.1, dusk))
+      .mul(rainCover.oneMinus())
       .toVar();
     If(tall.greaterThan(0.01), () => {
       const towards = max(normalWorld.dot(vec3(...MIRRORED)), 0);

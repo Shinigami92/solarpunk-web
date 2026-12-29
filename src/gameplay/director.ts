@@ -838,6 +838,14 @@ export class Director {
     return WindRings.PAIRS[target.index] ? 'Turn them back' : '';
   }
 
+  /** The player stands at a riddle that is not solved yet. */
+  get puzzling(): boolean {
+    const { x, y, z } = this.player.position;
+    const garden = this.gardens.at(x, z, 1.5);
+    if (garden && !garden.over && Math.abs(y - garden.y) < 9) return true;
+    return this.siteAt(x, z) !== undefined;
+  }
+
   /** The riddle whose rules are on the screen. */
   private get riddle(): Exclude<SiteId, 'garden'> | undefined {
     const { x, z } = this.player.position;

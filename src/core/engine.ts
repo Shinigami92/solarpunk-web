@@ -104,10 +104,12 @@ import { Soundscape } from './soundscape.ts';
 import { FixedStepper } from './loop.ts';
 import { bodyOf, Neighbourhood } from './wishes.ts';
 import { Hall, keeperLine } from '../gameplay/hall.ts';
-import { HallView as LilyView } from '../rendering/hall/view.ts';
+import { Weather } from '../gameplay/weather.ts';
+import { WeatherView } from '../rendering/weather/index.ts';
 import { Lead } from '../gameplay/lead.ts';
 import { LeadLight } from '../rendering/lead-light.ts';
 import { Ways } from '../world/life/ways.ts';
+import { HallView as LilyView } from '../rendering/hall/view.ts';
 
 declare global {
   interface Window {
@@ -403,6 +405,7 @@ export async function createGame(
     },
     finale: () => {
       day.finish();
+      weather.rest(240);
       if (!rig.reducedMotion) cinema.start(freeWay(player.position, high));
       life.crowd.celebrate(0, 0, 1500, 125);
       // Three waves leave the central tower, one after the other.
@@ -927,6 +930,23 @@ export async function createGame(
     awake,
   });
 
+  /** Summer showers, and what they look like. */
+  const weather = new Weather(Date.now());
+  weather.enabled = options.settings.showers;
+  const weatherView = new WeatherView(renderer, scene, atmosphere, prepass, fields);
+  scene.add(weatherView.group);
+  let roofAt = 0;
+  /** No shower disturbs the lessons, a riddle, a wish or the ways out of the city. */
+  const mayRain = (): boolean =>
+    lessonsOver() &&
+    intro === 0 &&
+    !photo.on &&
+    !cinema.running &&
+    !cistern.inside &&
+    !harbour.away &&
+    !wishes.task &&
+    !director.puzzling;
+
   /** Somebody the player could talk to now. */
   let resident: Resident | undefined;
   /** A messenger drone that waits in front of the player. */
@@ -1070,6 +1090,7 @@ export async function createGame(
     sand: () =>
       city.plan.furniture.filter(({ kind }) => kind === 'sandcity').map((it) => above(it, 0.4)),
     hall: () => [cistern.origin],
+    rainbow: () => weatherView.bowPlaces(camera.position),
   };
   /** Walls and earth hide the whole city from the hall below it. */
   const hallOnly = {
@@ -1506,6 +1527,9 @@ export async function createGame(
       belowGround(hall, now, delta, step);
       return;
     }
+    // Neither the hall below the ground nor the sky above the clouds hears the shower.
+    if (cistern.deep || harbour.above)
+      Object.assign(sound.audio.shower, { clouds: 0, rain: 0, wet: 0 });
     if (harbour.inside && !raising) void raise();
     if (harbour.above !== wasAbove) {
       wasAbove = harbour.above;
@@ -1693,6 +1717,28 @@ export async function createGame(
       blending = shade !== wanted;
     } else shade = wanted;
     atmosphere.setDusk(shade);
+    if (running) weather.update(step, { open: mayRain(), hold: photo.on });
+    life.crowd.hurry = weather.rain;
+    weatherView.update(weather, camera, {
+      delta: step,
+      shelter: wet
+        ? 60
+        : photo.on
+          ? 0
+          : player.cabin?.inside
+            ? 3.6
+            : player.mode === 'lift'
+              ? 1.9
+              : 0,
+      reducedMotion: rig.reducedMotion,
+    });
+    const { shower } = sound.audio;
+    Object.assign(shower, { clouds: weather.overcast, rain: weather.rain, wet: weather.wet });
+    if (weather.rain > 0 && now > roofAt) {
+      roofAt = now + 300;
+      const { x, y, z } = camera.position;
+      shower.roof = player.cabin?.inside || physics.ray(x, y, z, 0, 1, 0, 40) !== null ? 1 : 0;
+    }
     atmosphere.update(camera);
     if (complete) atmosphere.updateFarShadow();
     else if (city.loaded === city.total) {
@@ -1710,6 +1756,7 @@ export async function createGame(
     grass.update(camera, player.position);
     shadowCull.update(city.group.children);
     pipeline.render();
+    weatherView.render(camera);
     watchMotifs(running ? step : 0);
     if (snap) savePicture();
     if (measure) {
@@ -1814,7 +1861,7 @@ export async function createGame(
   last = performance.now();
   await renderer.setAnimationLoop(frame);
   onProgress({ value: 1, label: 'Ready' });
-  void pipeline.compileRest(renderer);
+  void pipeline.compileRest(renderer).then(() => weatherView.compile(camera));
 
   if (options.debug) {
     // Tests and pictures need everything at once. `&lessons` starts like a new player.
@@ -1844,6 +1891,7 @@ export async function createGame(
       vehicles: life.vehicles,
       people: () => life.actors.where(),
       wishes,
+      weather,
       birds: () => life.birds.birds,
       critters: () => [
         ...life.butterflies.critters,
@@ -1864,6 +1912,7 @@ export async function createGame(
     apply(settings) {
       const { sensitivity, invertY, fov, reducedMotion, volume, music } = settings;
       ({ time } = settings);
+      weather.enabled = settings.showers;
       sound.audio.setVolume(volume);
       sound.audio.setMusic(music);
       ({ maxFps } = settings);
@@ -1971,6 +2020,7 @@ export async function createGame(
       gridPower.value = power = talks = 0;
       wishes.stop();
       mark = undefined;
+      weather.reset();
       lily.stop();
       lead.stop();
       passenger = false;
