@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { RECIPES, renderRecipe } from '../src/audio/bank.ts';
 import { ensemble, midiToFrequency, peakOf, pluck, wander } from '../src/audio/dsp.ts';
 import { AudioEngine, type AudioState } from '../src/audio/engine.ts';
+import type { SoundLibrary } from '../src/audio/library.ts';
+import { Mixer } from '../src/audio/mixer.ts';
 import {
   BARS_PER_VERSE,
   BEATS_PER_BAR,
@@ -196,6 +198,59 @@ describe('VoiceLimiter', () => {
     limiter.acquire(0, 10, 3);
     expect(limiter.acquire(1, 1, 1)).toBe(-1);
     expect(limiter.acquire(11, 1, 1)).toBeGreaterThanOrEqual(0);
+  });
+});
+
+describe('Mixer', () => {
+  /** Knows when each source starts and stops. All other parts only have to be there. */
+  class Context {
+    currentTime = 10;
+    readonly sources: { from: number; to: number }[] = [];
+
+    node(more: object = {}): unknown {
+      const param = { value: 0, setTargetAtTime() {}, setValueAtTime() {} };
+      const parts: Record<string | symbol, unknown> = { connect: (to: unknown) => to, ...more };
+      return new Proxy(parts, { get: (all, key) => all[key] ?? param });
+    }
+    createBufferSource(): unknown {
+      const source = { from: Infinity, to: Infinity };
+      this.sources.push(source);
+      return this.node({
+        start: (at: number) => (source.from = at),
+        stop: (at: number) => (source.to = at),
+        addEventListener() {},
+      });
+    }
+    createOscillator = (): unknown => this.node({ start() {} });
+    createGain = (): unknown => this.node();
+    createBiquadFilter = this.createGain;
+    createDynamicsCompressor = this.createGain;
+    createWaveShaper = this.createGain;
+    createConvolver = this.createGain;
+  }
+
+  it('forgets the melodies of the old game', () => {
+    const context = new Context();
+    const library = { get: () => [{ duration: 3 }], notesOf: () => undefined };
+    const mixer = new Mixer(
+      context as unknown as BaseAudioContext,
+      library as unknown as SoundLibrary,
+      new Random(1),
+    );
+    const play = (at: number): void =>
+      mixer.play({ name: 'glass', bus: 'cues', gain: 0.2, at, priority: 4 });
+    for (let i = 0; i < 80; i++) play(10 + i * 0.2);
+    expect(mixer.active).toBeGreaterThan(10);
+    context.currentTime = 12;
+    mixer.silence();
+    expect(mixer.active).toBe(0);
+    const later = context.sources.filter(({ from }) => from > 12.3);
+    expect(later.length).toBeGreaterThan(20);
+    expect(later.every(({ from, to }) => to < from)).toBe(true);
+    // The new game has all voices for itself, and nothing cuts them.
+    play(12.5);
+    expect(mixer.active).toBe(1);
+    expect(context.sources.at(-1)).toEqual({ from: 12.5, to: Infinity });
   });
 });
 

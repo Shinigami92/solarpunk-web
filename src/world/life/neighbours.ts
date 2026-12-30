@@ -28,6 +28,14 @@ export interface Neighbour {
   look: Look;
   /** The free space in front of somebody who stands at its edge. */
   middle?: { x: number; y: number; z: number };
+  /** Where they and the player play together. Passers-by walk around it. */
+  stage?: Stage;
+}
+
+export interface Stage {
+  x: number;
+  z: number;
+  r: number;
 }
 
 interface Spec {
@@ -41,6 +49,8 @@ interface Spec {
   open?: boolean;
   /** Stands so far away from the middle of the free space, and looks at it. */
   edge?: number;
+  /** Metres to the middle of the stage in front of them, and its radius. */
+  stage?: readonly [ahead: number, r: number];
   fits(look: Look): boolean;
   /** Stands in a building, where nobody has to search for a free place. */
   inside?: { x: number; z: number; up: number; yaw: number };
@@ -58,7 +68,16 @@ const SPECS: readonly Spec[] = [
     room: 1.1,
     fits: ({ scale }) => scale < 0.8,
   },
-  { id: 'noor', name: 'Noor', near: [6.5, 24.5], room: 4.4, open: true, fits: grown },
+  {
+    id: 'noor',
+    name: 'Noor',
+    near: [6.5, 24.5],
+    room: 4.4,
+    open: true,
+    // Her bells hang in a half circle around the player.
+    stage: [2.2, 4.8],
+    fits: grown,
+  },
   { id: 'oskar', name: 'Oskar', near: [400, 246], room: 1, fits: grown },
   { id: 'ilse', name: 'Ilse', near: [560, 400], room: 1, fits: old },
   { id: 'jun', name: 'Jun', near: [-418, -572], room: 1.4, fits: grown },
@@ -117,7 +136,14 @@ export function planNeighbours(plan: CityPlan, free: FreeSpace): Neighbour[] {
         look.wears &= ~wearing('parasol', 'basket');
         const { id, name, edge } = spec;
         const yaw = Math.atan2(-dx, -dz);
-        if (!edge) return { id, name, x, y: height.sample(x, z), z, yaw, look };
+        if (!edge) {
+          const one: Neighbour = { id, name, x, y: height.sample(x, z), z, yaw, look };
+          if (spec.stage) {
+            const [ahead, r] = spec.stage;
+            one.stage = { x: x + Math.sin(yaw) * ahead, z: z + Math.cos(yaw) * ahead, r };
+          }
+          return one;
+        }
         const [px, pz] = [x - Math.sin(yaw) * edge, z - Math.cos(yaw) * edge];
         const middle = { x, y: height.sample(x, z), z };
         return { id, name, x: px, y: height.sample(px, pz), z: pz, yaw, look, middle };

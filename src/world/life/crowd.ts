@@ -143,6 +143,7 @@ export class Crowd {
     this.plan = plan;
     this.actors = actors;
     this.neighbours = planNeighbours(plan, free);
+    for (const { stage } of this.neighbours) if (stage) planner.stages.push(stage);
     const rng = new Random(8808);
     const streets = pickStreets(plan, rng);
     this.addWalkers(rng, streets, planner, Math.round(1900 * amount));

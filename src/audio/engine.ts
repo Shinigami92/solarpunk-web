@@ -221,6 +221,12 @@ export class AudioEngine {
     }, 380);
   }
 
+  /** Ends all melodies of the old game, for a new one. */
+  silence(): void {
+    this.core?.speech.hush();
+    this.core?.mixer.silence();
+  }
+
   /** The city goes on quietly behind a screen that has sounds of its own. */
   hush(): void {
     this.resume();

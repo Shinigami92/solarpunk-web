@@ -21,7 +21,7 @@ import {
   TOP,
   wayHeight,
 } from '../src/world/roots/layout.ts';
-import { MAIN_ROOTS, ROOT_LEVELS } from '../src/world/roots/levels.ts';
+import { ROOT_LEVELS } from '../src/world/roots/levels.ts';
 import { solve } from '../src/world/roots/riddle.ts';
 import { alongWay, OBSTACLES, Paths } from '../src/world/roots/walk.ts';
 import { LIFT_PLATE, TABLE } from '../src/world/towers/hall.ts';
@@ -321,8 +321,8 @@ describe('the lift of the root hall', () => {
 });
 
 describe('the light in the roots', () => {
-  it('goes through the first four levels on foot', () => {
-    for (let level = 0; level < MAIN_ROOTS; level++) {
+  it('goes through all levels on foot, and everything stays awake after the last', () => {
+    for (let level = 0; level < ROOT_LEVELS.length; level++) {
       expect(roots.level).toBe(level);
       play();
       expect(roots.solved).toBe(level + 1);
@@ -330,14 +330,16 @@ describe('the light in the roots', () => {
       wait(5.7);
       expect(roots.phase).toBe('carry');
       wait(6.5);
-      expect(roots.phase).toBe('rise');
       expect(roots.paths.where(roots.feet).shore).toBe(true);
+      const last = level === ROOT_LEVELS.length - 1;
+      expect(roots.phase).toBe(last ? 'play' : 'rise');
       wait(4.4);
-      expect([roots.phase, roots.sunk, roots.walk.asleep]).toEqual(['play', 0, true]);
+      expect([roots.phase, roots.sunk, roots.walk.asleep]).toEqual(['play', 0, !last]);
     }
     expect(told.filter((line) => line.startsWith('solved'))).toEqual(
-      [0, 1, 2, 3].map((level) => `solved ${level} true`),
+      ROOT_LEVELS.map((_, level) => `solved ${level} true`),
     );
+    expect(roots.objective?.title).toBe('The roots remember');
   });
 
   it('counts a root only when its other island is reached, and closes it then', () => {

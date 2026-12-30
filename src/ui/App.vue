@@ -148,7 +148,13 @@ function behindVeil(change: () => void): void {
 }
 
 const travel = (id: string): void => behindVeil(() => game.value?.travelTo(id));
-const startOver = (): void => behindVeil(() => game.value?.startOver());
+/** Counts the games, so that no words of the old one stay on the screen. */
+const round = ref(0);
+const startOver = (): void =>
+  behindVeil(() => {
+    round.value++;
+    game.value?.startOver();
+  });
 
 useGamepadMenu(
   computed(() => ['start', 'paused', 'map', 'skills', 'failed'].includes(phase.value)),
@@ -198,9 +204,10 @@ function reload(): void {
   <Transition name="veil">
     <div v-if="veiled" class="veil" />
   </Transition>
-  <ToastList v-if="game" :game="game" />
+  <ToastList v-if="game" :key="`words-${round}`" :game="game" />
   <EndCard
     v-if="game"
+    :key="`end-${round}`"
     v-show="phase === 'playing' && !photo"
     :game="game"
     :device="hud?.device ?? 'keyboard'"

@@ -59,7 +59,7 @@ const PUZZLES: Record<SiteId, Objective> = {
   },
   tram: {
     title: 'Tram stop',
-    text: 'Line up the wagons behind the tram, as on the board. A lever pulls the front wagon of its track onto the turntable, or pushes the one there onto a track with room. The long siding holds two wagons, each short one a single wagon.',
+    text: 'Line up the wagons as on the board. A lever pulls a wagon onto the turntable, or pushes it onto its track. The long siding has room for two, a short one for one.',
   },
 };
 

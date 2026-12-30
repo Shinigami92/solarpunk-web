@@ -1622,7 +1622,6 @@ export async function createGame(
   let wasAbove = false;
   /** A frame above the clouds. The city far below rests in the meantime. */
   const aboveClouds = (space: OrbitView, now: number, delta: number, step: number): void => {
-    if (running) harbour.update(step);
     const { steps, alpha } = stepper.advance(running ? delta / 1000 : 0);
     for (let i = 0; i < steps; i++) {
       const intent = input.poll(CONFIG.loop.step);
@@ -1677,6 +1676,8 @@ export async function createGame(
     worstFrame = Math.max(worstFrame, delta);
 
     const step = running ? Math.min(delta / 1000, 0.1) : 0;
+    // First of all, because it decides whether this frame shows the city or the sky.
+    if (running && !cistern.deep && !roots.deep) input.yaw += harbour.update(step);
     cistern.update();
     if (cistern.deep !== wasDeep) {
       wasDeep = cistern.deep;
@@ -1740,7 +1741,6 @@ export async function createGame(
     if (running) input.yaw += movers.update(player);
     if (running) input.yaw += ride.update(step, director.progress.sites.has('tram'));
     if (running) input.yaw += voyage.update(step);
-    if (running) input.yaw += harbour.update(step);
     harbourView.update(step, camera.position);
     if (running && !rig.reducedMotion) {
       const { x, y, z } = player.position;
@@ -2198,6 +2198,8 @@ export async function createGame(
     startOver() {
       director.reset();
       letters.length = 0;
+      hush = 0;
+      sound.audio.silence();
       cistern.reset();
       harbour.reset();
       orbit?.settle(false);

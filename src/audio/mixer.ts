@@ -82,6 +82,8 @@ export class Mixer {
   readonly random: Random;
   private readonly limiter = new VoiceLimiter(56);
   private readonly voices: (Voice | undefined)[] = [];
+  /** All that has not ended yet. A slot only knows the last of the sounds planned for it. */
+  private readonly alive = new Set<Voice>();
   private readonly output: GainNode;
   private readonly fader: GainNode;
   /** Takes the bright tones away while the listener is below water. */
@@ -338,7 +340,22 @@ export class Mixer {
     }
     source.start(start, hold === undefined ? 0 : this.random.next() * buffer.duration);
     if (hold !== undefined) source.stop(start + duration);
-    this.voices[slot] = { source, gain, end: start + duration };
+    const voice = { source, gain, end: start + duration };
+    this.voices[slot] = voice;
+    this.alive.add(voice);
+    source.addEventListener('ended', () => this.alive.delete(voice));
+  }
+
+  /** Ends every sound, and those that are planned for later never begin. Loops go on. */
+  silence(): void {
+    const { now } = this;
+    for (const { source, gain } of this.alive) {
+      glide(gain.gain, 0, now, 0.04);
+      source.stop(now + 0.25);
+    }
+    this.alive.clear();
+    for (let slot = 0; slot < this.limiter.capacity; slot++) this.limiter.release(slot);
+    this.voices.length = 0;
   }
 
   private send(from: AudioNode, level: number | undefined, target: AudioNode): void {

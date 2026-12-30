@@ -307,7 +307,8 @@ export class Cistern {
     const share = smoothstep(0, SETTLE, this.time);
     feet.x = lerp(start.x - origin.x, LIFT.x, share);
     feet.z = lerp(start.z - origin.z, LIFT.z, share);
-    feet.y = this.height;
+    // Whoever calls it in the middle of a jump comes down first.
+    feet.y = lerp(start.y - origin.y, this.height, share);
     player.velocity.x = player.velocity.y = player.velocity.z = 0;
     this.settle();
     player.grounded = false;

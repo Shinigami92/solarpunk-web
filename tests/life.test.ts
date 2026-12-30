@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
+import { bellPlaces } from '../src/gameplay/wishes/tune.ts';
 import { Actors, SLOTS } from '../src/world/life/actors.ts';
 import { buildAirLoops, buildDroneLanes, buildFlocks } from '../src/world/life/air.ts';
 import { Crowd } from '../src/world/life/crowd.ts';
@@ -120,6 +121,28 @@ describe('crowd', () => {
     const calm = count(0);
     expect(calm).toBeGreaterThan(30);
     expect(count(1)).toBeGreaterThan(calm * 3);
+  });
+
+  it('walks around the bells of Noor and whoever plays them', () => {
+    const crowd = new Crowd(plan, new Actors(), 1);
+    const noor = crowd.neighbours.find(({ id }) => id === 'noor')!;
+    const bells = bellPlaces(noor);
+    const player = {
+      x: noor.x + Math.sin(noor.yaw) * 1.1,
+      y: noor.y,
+      z: noor.z + Math.cos(noor.yaw) * 1.1,
+    };
+    let nearest = Infinity;
+    for (let i = 0; i < 90 * 20; i++) {
+      crowd.update(player, player, 1 / 20, () => 1);
+      for (const { x, z, neighbour } of crowd.near) {
+        if (neighbour === 'noor') continue;
+        for (const bell of bells) nearest = Math.min(nearest, Math.hypot(x - bell.x, z - bell.z));
+      }
+    }
+    expect(nearest).toBeGreaterThan(1.2);
+    // Somebody has to come by, or this says nothing.
+    expect(nearest).toBeLessThan(6);
   });
 
   it('gives way to the player', () => {

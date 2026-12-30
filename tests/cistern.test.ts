@@ -455,6 +455,25 @@ describe('a visit to the cistern', () => {
     expect(world.heard).toEqual(['down', 'below', 'up', 'above']);
   });
 
+  it('lets the feet of a player down who calls it in the middle of a jump', () => {
+    const world = new World();
+    const { cistern, player } = world;
+    for (const place of ['down', 'up'] as const) {
+      world.run(STEP, { ...IDLE, jump: true, jumpHeld: true });
+      world.run(0.1, { ...IDLE, jumpHeld: true });
+      let last = player.position.y;
+      world.press();
+      expect(cistern.place).toBe(place);
+      for (let i = 0; i < 60; i++) {
+        expect(Math.abs(player.position.y - last)).toBeLessThan(0.12);
+        last = player.position.y;
+        world.run(STEP);
+      }
+      world.run(14);
+    }
+    expect(cistern.place).toBe('above');
+  });
+
   it('has walls around the lift in the city', () => {
     const world = new World();
     for (const [x, z, yaw] of [

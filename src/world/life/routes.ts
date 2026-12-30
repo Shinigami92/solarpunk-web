@@ -107,6 +107,8 @@ export class RoutePlanner {
   private readonly furniture = new SpatialHash<Furniture>(16);
   private readonly stations: readonly Station[];
   private readonly feet = landmarkFeet();
+  /** Round places that everybody walks around. */
+  readonly stages: { x: number; z: number; r: number }[] = [];
 
   constructor(plan: CityPlan) {
     this.plan = plan;
@@ -143,7 +145,7 @@ export class RoutePlanner {
     let ring = [...round(there, back), ...round(back, there)];
     // Evened out after every push, or people would jump across the hall.
     for (let pass = 0; pass < 4; pass++) {
-      for (const mark of ring) aroundHall(mark);
+      for (const mark of ring) this.around(mark);
       ring = spread(ring, step);
     }
     for (let pass = 0; pass < 6; pass++) relax(ring, true);
@@ -214,9 +216,20 @@ export class RoutePlanner {
     }
   }
 
+  private around(mark: Mark): void {
+    aroundHall(mark);
+    for (const { x, z, r } of this.stages) {
+      const away = Math.hypot(mark[0] - x, mark[1] - z);
+      if (away >= r) continue;
+      const share = r / Math.max(away, 0.01);
+      mark[0] = x + (mark[0] - x) * share;
+      mark[1] = z + (mark[1] - z) * share;
+    }
+  }
+
   /** Leads around benches, stalls and planters. */
   private passFurniture(mark: Mark): void {
-    aroundHall(mark);
+    this.around(mark);
     if (Math.hypot(mark[0], mark[1]) < 30) for (const foot of this.feet) leave(mark, foot);
     this.furniture.some(mark[0], mark[1], 8, (item) => {
       leave(mark, { ...item, ...footprint(item.kind, item.size) });

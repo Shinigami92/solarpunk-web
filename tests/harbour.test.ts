@@ -478,6 +478,90 @@ describe('the journey', () => {
     expect(world.harbour.line.tram.at).toBeLessThan(100);
   });
 
+  it('takes the jump of the player along when the climber leaves', () => {
+    const world = new World();
+    const { harbour, player } = world;
+    harbour.visit('island', CLIMBER.x, CLIMBER.z);
+    world.run(0.2);
+    const floor = player.position.y;
+    world.run(STEP, { ...IDLE, jump: true, jumpHeld: true });
+    world.run(0.2, { ...IDLE, jumpHeld: true });
+    const { y } = player.position;
+    expect(y - floor).toBeGreaterThan(0.5);
+    world.run(STEP, PRESS);
+    expect(harbour.place).toBe('climber');
+    expect(Math.abs(player.position.y - y)).toBeLessThan(0.15);
+    world.run(2);
+    expect(harbour.feet.y).toBe(0);
+    // The same at the other end
+    harbour.time = RIDE.up - 0.25;
+    world.run(STEP, { ...IDLE, jump: true, jumpHeld: true });
+    let last = player.position.y;
+    while (harbour.place === 'climber') {
+      last = player.position.y;
+      world.run(STEP, { ...IDLE, jumpHeld: true });
+    }
+    expect(last).toBeGreaterThan(SKY_HIGH + 0.5);
+    expect(Math.abs(player.position.y - last)).toBeLessThan(0.15);
+    world.run(2);
+    expect(player.position.y).toBeCloseTo(SKY_HIGH + 0.1);
+  });
+
+  it('does not darken the city when the map takes the player away in the middle of a fade', () => {
+    const world = new World();
+    const { harbour } = world;
+    harbour.visit('climber');
+    world.run(8);
+    expect(harbour.usable).toBe(true);
+    world.run(STEP, PRESS);
+    world.run(0.1);
+    world.player.teleport(0, ground(0, 0) + 0.1, 0);
+    let dark = 1;
+    for (let i = 0; i < 120; i++) {
+      world.run(STEP);
+      dark = Math.min(dark, harbour.exposure);
+    }
+    expect(harbour.place).toBe('city');
+    expect(dark).toBeGreaterThan(0.6);
+    // The same on board of the train
+    world.board();
+    world.run(30);
+    expect(harbour.usable).toBe(true);
+    world.run(STEP, PRESS);
+    world.run(0.1);
+    world.player.teleport(0, ground(0, 0) + 0.1, 0);
+    dark = 1;
+    for (let i = 0; i < 120; i++) {
+      world.run(STEP);
+      dark = Math.min(dark, harbour.exposure);
+    }
+    expect(dark).toBeGreaterThan(0.6);
+  });
+
+  it('points to the train once the last seed is planted', () => {
+    const world = new World();
+    const { harbour } = world;
+    harbour.visit('island', 0, -14);
+    world.run(0.1);
+    expect(harbour.goal!.z).toBeCloseTo(ELEVATOR.z + CLIMBER.z);
+    harbour.load({ seen: true, planted: true });
+    // Somebody who comes once more by train wants to go up.
+    world.run(0.1);
+    expect(harbour.goal!.z).toBeCloseTo(ELEVATOR.z + CLIMBER.z);
+    harbour.visit('sky', CLIMBER.x, CLIMBER.z);
+    world.run(0.1);
+    world.run(STEP, PRESS);
+    harbour.time = 0.2;
+    world.run(1);
+    expect(harbour.place).toBe('island');
+    expect(harbour.goal!.x).toBeCloseTo(ELEVATOR.x + BERTH.x);
+    world.board();
+    expect(harbour.place).toBe('line');
+    harbour.visit('island', 0, -14);
+    world.run(0.1);
+    expect(harbour.goal!.z).toBeCloseTo(ELEVATOR.z + CLIMBER.z);
+  });
+
   it('lets the player rest and talk', () => {
     const world = new World();
     const { harbour } = world;

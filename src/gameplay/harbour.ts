@@ -242,6 +242,9 @@ export class Harbour {
     // Out of the open door of the train, for whoever has arrived.
     if (this.brought && this.line.tram.at > 1000)
       return { x: ELEVATOR.x + BERTH.x + 4, y: DECK, z: this.bodies[1]!.z };
+    // Whoever comes down after planting the last seed is on the way home.
+    if (this.place === 'island' && this.save.planted && this.way < 0)
+      return { x: ELEVATOR.x + BERTH.x, y: DECK, z: this.bodies[1]!.z };
     if (this.place === 'island')
       return { x: ELEVATOR.x, y: ISLAND.stageHigh + 1, z: ELEVATOR.z + CLIMBER.z };
     if (this.place === 'sky' && !this.save.planted) {
@@ -340,6 +343,8 @@ export class Harbour {
       const turn = ride.update(delta, finale);
       this.place = ride.inside ? 'line' : this.place === 'line' ? this.landed() : 'city';
       if (!ride.inside) this.brought = false;
+      // Nothing gets dark for somebody whom the map has taken away in the middle of it.
+      if (this.place === 'city') this.leap = undefined;
       this.usable = ride.usable;
       this.prompt = ride.prompt;
       if (this.place === 'line') {
@@ -393,6 +398,7 @@ export class Harbour {
 
   private leave(): void {
     this.place = 'city';
+    this.leap = undefined;
     this.seat = undefined;
     this.sitting = 0;
     this.say('');
@@ -432,6 +438,7 @@ export class Harbour {
       if (!ride.step(delta, intent, yaw)) return false;
       if (ride.inside) {
         this.place = 'line';
+        this.way = 1;
         return true;
       }
       if (player.position.z < 4000) return true;
@@ -510,9 +517,9 @@ export class Harbour {
     this.time = way > 0 ? 0 : RIDE.up;
     feet.x -= CLIMBER.x;
     feet.z -= CLIMBER.z;
-    feet.y = 0;
+    // Whoever is in the air comes down inside.
+    feet.y = Math.max(0, feet.y - (way > 0 ? ISLAND.stageHigh : 0) - 0.1);
     this.seat = this.last = undefined;
-    this.rise = this.air = 0;
     this.say('');
     this.settle();
     this.events.climb?.(way > 0);
@@ -543,7 +550,7 @@ export class Harbour {
     feet.z += CLIMBER.z;
     const up = this.way > 0;
     this.place = up ? 'sky' : 'island';
-    feet.y = up ? 0.1 : ISLAND.stageHigh + 0.1;
+    feet.y += (up ? 0 : ISLAND.stageHigh) + 0.1;
     this.settle();
     if (up) {
       const first = !this.save.seen;
