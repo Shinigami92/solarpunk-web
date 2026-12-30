@@ -2,6 +2,8 @@ import { halfAt, wayAt } from '../crossings/shape.ts';
 import { toCity, type Crossing } from '../plan/crossings.ts';
 import type { CityPlan, PlannedStreet } from '../plan/plan.ts';
 import { DISTRICTS, SITES, START } from '../plan/layout.ts';
+import { beforePaths } from '../plan/paths.ts';
+import type { Furniture } from '../street/furniture.ts';
 import { footprint } from '../street/kinds.ts';
 import { shoreAt } from '../plan/beach.ts';
 import { districtAt } from '../plan/streets.ts';
@@ -148,13 +150,16 @@ export class Crowd {
     const streets = pickStreets(plan, rng);
     this.addWalkers(rng, streets, planner, Math.round(1900 * amount));
     this.addGroups(rng, streets, free, Math.round(210 * amount));
-    this.addSitting(rng, amount);
+    const benches = plan.paths.flatMap((path) => path.benches);
+    const seats = plan.furniture.filter((item) => !benches.includes(item));
+    this.addSitting(rng, seats, amount);
     this.addGardeners(rng, streets, free, Math.round(150 * amount));
     // Last and with numbers of their own, so that nobody else moves because of them.
     this.addSellers(new Random(5151), amount);
     this.addBeach(new Random(6262), amount);
     this.addBridges(new Random(7373), amount);
     this.addNeighbours(new Random(8484));
+    this.addSitting(new Random(3737), benches, amount);
   }
 
   private addNeighbours(rng: Random): void {
@@ -332,8 +337,8 @@ export class Crowd {
   }
 
   /** People sit on benches and at the tables of cafes. */
-  private addSitting(rng: Random, amount: number): void {
-    for (const { kind, x, y, z, angle, seed } of this.plan.furniture) {
+  private addSitting(rng: Random, seats: readonly Furniture[], amount: number): void {
+    for (const { kind, x, y, z, angle, seed } of seats) {
       if (kind !== 'bench' && kind !== 'cafe') continue;
       const c = Math.cos(angle);
       const s = Math.sin(angle);
@@ -368,16 +373,22 @@ export class Crowd {
     count: number,
   ): void {
     const { height, streetEdge, streets: all } = this.plan;
+    const before = beforePaths(this.plan);
     for (let made = 0, tries = 0; made < count && tries < count * 40; tries++) {
       const place = rng.pick(streets);
       const side = rng.chance(0.5) ? 1 : -1;
       const shift = (all[place.street]!.width / 2 + 0.5) * side;
-      const x = place.x - place.dz * shift;
-      const z = place.z + place.dx * shift;
-      const edge = streetEdge.sample(x, z);
+      let x = place.x - place.dz * shift;
+      let z = place.z + place.dx * shift;
+      const edge = before.streetEdge.sample(x, z);
       if (edge < 0.2 || !free.isFree(x, z, 0.6) || free.slope(x, z) > 0.2) continue;
       free.take(x, z, 1.4);
       made++;
+      // Whoever worked where a footpath begins now steps aside, so that nobody else moves.
+      for (let i = 0; i < 16 && streetEdge.sample(x, z) < 0.2; i++) {
+        x += place.dx * 0.5;
+        z += place.dz * 0.5;
+      }
       this.add(rng, 'tend', {
         x,
         z,

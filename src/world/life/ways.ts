@@ -1,4 +1,4 @@
-import type { CityPlan } from '../plan/plan.ts';
+import type { CityPlan, PlannedStreet } from '../plan/plan.ts';
 import { findCrossings } from '../plan/streets.ts';
 import { GLASS } from '../towers/hall.ts';
 import { clamp } from '../random.ts';
@@ -56,12 +56,15 @@ export const grassAt = (
 /** Finds the shortest way along streets and bridges. */
 export class Ways {
   private readonly plan: CityPlan;
+  /** Everything that somebody can walk along. */
+  private readonly streets: readonly PlannedStreet[];
   /** Crossings of each street, sorted along it. They are searched once, when somebody asks. */
   private nodes: Node[] | undefined;
   private rows: number[][] = [];
 
   constructor(plan: CityPlan) {
     this.plan = plan;
+    this.streets = [...plan.streets, ...plan.paths];
   }
 
   /** The way between two places, or undefined if there are no streets close to them. */
@@ -80,7 +83,7 @@ export class Ways {
 
   private nearest({ x, z }: Place): Stop | undefined {
     let best: Stop | undefined;
-    this.plan.streets.forEach(({ line, width }, street) => {
+    this.streets.forEach(({ line, width }, street) => {
       for (let i = 0; i < line.x.length; i++) {
         const off = Math.max(0, Math.hypot(line.x[i]! - x, line.z[i]! - z) - width / 2);
         if (!best || off < best.off) best = { street, at: line.at[i]!, off };
@@ -92,12 +95,12 @@ export class Ways {
   private graph(): Node[] {
     if (this.nodes) return this.nodes;
     const nodes: Node[] = [];
-    const rows: number[][] = this.plan.streets.map(() => []);
+    const rows: number[][] = this.streets.map(() => []);
     const add = (street: number, at: number, twin: number): void => {
       rows[street]!.push(nodes.length);
       nodes.push({ street, at, twin, cost: 0, from: -1, done: false });
     };
-    for (const { a, b, atA, atB } of findCrossings(this.plan.streets)) {
+    for (const { a, b, atA, atB } of findCrossings(this.streets)) {
       const first = nodes.length;
       add(a, atA, first + 1);
       add(b, atB, first);
@@ -122,14 +125,14 @@ export class Ways {
       // Crossings with several streets have several nodes at the same place.
       const same = row.slice(before + 1, after);
       // A ring has no ends.
-      const ring = this.plan.streets[street]!.closed;
+      const ring = this.streets[street]!.closed;
       const low = before >= 0 ? row[before] : ring ? row.at(-1) : undefined;
       const high = next >= 0 ? row[next] : ring ? row[0] : undefined;
       return [...same, ...(low === undefined ? [] : [low]), ...(high === undefined ? [] : [high])];
     };
     /** Metres between two places of a street, on a ring the shorter way. */
     const along = (street: number, a: number, b: number): number => {
-      const { closed, line } = this.plan.streets[street]!;
+      const { closed, line } = this.streets[street]!;
       const straight = Math.abs(a - b);
       return closed ? Math.min(straight, line.length - straight) : straight;
     };
@@ -168,7 +171,7 @@ export class Ways {
       if (a.street !== b.street) continue;
       const leg = legs.at(-1);
       // Straight on over a crossing is one piece.
-      const { closed, line } = this.plan.streets[a.street]!;
+      const { closed, line } = this.streets[a.street]!;
       if (closed && Math.abs(b.at - a.at) > line.length / 2) {
         // Over the place where the ring starts
         const up = b.at < a.at;
@@ -186,7 +189,7 @@ export class Ways {
   }
 
   private walk(index: number, from: number, to: number, out: [number, number, number][]): void {
-    const { line, y, bridge } = this.plan.streets[index]!;
+    const { line, y, bridge } = this.streets[index]!;
     const direction = Math.sign(to - from) || 1;
     const count = line.x.length;
     for (let k = 0; k < count; k++) {

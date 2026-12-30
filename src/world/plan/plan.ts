@@ -8,6 +8,7 @@ import { clamp, lerp, smoothstep } from '../random.ts';
 import { alignRoofs, buildLots, type Lot } from './buildings.ts';
 import { layBeach, planBeach } from './beach.ts';
 import { type Crossing, planCrossings } from './crossings.ts';
+import { layPaths, type Path } from './paths.ts';
 import { CELL, Raster, SIDE, stampSegment } from './raster.ts';
 import { followStreets, limitSlopes, type Rising, STEEPEST_BRIDGE } from './slopes.ts';
 import {
@@ -45,6 +46,8 @@ export interface CityPlan {
   furniture: Furniture[];
   /** Footbridges and other ways over the water, besides the bridges of the streets. */
   crossings: Crossing[];
+  /** Footpaths up to places on the hills. The height and the street edge know them already. */
+  paths: Path[];
 }
 
 function smooth(values: Float32Array, radius: number): Float32Array {
@@ -226,9 +229,18 @@ export function createPlan(): CityPlan {
     bridges: planBridges({ streets }),
     quays: planQuays({ waters, height, streetEdge }),
     crossings: [],
+    paths: [],
   };
   const inland = [...planFurniture(plan), ...planSites(plan)];
   const furniture = [...inland, ...planBeach(plan, inland)];
   // Last of all, so that they find their places between everything else.
-  return { ...plan, furniture, crossings: planCrossings({ ...plan, furniture }) };
+  const crossings = planCrossings({ ...plan, furniture });
+  const { paths, lamps } = layPaths(plan);
+  return {
+    ...plan,
+    furniture: [...furniture, ...paths.flatMap(({ benches }) => benches)],
+    lamps: [...plan.lamps, ...lamps],
+    crossings,
+    paths,
+  };
 }

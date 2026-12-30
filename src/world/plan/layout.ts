@@ -313,5 +313,86 @@ export const LIGHT_GARDENS: readonly LightGardenSpec[] = [
   { id: 'gates', name: 'Garden of Gates', district: 'wetlands', x: -128, z: 368, radius: 17 },
 ];
 
+export interface PathSpec {
+  id: string;
+  /** From the middle of a street up to the middle of the lane around the place. */
+  control: Points;
+  /** Level places with a bench, in metres along the path. */
+  rests: readonly number[];
+  /** Side of the benches: 1 is to the right on the way up. */
+  seats: 1 | -1;
+}
+
+/** Footpaths to places that can be seen from a square or a stop, but that no street reaches there. */
+export const PATHS: readonly PathSpec[] = [
+  {
+    id: 'path-solar',
+    control: [
+      [423.1, -565.7],
+      [434, -564.5],
+      [449, -566],
+      [460, -573],
+      [461, -583],
+      [451, -587.5],
+      [439, -586.5],
+      [431.5, -593],
+      [430.5, -603],
+      [435.6, -617.3],
+    ],
+    rests: [42],
+    seats: 1,
+  },
+  {
+    id: 'path-wind',
+    control: [
+      [-460, -619],
+      [-470, -620],
+      [-480, -621.5],
+      [-487, -626],
+      [-484, -633],
+      [-480, -639],
+      [-484, -645],
+      [-493, -647.2],
+      [-502, -648.2],
+      [-507.3, -651.5],
+      [-508.8, -657.2],
+    ],
+    rests: [31],
+    seats: -1,
+  },
+  {
+    id: 'path-mirrors',
+    control: [
+      [177.5, -413.2],
+      [174, -426],
+      [166, -438],
+      [161, -449],
+      [153, -459],
+      [149, -469],
+      [147.1, -479.4],
+    ],
+    rests: [38],
+    seats: 1,
+  },
+  {
+    // A gap between two houses, from the tram to the garden behind them
+    id: 'path-garden',
+    control: [
+      [15.8, 65.4],
+      [25, 62.95],
+      [36, 60.05],
+      [40.6, 58.8],
+    ],
+    rests: [],
+    seats: 1,
+  },
+];
+
+/**
+ * Sites whose lane gets an even rise from end to end. The ground beside a wide road keeps the height
+ * of the road, so that the lane would have to climb all at once behind it.
+ */
+export const EVEN_LANES: readonly SiteId[] = ['wind'];
+
 /** The game opens on this terrace, looking over the river towards the evening sun. */
 export const START = { x: 372, z: -534, yaw: 2.72, radius: 15 } as const;

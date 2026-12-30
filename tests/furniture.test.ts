@@ -6,6 +6,7 @@ import { Player } from '../src/player/player.ts';
 import { buildTracks, sampleTrack } from '../src/world/life/tram.ts';
 import type { Lot } from '../src/world/plan/buildings.ts';
 import { DISTRICTS, SITES, START } from '../src/world/plan/layout.ts';
+import { beforePaths } from '../src/world/plan/paths.ts';
 import { createPlan, type CityPlan } from '../src/world/plan/plan.ts';
 import { SpatialHash } from '../src/world/plan/raster.ts';
 import { LIGHT_KIND, SITE_KINDS } from '../src/world/sites/index.ts';
@@ -284,7 +285,8 @@ describe('places', () => {
       planFurniture(plan);
       fastest = Math.min(fastest, performance.now() - start);
     }
-    const again = planFurniture(plan);
+    // The footpaths came later and changed the ground beside some of it.
+    const again = planFurniture({ ...plan, ...beforePaths(plan) });
     const inland = plan.furniture.slice(0, again.length);
     expect(again).toEqual(inland);
     expect(fastest).toBeLessThan(LIMIT);

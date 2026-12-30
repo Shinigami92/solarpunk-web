@@ -1,6 +1,7 @@
 import { lotHeight } from '../world/greybox.ts';
 import { lotsOverlap, type Lot } from '../world/plan/buildings.ts';
 import { DISTRICTS, HALF, SITES, START, type DistrictId } from '../world/plan/layout.ts';
+import { beforePaths } from '../world/plan/paths.ts';
 import type { CityPlan } from '../world/plan/plan.ts';
 import { SpatialHash } from '../world/plan/raster.ts';
 import { CLEARINGS, districtAt } from '../world/plan/streets.ts';
@@ -115,6 +116,7 @@ export function createGoals(plan: CityPlan): Goals {
     spots.get(districtAt(x, z).id)![kind].push({ x, y, z });
   };
 
+  const { height, streetEdge } = beforePaths(plan);
   for (const { line, y, width, bridge, closed } of plan.streets) {
     if (closed) continue;
     for (let i = 3; i < line.x.length - 3; i += 3) {
@@ -130,7 +132,7 @@ export function createGoals(plan: CityPlan): Goals {
         const offset = (width / 2 + 1.3) * side;
         const hx = x - (dz / length) * offset;
         const hz = z + (dx / length) * offset;
-        if (free(hx, hz, 1.4) && plan.streetEdge.sample(hx, hz) > 0.6) {
+        if (free(hx, hz, 1.4) && streetEdge.sample(hx, hz) > 0.6) {
           put('heart', hx, plan.height.sample(hx, hz), hz);
         }
       }
@@ -145,14 +147,13 @@ export function createGoals(plan: CityPlan): Goals {
   }
   for (let x = -HALF + 70; x < HALF - 70; x += 9) {
     for (let z = -HALF + 70; z < HALF - 90; z += 9) {
-      const edge = plan.streetEdge.sample(x, z);
+      const edge = streetEdge.sample(x, z);
       if (edge < 15 || edge > 46 || !free(x, z, 2) || !outsideClearings(x, z, 6)) continue;
-      const h = plan.height.sample(x, z);
       const slope = Math.hypot(
-        plan.height.sample(x + 2, z) - plan.height.sample(x - 2, z),
-        plan.height.sample(x, z + 2) - plan.height.sample(x, z - 2),
+        height.sample(x + 2, z) - height.sample(x - 2, z),
+        height.sample(x, z + 2) - height.sample(x, z - 2),
       );
-      if (h > 0.8 && slope < 2) put('hidden', x, h, z);
+      if (height.sample(x, z) > 0.8 && slope < 2) put('hidden', x, plan.height.sample(x, z), z);
     }
   }
 
