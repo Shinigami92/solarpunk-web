@@ -97,6 +97,8 @@ export class Cistern {
   wanted = false;
   /** Seconds since the ride began. */
   time = 0;
+  /** Seconds by which the picture is behind the last step, so that the lift moves as softly as the eyes. */
+  behind = 0;
   /** Height of the city at the water channel. */
   readonly ground: number;
   readonly origin: { x: number; y: number; z: number };
@@ -142,11 +144,15 @@ export class Cistern {
   /** Height of the lift above the paving of the hall. */
   get lift(): number {
     if (this.place === 'above') return DEPTH;
-    return this.place === 'below' ? 0 : this.height;
+    return this.place === 'below' ? 0 : this.heightAt(this.time - this.behind);
   }
 
   private get height(): number {
-    const share = clamp((this.time - SETTLE) / (RIDE - SETTLE), 0, 1);
+    return this.heightAt(this.time);
+  }
+
+  private heightAt(time: number): number {
+    const share = clamp((time - SETTLE) / (RIDE - SETTLE), 0, 1);
     // Soft at both ends, but fast in between
     const eased = lerp(share, smoothstep(0, 1, share), 0.8);
     return DEPTH * (this.place === 'up' ? eased : 1 - eased);
@@ -304,8 +310,8 @@ export class Cistern {
     feet.y = this.height;
     player.velocity.x = player.velocity.y = player.velocity.z = 0;
     this.settle();
-    // The eyes follow the lift at once, and not softly like on stairs.
     player.grounded = false;
+    player.hoisted = true;
     if (this.time < RIDE) return;
     if (this.place === 'down') {
       this.place = 'below';

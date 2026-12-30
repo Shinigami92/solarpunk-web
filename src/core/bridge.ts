@@ -301,6 +301,8 @@ export interface GameEvents {
   photo: PhotoState | undefined;
   /** The player has found a letter of the last gardener. */
   letter: LetterView;
+  /** The last seed is planted and the whole earth has answered. */
+  finished: undefined;
   /** Pointer lock ended or the tab was hidden. */
   paused: undefined;
   deviceLost: { message: string };

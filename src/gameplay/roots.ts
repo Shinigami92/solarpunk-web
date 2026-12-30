@@ -121,6 +121,8 @@ export class Roots {
   wanted = false;
   /** Seconds since the ride or the current phase began. */
   time = 0;
+  /** Seconds by which the picture is behind the last step, so that the plate moves as softly as the eyes. */
+  behind = 0;
   /** Levels that are done. */
   solved = 0;
   /** An old level that is played once more. */
@@ -136,6 +138,8 @@ export class Roots {
   readonly origin: { x: number; y: number; z: number };
   /** Place of the feet in the frame of the hall. */
   readonly feet = { ...ORDINARY };
+  /** Where the feet were before the last step. */
+  private readonly before = { ...ORDINARY };
   /** Where the eyes should turn, once. The caller takes it with `look`. */
   private wish: number | undefined;
   /** Steps of help: nothing, a thought, or the way itself. */
@@ -185,18 +189,33 @@ export class Roots {
     return this.place !== 'above';
   }
 
+  /** Place of the feet in the picture, between the last two steps. */
+  get seen(): { x: number; y: number; z: number } {
+    const { feet, before } = this;
+    const share = clamp(1 - this.behind / CONFIG.loop.step, 0, 1);
+    return {
+      x: lerp(before.x, feet.x, share),
+      y: lerp(before.y, feet.y, share),
+      z: lerp(before.z, feet.z, share),
+    };
+  }
+
   /** Metres that the plate has gone down on its way. */
   get metres(): number {
+    return this.metresAt(this.time - this.behind);
+  }
+
+  private metresAt(time: number): number {
     if (this.place === 'above') return 0;
     if (this.place === 'below') return RIDE_LENGTH;
-    const share = clamp((this.time - SETTLE) / (RIDE - SETTLE), 0, 1);
+    const share = clamp((time - SETTLE) / (RIDE - SETTLE), 0, 1);
     // Soft at both ends, but fast in between
     const eased = lerp(share, smoothstep(0, 1, share), 0.8);
     return RIDE_LENGTH * (this.place === 'up' ? 1 - eased : eased);
   }
 
   private get below(): number {
-    return TOP - rideAt(this.metres)[1];
+    return TOP - rideAt(this.metresAt(this.time))[1];
   }
 
   /** 0 when all is dark, 1 for the normal picture. */
@@ -445,6 +464,7 @@ export class Roots {
 
   /** One step of the simulation. True while the player is on the lift or in the hall. */
   step(delta: number, intent: Intent, yaw: number): boolean {
+    Object.assign(this.before, this.feet);
     if (this.place === 'above') {
       if (!intent.interact || this.aim !== 'plate') return false;
       this.depart('down');
@@ -471,7 +491,7 @@ export class Roots {
     const { player, start, origin, feet } = this;
     this.time += delta;
     const share = smoothstep(0, SETTLE, this.time);
-    const { metres } = this;
+    const metres = this.metresAt(this.time);
     const [x, y, z] = rideAt(metres);
     feet.x = lerp(start.x - origin.x, x, share);
     feet.z = lerp(start.z - origin.z, z, share);
@@ -479,8 +499,8 @@ export class Roots {
     if (this.time < SETTLE) feet.y = lerp(start.y - origin.y, y, share);
     player.velocity.x = player.velocity.y = player.velocity.z = 0;
     this.put();
-    // The eyes follow the lift at once, and not softly like on stairs.
     player.grounded = false;
+    player.hoisted = true;
     if (!this.emerged && metres > EMERGE - 7) {
       this.emerged = true;
       // Over the lake, with the great roots around it
@@ -560,6 +580,7 @@ export class Roots {
     player.velocity.x = player.velocity.y = player.velocity.z = 0;
     this.put();
     player.grounded = false;
+    player.hoisted = true;
   }
 
   /** Moves the player to the place in `feet`. */

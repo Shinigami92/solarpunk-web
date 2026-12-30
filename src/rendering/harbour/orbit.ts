@@ -95,6 +95,8 @@ export class OrbitView {
   private run = 0;
   /** Light of the day when the climber left the sea, 0 for the afternoon and 1 for the evening. */
   private began = 0;
+  /** Clouds have the same colour on both sides of the change from the city to the sky. */
+  private readonly cloudDusk = uniform(0);
 
   constructor(
     renderer: WebGPURenderer,
@@ -126,7 +128,7 @@ export class OrbitView {
       structures,
       createClearGlass(),
     );
-    this.mist = new Mist(this.dusk);
+    this.mist = new Mist(this.cloudDusk);
     this.climber.group.add(this.mist.mesh);
     const tether = place(data.tether, structures, garden, false);
     tether.frustumCulled = false;
@@ -222,7 +224,7 @@ export class OrbitView {
 
   /** The ride begins in this light. */
   start(dusk: number): void {
-    this.began = dusk;
+    this.began = this.cloudDusk.value = dusk;
     this.lit = -99;
   }
 
@@ -320,7 +322,6 @@ export class OrbitView {
     this.bands.instanceMatrix.needsUpdate = true;
     climber.update(delta, !riding);
     this.mist.update(harbour.mist, this.run);
-    this.mist.light.value = this.began > 0.5 ? 0.9 : 1;
     this.lampLight(harbour);
 
     if (near) {

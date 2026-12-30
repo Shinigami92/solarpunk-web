@@ -788,6 +788,57 @@ kbd {
   line-height: 1.2;
   letter-spacing: 0.1em;
 }
+.end {
+  position: fixed;
+  top: 11vh;
+  right: 0;
+  left: 0;
+  z-index: 1;
+  display: grid;
+  justify-items: center;
+  gap: 0.9rem;
+  width: fit-content;
+  max-width: 96vw;
+  padding: 3.2rem 9rem;
+  margin: 0 auto;
+  color: #fffdf6;
+  font-size: 1.12rem;
+  line-height: 1.55;
+  text-align: center;
+  text-shadow:
+    0 0 0.3rem rgb(var(--night) / 60%),
+    0 0 1.2rem rgb(var(--night) / 90%);
+  pointer-events: none;
+  background: radial-gradient(
+    closest-side,
+    rgb(var(--night) / 48%),
+    rgb(var(--night) / 36%) 30%,
+    rgb(var(--night) / 15%) 60%,
+    rgb(var(--night) / 4%) 82%,
+    transparent
+  );
+}
+.end h2 {
+  margin: 0;
+  font-size: clamp(2rem, 4.6vw, 3.6rem);
+  font-weight: 200;
+  line-height: 1.15;
+  letter-spacing: 0.12em;
+}
+.end p {
+  max-width: 40rem;
+  margin: 0;
+}
+.end-enter-active {
+  transition: opacity 2.4s ease-out;
+}
+.end-leave-active {
+  transition: opacity 1.6s;
+}
+.end-enter-from,
+.end-leave-to {
+  opacity: 0;
+}
 .toast-enter-active,
 .toast-leave-active,
 .objective-enter-active,

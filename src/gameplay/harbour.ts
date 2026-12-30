@@ -42,6 +42,8 @@ export interface HarbourEvents {
   /** The player comes to a new place. `first` is true for the first time in this game. */
   arrive(place: 'island' | 'sky' | 'pier', first: boolean): void;
   planted(): void;
+  /** Lights shine all around the earth, some time after the last seed was planted. */
+  answered(): void;
   say(name: string, text: string): void;
   /** Somebody tries to reach the elevator on their own. */
   far(): void;
@@ -60,6 +62,8 @@ const FADE = { out: 0.45, back: 0.9 } as const;
 const PATIENCE = 5;
 /** How much lower the eyes are on a bench. */
 const LOWER = 0.55;
+/** Seconds from planting the last seed until lights shine all around the earth. */
+const ANSWER = 17;
 /** Seconds between two pieces of advice for swimmers. */
 const ADVICE = 75;
 /** From here on somebody is on the way to the open sea. */
@@ -310,6 +314,7 @@ export class Harbour {
 
   /** Call once per frame. Returns how far the player was turned by the train. */
   update(delta: number): number {
+    if (this.answersIn > 0 && (this.answersIn -= delta) <= 0) this.events.answered?.();
     const { player, line, ride } = this;
     const { x, y, z } = player.position;
     const { awake, finale } = this.sites();
@@ -488,6 +493,8 @@ export class Harbour {
   }
 
   private last: Seat | undefined;
+  /** Seconds until the lights have run around the earth. */
+  private answersIn = 0;
 
   private frame(): readonly [number, number, number] {
     if (this.place !== 'climber')
@@ -683,6 +690,7 @@ export class Harbour {
     } else {
       this.save = { seen: true, planted: true };
       this.aim = undefined;
+      this.answersIn = ANSWER;
       this.events.planted?.();
     }
   }
@@ -700,6 +708,7 @@ export class Harbour {
   reset(): void {
     this.save = { seen: false, planted: false };
     this.visited = false;
+    this.answersIn = 0;
     this.leap = undefined;
     this.fade = 1;
     this.line.rest(0);

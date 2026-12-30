@@ -10,6 +10,7 @@ export class CameraRig {
   private readonly camera: PerspectiveCamera;
   private height: number = CONFIG.camera.eyeHeight;
   private smoothY = Number.NaN;
+  private lifted = 0;
   private dip = 0;
   private dipSpeed = 0;
   private bob = 0;
@@ -53,7 +54,12 @@ export class CameraRig {
     const y = lerp(previous.y, position.y, alpha);
     // Steps and kerbs shouldn't shake the view, but falls and climbs should follow at once.
     const follow = player.grounded && mode !== 'climb' ? 16 : 60;
-    if (!Number.isFinite(this.smoothY) || Math.abs(y - this.smoothY) > 1.2) this.smoothY = y;
+    // Whatever carries the player takes the eyes along. Otherwise they fall behind in a fast lift
+    // and catch up with a jerk, again and again.
+    this.smoothY += player.lifted - this.lifted;
+    this.lifted = player.lifted;
+    const lost = !Number.isFinite(this.smoothY) || Math.abs(y - this.smoothY) > 1.2;
+    if (lost || player.hoisted) this.smoothY = y;
     this.smoothY = lerp(this.smoothY, y, 1 - Math.exp(-follow * delta));
 
     const eyes: Partial<Record<Mode, number>> = { ride: 1.72, glide: 1.45, swim: 1.62 };

@@ -60,6 +60,10 @@ export class Player {
   readonly safe = { x: 0, y: 0, z: 0 };
   /** True on the back of something that moves. That is no place to return to. */
   riding = false;
+  /** Metres that something else has carried the player upwards so far. */
+  lifted = 0;
+  /** A lift moves the player in this step, so the eyes have to follow exactly. */
+  hoisted = false;
   mode: Mode = 'walk';
   private route: readonly { x: number; y: number; z: number }[] = [];
   private routeTime = 0;
@@ -211,6 +215,7 @@ export class Player {
 
   /** Moves the player along with a tram or an airship. */
   shift(x: number, y: number, z: number): void {
+    this.lifted += y;
     for (const point of [this.position, this.previous]) {
       point.x += x;
       point.y += y;
@@ -247,6 +252,7 @@ export class Player {
     previous.x = position.x;
     previous.y = position.y;
     previous.z = position.z;
+    this.hoisted = this.mode === 'lift';
     this.sinceJump = intent.jump ? 0 : this.sinceJump + delta;
     if (this.mode !== 'glide') this.carried = this.climbed = 0;
     if (this.cabin?.step(delta, intent, yaw)) return;

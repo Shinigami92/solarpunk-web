@@ -1,6 +1,9 @@
+import { PerspectiveCamera } from 'three/webgpu';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { FixedStepper } from '../src/core/loop.ts';
 import { NO_ROOTS, Roots, rootSeeds, rootsState, type RootsEvents } from '../src/gameplay/roots.ts';
 import type { Intent } from '../src/player/input.ts';
+import { CameraRig } from '../src/player/camera.ts';
 import type { Physics } from '../src/player/physics.ts';
 import { Player } from '../src/player/player.ts';
 import {
@@ -261,6 +264,29 @@ describe('the lift of the root hall', () => {
     expect(
       Math.hypot(player.position.x - LIFT_PLATE.x, player.position.z - LIFT_PLATE.z),
     ).toBeLessThan(0.1);
+  });
+
+  it('moves the plate as softly as the eyes, however long a frame takes', () => {
+    roots.visit();
+    tick();
+    tick(PRESS);
+    expect(roots.place).toBe('up');
+    player.cabin = roots;
+    const camera = new PerspectiveCamera();
+    const rig = new CameraRig(camera);
+    const stepper = new FixedStepper(STEP, 5);
+    const eyes: number[] = [];
+    for (let i = 0; roots.place === 'up'; i++) {
+      const delta = [1 / 120, 1 / 60, 1 / 40, 1 / 120][i % 4]!;
+      const { steps, alpha } = stepper.advance(delta);
+      for (let n = 0; n < steps; n++) player.step(STEP, IDLE, 0, 0);
+      rig.update(player, alpha, 0, 0, delta);
+      roots.behind = (1 - alpha) * STEP;
+      const plate = roots.origin.y + rideAt(roots.metres)[1];
+      if (roots.time > 3 && roots.time < 12) eyes.push(camera.position.y - plate);
+    }
+    expect(eyes.length).toBeGreaterThan(400);
+    expect(Math.max(...eyes) - Math.min(...eyes)).toBeLessThan(0.01);
   });
 
   it('forgets nothing when a journey with the map ends the visit', () => {

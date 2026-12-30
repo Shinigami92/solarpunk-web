@@ -5,6 +5,7 @@ import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vu
 import type { Destination, FrameStats, GameHandle, HudState, PhotoState } from '../core/bridge.ts';
 import { probeGpu, type GpuSupport } from '../core/gpu.ts';
 import DebugOverlay from './DebugOverlay.vue';
+import EndCard from './EndCard.vue';
 import { useFullscreenKey } from './fullscreen.ts';
 import { useGamepadMenu } from './gamepad-menu.ts';
 import Hud from './Hud.vue';
@@ -198,6 +199,12 @@ function reload(): void {
     <div v-if="veiled" class="veil" />
   </Transition>
   <ToastList v-if="game" :game="game" />
+  <EndCard
+    v-if="game"
+    v-show="phase === 'playing' && !photo"
+    :game="game"
+    :device="hud?.device ?? 'keyboard'"
+  />
   <DebugOverlay v-if="debug && stats" :stats="stats" />
   <p v-else-if="settings.showFps && stats && phase === 'playing'" class="fps">
     {{ stats.fps.toFixed(0) }} FPS

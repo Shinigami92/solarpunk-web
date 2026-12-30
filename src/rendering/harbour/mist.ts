@@ -9,7 +9,6 @@ export class Mist {
   readonly thick = uniform(0);
   /** Metres that the climber has moved. */
   readonly run = uniform(0);
-  readonly light = uniform(1);
 
   constructor(dusk: Node<'float'>) {
     const material = new MeshBasicNodeMaterial({
@@ -18,7 +17,7 @@ export class Mist {
       fog: false,
       depthWrite: false,
     });
-    const { thick, run, light } = this;
+    const { thick, run } = this;
     const p = positionLocal;
     // Two projections, so that no seam is seen in any direction.
     const wisps = Fn(() => {
@@ -38,7 +37,6 @@ export class Mist {
     material.colorNode = day
       .mul(float(1).sub(dusk))
       .add(evening.mul(dusk))
-      .mul(light)
       .mul(wisps.mul(0.36).add(0.76)) as never;
     // Thin wisps first, then everything is white.
     material.opacityNode = smoothstep(

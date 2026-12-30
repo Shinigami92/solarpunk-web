@@ -427,7 +427,7 @@ export class RootsView {
   /** Lamps of this frame, the strongest first. */
   private shine(roots: Roots): void {
     const { light, state, orb } = this;
-    const { feet, metres, place } = roots;
+    const { seen: feet, metres, place } = roots;
     light.clear();
     const { x, y, z } = orb.place;
     light.lamp(x, y, z, 1.1, WARM, orb.power.value * 4.6);
@@ -478,7 +478,7 @@ export class RootsView {
 
   update(delta: number, roots: Roots, plan: RootPlan): void {
     const { light, orb, camera, origin, ahead, wish, state } = this;
-    const { walk, held, feet, phase, flying, time, metres } = roots;
+    const { walk, held, seen: feet, phase, flying, time, metres } = roots;
     light.time.value += delta;
     if (this.shown !== walk) this.lay(roots);
     this.move(delta, roots);

@@ -704,7 +704,9 @@ export async function createGame(
         sound.audio.heights?.plant();
         director.keepElevator({ ...harbour.save }, input.yaw);
         toast('The last seed is planted', 'Now look down.', true);
+        hush = 60;
       },
+      answered: () => events.emit('finished', undefined),
       say: (name, text) => {
         sound.audio.uiClick();
         toast(name, text);
@@ -1550,6 +1552,7 @@ export async function createGame(
       publishPhoto();
     }
     const dusk = day.update(step, director.progress.sites.size, time);
+    cistern.behind = (1 - alpha) * CONFIG.loop.step;
     below.update(step, cistern.choir, cistern.lift, cistern.feet, forcedDusk ?? photo.dusk ?? dusk);
     below.exposure = cistern.exposure;
     publishHud(now);
@@ -1594,6 +1597,7 @@ export async function createGame(
       photo.update(camera, player.position, input.yaw, input.pitch, step);
       publishPhoto();
     }
+    roots.behind = (1 - alpha) * CONFIG.loop.step;
     below.update(step, roots, rootPlan(roots, input.yaw));
     below.exposure = roots.exposure;
     publishHud(now);
@@ -1718,8 +1722,6 @@ export async function createGame(
       aboveClouds(orbit, now, delta, step);
       return;
     }
-    liftHead.update(step, camera.position, cistern.lift, director.progress.sites.has('water'));
-    rootsHead.update(step, camera.position, roots.metres, director.progress.sites.has('garden'));
     lilySign.update(step, roots.solved >= MAIN_ROOTS);
     atmosphere.pulse.update(step);
     turbines.update(step, director.progress.sites.has('wind'));
@@ -1831,6 +1833,9 @@ export async function createGame(
       photo.update(camera, player.position, input.yaw, input.pitch, step);
       publishPhoto();
     }
+    cistern.behind = roots.behind = (1 - alpha) * CONFIG.loop.step;
+    liftHead.update(step, camera.position, cistern.lift, director.progress.sites.has('water'));
+    rootsHead.update(step, camera.position, roots.metres, director.progress.sites.has('garden'));
     if (running) cinema.update(camera, delta / 1000, { yaw: input.yaw, pitch: input.pitch });
     if (intro > 0) {
       if (running) intro = Math.max(0, intro - delta / 2600);

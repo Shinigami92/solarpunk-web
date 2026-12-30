@@ -1,8 +1,11 @@
+import { PerspectiveCamera } from 'three/webgpu';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { Harbour } from '../src/gameplay/harbour.ts';
 import { createGoals } from '../src/gameplay/goals.ts';
 import { Progress, type Storage } from '../src/gameplay/state.ts';
 import type { Intent } from '../src/player/input.ts';
+import { CameraRig } from '../src/player/camera.ts';
+import { FixedStepper } from '../src/core/loop.ts';
 import { Physics } from '../src/player/physics.ts';
 import { addPier } from '../src/player/pier.ts';
 import { Player } from '../src/player/player.ts';
@@ -276,6 +279,7 @@ describe('the journey', () => {
         climb: (up) => this.heard.push(up ? 'up' : 'down'),
         arrive: (place, first) => this.heard.push(first ? `${place}!` : place),
         planted: () => this.heard.push('planted'),
+        answered: () => this.heard.push('answered'),
         say: (name) => this.heard.push(name),
         far: () => this.heard.push('far'),
       },
@@ -402,6 +406,7 @@ describe('the journey', () => {
     world.run(STEP, PRESS);
     expect(harbour.save.planted).toBe(true);
     expect(heard).toContain('planted');
+    expect(heard).not.toContain('answered');
     world.run(0.2);
     expect(harbour.prompt).not.toMatch(/last seed/);
     world.follow([
@@ -413,6 +418,8 @@ describe('the journey', () => {
       [0, -8.6],
     ]);
     expect(harbour.prompt).toMatch(/Ride down/);
+    world.run(17);
+    expect(heard.filter((one) => one === 'answered')).toHaveLength(1);
     world.run(STEP, PRESS);
     // The way down can be skipped after some seconds.
     world.run(8);
@@ -440,6 +447,24 @@ describe('the journey', () => {
     world.walk(PIER.x, PIER.z - 25, 1);
     expect(heard).toContain('pier');
   }, 60_000);
+
+  it('keeps the eyes still in the climber, however long a frame takes', () => {
+    const { harbour, player } = new World();
+    harbour.visit('climber');
+    const camera = new PerspectiveCamera();
+    const rig = new CameraRig(camera);
+    const stepper = new FixedStepper(STEP, 5);
+    const eyes: number[] = [];
+    for (let i = 0; harbour.lift < 1500; i++) {
+      const delta = [1 / 120, 1 / 60, 1 / 40, 1 / 120][i % 4]!;
+      harbour.update(delta);
+      const { steps, alpha } = stepper.advance(delta);
+      for (let n = 0; n < steps; n++) player.step(STEP, IDLE, 0, 0);
+      rig.update(player, alpha, 0, 0, delta);
+      eyes.push(camera.position.y - harbour.lift);
+    }
+    expect(Math.max(...eyes) - Math.min(...eyes)).toBeLessThan(0.002);
+  });
 
   it('ends when the map takes the player away', () => {
     const world = new World();
