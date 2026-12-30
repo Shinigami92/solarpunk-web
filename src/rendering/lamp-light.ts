@@ -150,12 +150,19 @@ class LampLightNode extends AnalyticLightNode<LampLight> {
       // Meadows and the beach lie open below the sky and keep its colours.
       .mul(smoothstep(16, 4, field.x))
       .mul(evening)
+      // In the rooms of open houses the lamps win against the blue of the street.
+      .mul(smoothstep(0.99, 0.9, lit.g))
       .toVar();
     const sky = mix(float(1), 0.44, deep).toVar();
     // Bright pools below the lamps, and a little light from the windows along the houses.
     const irradiance = vec3(1, 0.55, 0.2)
       .mul(pow(lit.r, 2).mul(30))
       .add(vec3(1, 0.6, 0.32).mul(pow(lit.g, 1.5).mul(1.6)))
+      .add(
+        vec3(1, 0.66, 0.38)
+          .mul(smoothstep(0.92, 1, lit.g))
+          .mul(1.6),
+      )
       .mul(height)
       .mul(facing)
       .mul(mix(0.6, 1.05, awake))

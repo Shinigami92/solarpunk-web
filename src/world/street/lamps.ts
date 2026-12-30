@@ -271,10 +271,16 @@ export function bakeLampLight(
   // The hall in the foot of the lily shines like a lantern.
   add(0, 0, 16, 9, 0.3);
   // Warm light falls out of the ground floor. Some rooms are dark.
-  for (const { x, z, facing, width, depth, floors, seed } of lots) {
+  for (const { x, z, facing, width, depth, floors, seed, room } of lots) {
     if (floors === 0) continue;
     const c = Math.cos(facing);
     const s = Math.sin(facing);
+    // Whoever stands in an open house gets the light of its lamps. It is so bright there that the
+    // shader can tell the room from the street.
+    if (room)
+      for (let a = depth / 2 - 2.2; a > Math.max(-depth / 2 + 2, depth / 2 - 11); a -= 2.4)
+        for (let b = 2.2 - width / 2; b <= width / 2 - 2.2; b += 2.4)
+          add(x + c * a - s * b, z + s * a + c * b, 3.4, 6, 4);
     const rooms = Math.max(1, Math.round(width / 4.6));
     for (let i = 0; i < rooms; i++) {
       const life = Math.abs(Math.sin((seed % 9973) * 12.9898 + i * 78.233) * 43758.5453) % 1;

@@ -21,7 +21,8 @@ beforeAll(() => {
     const key = `${lot.district} ${lot.roof}`;
     const count = seen.get(key) ?? 0;
     seen.set(key, count + 1);
-    return count < 4 || i % 19 === 0;
+    // Houses with a room inside have a test of their own.
+    return !lot.room && (count < 4 || i % 19 === 0);
   });
 });
 
@@ -182,7 +183,10 @@ describe('buildings', () => {
       const kinds = new Set(crafts.map((craft) => craft[part]));
       expect(kinds.size).toBeGreaterThanOrEqual(4);
     }
-    const all = plan.lots.filter(({ floors, roof }) => floors > 0 && roof !== 'tower');
+    // Houses with a room inside have a test of their own.
+    const all = plan.lots.filter(
+      ({ floors, roof, room }) => floors > 0 && roof !== 'tower' && !room,
+    );
     const look = (lot: Lot): string => {
       const { trim, door, hood, cornice, doorPaint } = designBuilding(lot).craft;
       return [trim, door, hood, cornice, ...doorPaint.color].join(' ');

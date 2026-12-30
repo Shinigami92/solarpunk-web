@@ -3,6 +3,7 @@ import type { Director } from '../gameplay/director.ts';
 import { siteName } from '../gameplay/guide.ts';
 import { DISTRICTS, HALF, SITES } from '../world/plan/layout.ts';
 import { toCity } from '../world/plan/crossings.ts';
+import { ROOM_NAMES } from '../world/rooms/houses.ts';
 import type { CityPlan } from '../world/plan/plan.ts';
 import { PORT } from '../world/life/skyport.ts';
 import { nameStreets, type StreetName } from '../world/street/names.ts';
@@ -207,6 +208,8 @@ function drawCity(
     const awake = director.bloom.at(lot.x, lot.z) > 0.4;
     // Skyscrapers stand out, because they are landmarks and carry the lifts.
     if (lot.roof === 'tower') context.fillStyle = awake ? '#b9ffe2' : '#8fb3ad';
+    // Houses that everybody can enter are as bright as their windows.
+    else if (lot.room) context.fillStyle = '#fff1cf';
     else context.fillStyle = awake ? '#e8b56e' : '#5b7674';
     const depth = lot.depth * scale;
     const width = lot.width * scale;
@@ -214,7 +217,24 @@ function drawCity(
     context.restore();
   }
 
-  if (view.zoom > 1.9) writeStreets(context, size, streets, view);
+  if (view.zoom > 1.9) {
+    writeStreets(context, size, streets, view);
+    context.save();
+    context.font = `600 ${9.5 * unit}px 'Avenir Next', 'Century Gothic', 'Segoe UI', sans-serif`;
+    context.textAlign = 'center';
+    context.lineJoin = 'round';
+    context.lineWidth = 3 * unit;
+    context.strokeStyle = 'rgb(9 24 26 / 80%)';
+    context.fillStyle = '#fff1cf';
+    for (const { room, x, z, depth, width } of plan.lots) {
+      if (!room) continue;
+      const name = ROOM_NAMES[room];
+      const y = atZ(z) + (Math.min(depth, width) / 2) * scale + 9 * unit;
+      context.strokeText(name, atX(x), y);
+      context.fillText(name, atX(x), y);
+    }
+    context.restore();
+  }
 
   const { goals, progress, player, goal: next } = director.forMap();
   const goal = wishes.active ? wishes.goal : next;

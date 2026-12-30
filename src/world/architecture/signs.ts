@@ -1,3 +1,4 @@
+import type { RoomKind } from '../rooms/houses.ts';
 import { paint, use, type Paint } from './elements.ts';
 import { drawBracket, drawKnob } from './joinery.ts';
 import { FRONT, LEFT, RIGHT, TOP, type Pair, type Pen, type Spot } from './pen.ts';
@@ -168,19 +169,112 @@ const EMBLEMS: readonly Emblem[] = [
   ],
 ];
 
+/** Convex pieces of a bicycle wheel. */
+const WHEEL: Emblem = [
+  [round(0.17, 0.17, 16)],
+  [round(0.135, 0.135, 16), true],
+  ...[0, 1, 2].map((k): readonly [Shape] => {
+    const a = (k / 3) * Math.PI;
+    const [c, n] = [Math.cos(a), Math.sin(a)];
+    const at = (r: number, side: number): Pair => [c * r - n * side, n * r + c * side];
+    return [[at(-0.15, -0.008), at(0.15, -0.008), at(0.15, 0.008), at(-0.15, 0.008)]];
+  }),
+  [round(0.035, 0.035, 8)],
+];
+const NOTES: Emblem = [
+  [round(0.052, 0.04, 9, -0.1).map(([o, y]): Pair => [o - 0.085, y])],
+  [round(0.052, 0.04, 9, -0.07).map(([o, y]): Pair => [o + 0.085, y])],
+  [
+    [
+      [-0.053, -0.1],
+      [-0.033, -0.1],
+      [-0.033, 0.12],
+      [-0.053, 0.12],
+    ],
+  ],
+  [
+    [
+      [0.117, -0.07],
+      [0.137, -0.07],
+      [0.137, 0.15],
+      [0.117, 0.15],
+    ],
+  ],
+  [
+    [
+      [-0.053, 0.09],
+      [0.137, 0.12],
+      [0.137, 0.165],
+      [-0.053, 0.135],
+    ],
+  ],
+];
+/** A heron that stands in the reeds. */
+const HERON: Emblem = [
+  [round(0.1, 0.055, 12, -0.01).map(([o, y]): Pair => [o + 0.03, y])],
+  [
+    [
+      [-0.07, 0],
+      [-0.035, 0.02],
+      [-0.055, 0.13],
+      [-0.085, 0.12],
+    ],
+  ],
+  [round(0.034, 0.028, 8, 0.14).map(([o, y]): Pair => [o - 0.075, y])],
+  [
+    [
+      [-0.19, 0.128],
+      [-0.1, 0.125],
+      [-0.1, 0.15],
+    ],
+    true,
+  ],
+  [
+    [
+      [0.02, -0.17],
+      [0.034, -0.17],
+      [0.034, -0.05],
+      [0.02, -0.05],
+    ],
+    true,
+  ],
+  [
+    [
+      [0.056, -0.17],
+      [0.07, -0.17],
+      [0.07, -0.05],
+      [0.056, -0.05],
+    ],
+    true,
+  ],
+];
+
+/** The signs of the houses that everybody can enter say what is behind the door. */
+const TRADES: Record<RoomKind, Emblem> = {
+  seeds: EMBLEMS[0]!,
+  cafe: EMBLEMS[1]!,
+  library: EMBLEMS[2]!,
+  bakery: EMBLEMS[3]!,
+  pottery: EMBLEMS[5]!,
+  workshop: WHEEL,
+  music: NOTES,
+  study: HERON,
+};
+
 export function drawHangingSign(
   pen: Pen,
   s: number,
   y: number,
   metal: Paint,
   glaze: readonly [Paint, Paint],
-  /** Two picks between 0 and 1. */
+  /** Two picks between 0 and 1, or the trade of an open house. */
   form: number,
-  picture: number,
+  picture: number | RoomKind,
 ): void {
   const o = 0.5;
   const board = BOARDS[Math.floor(form * BOARDS.length)]!;
-  const emblem = EMBLEMS[Math.floor(picture * EMBLEMS.length)]!;
+  const emblem =
+    typeof picture === 'string' ? TRADES[picture] : EMBLEMS[Math.floor(picture * EMBLEMS.length)]!;
   const flat = (shape: Shape, hand: number, away: number, scale = 1): void => {
     const first = pen.out.vertices;
     for (const [a, b] of shape) {

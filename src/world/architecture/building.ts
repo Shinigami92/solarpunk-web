@@ -58,6 +58,9 @@ import {
   type Spot,
 } from './pen.ts';
 import { drawRoof, roofSurface } from './roofs.ts';
+import { storeysOf } from '../rooms/room.ts';
+import { buildRoom } from '../rooms/index.ts';
+import type { Opening } from '../rooms/shell.ts';
 import { drawHangingSign } from './signs.ts';
 import { designBuilding, type Design } from './styles.ts';
 import {
@@ -397,6 +400,8 @@ function drawCells(site: Site, [z0, z1]: Pair): void {
   const end = path.length;
   const { craft } = d;
   if (lod >= 2) drawFarGallery(site);
+  const storeys = lot.room ? storeysOf(lot) : 0;
+  const behind: Opening[] = [];
   for (let f = 0; f < lot.floors; f++) {
     const y0 = lot.y + f * FLOOR;
     const last = f === lot.floors - 1;
@@ -494,6 +499,13 @@ function drawCells(site: Site, [z0, z1]: Pair): void {
     if (lod < 2) {
       drawWalls(site, 0, f, y0, y1, lod === 0 ? withSides(site, f, openings) : []);
     } else if (f === 0) drawSkin(site);
+    if (lod === 0 && f < storeys) {
+      openings.styles = openings.styles.map((own, i) => ({
+        ...own,
+        real: f === 0 && i === d.door ? 'door' : 'window',
+      }));
+      behind.push(...openings.holes.map((placed, i) => ({ placed, style: openings.styles[i]! })));
+    }
     drawOpenings(site, openings, f);
     for (const draw of extra) draw();
     if (f === 1 && lod === 0) {
@@ -522,6 +534,7 @@ function drawCells(site: Site, [z0, z1]: Pair): void {
       }
     }
   }
+  if (behind.length > 0) buildRoom(pen.out, d, behind, site.marks.front0);
 }
 
 /** Whether a bay of a shell facade opens to a balcony. */
@@ -714,9 +727,12 @@ function drawEntry(
       if (lod < 2) {
         const place = { s, y: y + 0.05, half: half - 0.1, height: 2.1, back: -0.3, front: -0.225 };
         if (lod === 0) {
-          pen.straight(s - half, s + half, place.back, () => {
-            drawDoorSet(pen, place, d.craft, d.frame);
-          });
+          // In an open house the leaf stands inside, see `src/world/rooms/shell.ts`.
+          if (!d.lot.room) {
+            pen.straight(s - half, s + half, place.back, () => {
+              drawDoorSet(pen, place, d.craft, d.frame);
+            });
+          }
           const chord = Math.sqrt(Math.max(0.01, half * half - (2.19 - hole.spring) ** 2));
           drawFanlight(
             pen,
@@ -1891,15 +1907,16 @@ function drawDetails(site: Site, [z0, z1]: Pair): void {
     const beside = b === d.door || b === d.door + 1;
     if (b === (d.door === 0 ? 1 : d.door) && !d.awnings && d.kind === 'cells') {
       const [glaze, second] = GLAZES[Math.floor(wobble(seed, 181) * GLAZES.length)]!;
-      if (lot.district !== 'wetlands') {
+      if (lot.room || lot.district !== 'wetlands') {
         drawHangingSign(
           pen,
           s,
           y + 2.9,
           d.metal,
           [paint('ceramic', glaze, 0.2), paint('ceramic', second, 0.2)],
-          wobble(seed, 183),
-          wobble(seed, 184),
+          // A round board has space for every picture.
+          lot.room ? 0 : wobble(seed, 183),
+          lot.room ?? wobble(seed, 184),
         );
       }
     } else if (!beside && (b + d.door) % 2 === 0) {

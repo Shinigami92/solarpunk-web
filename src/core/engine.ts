@@ -113,12 +113,14 @@ import { Soundscape } from './soundscape.ts';
 import { FixedStepper } from './loop.ts';
 import { bodyOf, Neighbourhood } from './wishes.ts';
 import { Hall, keeperLine } from '../gameplay/hall.ts';
+import { hostLine } from '../gameplay/hosts.ts';
 import { Weather } from '../gameplay/weather.ts';
 import { WeatherView } from '../rendering/weather/index.ts';
 import { Lead } from '../gameplay/lead.ts';
 import { LeadLight } from '../rendering/lead-light.ts';
 import { Ways } from '../world/life/ways.ts';
 import { HallView as LilyView } from '../rendering/hall/view.ts';
+import { RoomGlass } from '../rendering/room-glass.ts';
 
 declare global {
   interface Window {
@@ -645,6 +647,8 @@ export async function createGame(
   const lily = new Hall(city.plan.height.sample(0, 0));
   const lilyView = new LilyView(city.plan.height.sample(0, 0), goals, bloom, atmosphere.dusk);
   scene.add(lilyView.group);
+  const roomGlass = new RoomGlass(city.plan.lots);
+  scene.add(roomGlass.group);
   /** The place that the compass points at, and the light that runs there. */
   let aim: { x: number; y: number; z: number } | undefined;
   /** A place that the player has marked on the map. */
@@ -1463,6 +1467,8 @@ export async function createGame(
       toast('Follow the drone', 'It knows a seed that nobody has picked up. It waits for you.');
     else toast('The drone shakes its head', 'It knows no more seeds around here. Ask another one.');
   };
+  /** How often the player has talked to the host of an open house. */
+  const visits = new Map<Resident, number>();
   /** People who have given all their sun drops. */
   const thanked = new Set<Resident>();
   /** Lets somebody say a text with their own voice. */
@@ -1480,6 +1486,15 @@ export async function createGame(
       const words = keeperLine(progress, all, talks++);
       utter(person, words);
       toast('Mira, keeper of the model', words);
+      return;
+    }
+    if (person.host) {
+      const { kind, index } = person.host;
+      const times = visits.get(person) ?? 0;
+      visits.set(person, times + 1);
+      const { title, words } = hostLine(kind, index, times, director.bloom.at(x, z));
+      utter(person, words);
+      toast(title, words);
       return;
     }
     const wished = lessonsOver() ? neighbourhood.talk(person) : undefined;
@@ -1871,6 +1886,7 @@ export async function createGame(
     neighbourhood.update(step, camera.position, !lessonsOver() || photo.on);
     const { target } = director;
     const { hearts, seeds, sites } = director.progress;
+    roomGlass.update(camera.position);
     lilyView.update(step, camera.position, lily.reveal, 0.7 + 0.5 * atmosphere.dusk.value, {
       hearts,
       seeds,
@@ -2212,6 +2228,7 @@ export async function createGame(
       for (const { id } of director.gardens.list) setPosts(id);
       day.reset();
       gridPower.value = power = talks = 0;
+      visits.clear();
       wishes.stop();
       mark = undefined;
       weather.reset();

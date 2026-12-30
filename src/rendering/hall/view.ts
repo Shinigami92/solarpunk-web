@@ -58,7 +58,7 @@ function loadModel(): Promise<Miniature> {
 }
 
 /** Clear glass that mirrors only at flat angles. */
-function clearGlass(base: number, edge: number): MeshStandardNodeMaterial {
+export function clearGlass(base: number, edge: number): MeshStandardNodeMaterial {
   const glass = new MeshStandardNodeMaterial({
     roughness: 0.04,
     transparent: true,

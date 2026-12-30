@@ -83,6 +83,9 @@ class SurfaceMaterial extends MeshStandardNodeMaterial {
   }
 }
 
+/** Strength of the lamps in open houses, by which the baked light is multiplied. */
+const INDOOR_LAMPS = 0.75;
+
 export function createMaterial(sampler: Sampler, settings: Settings): MeshStandardNodeMaterial {
   const { daylight, lamplight } = settings;
 
@@ -94,7 +97,12 @@ export function createMaterial(sampler: Sampler, settings: Settings): MeshStanda
     const tint = attribute<'vec3'>('color', 'vec3').toVar();
     const surface = attribute<'vec4'>('surface', 'vec4').toVar();
     const id = int(surface.x.add(0.5)).toVar();
-    const wear = surface.z.clamp(0, 1).toVar();
+    // Rooms are lit once and for all: from 2, occlusion says how much daylight gets in, and wear
+    // is the light of the lamps. See `src/world/rooms/bake.ts`.
+    const indoors = surface.y.greaterThan(1.5).toVar();
+    const lamps = select(indoors, surface.z, float(0)).toVar();
+    const wear = select(indoors, float(0.1), surface.z.clamp(0, 1)).toVar();
+    const open = select(indoors, float(1), surface.y).toVar();
     // Walls of houses mark themselves in the seed: from 2 their uv counts from the ground, from 8
     // they also carry a mural.
     const painted = surface.w.greaterThan(7);
@@ -152,7 +160,7 @@ export function createMaterial(sampler: Sampler, settings: Settings): MeshStanda
     const light = vec3(0).toVar();
     const mirror = vec3(0.04).toVar();
     const through = vec3(0).toVar();
-    const occlusion = surface.y.toVar();
+    const occlusion = select(indoors, surface.y.sub(2), surface.y).toVar();
 
     // The tower facade is drawn by numbers alone and reads no texture.
     If(is('curtain'), () => {
@@ -248,7 +256,12 @@ export function createMaterial(sampler: Sampler, settings: Settings): MeshStanda
       albedo.mulAssign(
         mix(vec3(1), mix(vec3(1.03, 1, 0.95), vec3(0.97, 1.005, 1.04), random.y), t2.w.mul(2)),
       );
-      const slow = mix(0.84, 1.13, macro.x).mul(mix(0.92, 1.07, macro.y));
+      // Rain and sun leave their marks outside only.
+      const slow = mix(
+        float(1),
+        mix(0.84, 1.13, macro.x).mul(mix(0.92, 1.07, macro.y)),
+        select(indoors, float(0.3), float(1)),
+      );
       albedo.mulAssign(mix(float(1), slow, t4.x));
       albedo.mulAssign(
         mix(vec3(1), mix(vec3(1.05, 1, 0.92), vec3(0.96, 1.01, 1.04), macro.y), t4.x),
@@ -342,7 +355,7 @@ export function createMaterial(sampler: Sampler, settings: Settings): MeshStanda
         const run = sampler
           .macro(vec2(across.mul(3.1), positionWorld.y.mul(0.16)), wide.mul(1.8))
           .toVar();
-        const ledge = surface.y.oneMinus().mul(1.6).add(0.32);
+        const ledge = open.oneMinus().mul(1.6).add(0.32);
         const streak = smoothstep(
           0.5,
           0.8,
@@ -366,7 +379,7 @@ export function createMaterial(sampler: Sampler, settings: Settings): MeshStanda
         .add(smoothstep(0.5, 0.22, height).mul(0.35));
       const damp = joints
         .add(up.max(0).mul(0.22))
-        .add(surface.y.oneMinus().mul(0.35))
+        .add(open.oneMinus().mul(0.35))
         .add(macro.w.mul(0.5))
         .add(macro.y.mul(0.45))
         .add(soil.mul(0.8));
@@ -506,7 +519,7 @@ export function createMaterial(sampler: Sampler, settings: Settings): MeshStanda
           const power = seed
             .mul(0.7)
             .add(0.5)
-            .mul(mix(0.08, 1, dusk))
+            .mul(mix(select(indoors, float(0.4), float(0.08)), 1, dusk))
             .mul(mix(0.25, 1, awake))
             .mul(lamplight);
           // Looking straight at the glass shows more of the flame than its rim.
@@ -540,6 +553,19 @@ export function createMaterial(sampler: Sampler, settings: Settings): MeshStanda
         .ElseIf(is('terracotta').or(is('mosaic')), () => {
           mirror.assign(vec3(0.055));
         });
+    });
+
+    If(indoors, () => {
+      const power = mix(0.55, 1, dusk)
+        .mul(mix(0.35, 1, awake))
+        .mul(lamplight);
+      light.addAssign(
+        albedo
+          .mul(vec3(1, 0.72, 0.45))
+          .mul(lamps)
+          .mul(power)
+          .mul(INDOOR_LAMPS),
+      );
     });
 
     // Hollows also hide a part of the direct light.

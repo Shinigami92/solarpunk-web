@@ -3,6 +3,7 @@ import { lotHeight } from '../greybox.ts';
 import type { Lot } from '../plan/buildings.ts';
 import type { DistrictId } from '../plan/layout.ts';
 import { Random } from '../random.ts';
+import { storeysOf } from '../rooms/room.ts';
 import { planCraft, type Craft } from './craft.ts';
 import { paint, tint, type Glazing, type Paint, type RailingKind } from './elements.ts';
 import type { ArchKind } from './pen.ts';
@@ -147,6 +148,20 @@ const BAY: Record<DistrictId, number> = {
 };
 
 /** Decides everything about a building that all levels of detail share. */
+/** Open houses have single windows in a straight front, so that a real room fits behind them. */
+function open(design: Omit<Design, 'craft'>): void {
+  design.kind = 'cells';
+  design.corners = [0.24, 0.24, 0.3];
+  design.bend = [0, 0];
+  design.pod = -1;
+  design.loose = false;
+  if (design.balconies === 'column' || storeysOf(design.lot) > 1) design.balconies = 'none';
+  const inner = design.lot.width - (design.trellis === 0 ? 0 : 1.9);
+  design.bays = Math.max(3, Math.round(inner / 3.7));
+  design.door = design.bays >> 1;
+  if (design.groundOpening === 'cell') design.groundOpening = 'basket';
+}
+
 export function designBuilding(lot: Lot): Design {
   const rng = new Random(lot.seed);
   const { district } = lot;
@@ -323,5 +338,6 @@ export function designBuilding(lot: Lot): Design {
     roofStyle,
     seed: rng.next(),
   };
+  if (lot.room) open(design);
   return { ...design, craft: planCraft(design) };
 }

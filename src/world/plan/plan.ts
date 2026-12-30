@@ -20,6 +20,7 @@ import {
   type Water,
   type WaterField,
 } from './streets.ts';
+import { openHouses } from '../rooms/houses.ts';
 import { naturalHeight } from './terrain.ts';
 import { SITES, TERRAIN_HALF } from './layout.ts';
 
@@ -231,6 +232,7 @@ export function createPlan(): CityPlan {
     crossings: [],
     paths: [],
   };
+  openHouses(lots, height);
   const inland = [...planFurniture(plan), ...planSites(plan)];
   const furniture = [...inland, ...planBeach(plan, inland)];
   // Last of all, so that they find their places between everything else.

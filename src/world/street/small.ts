@@ -1079,7 +1079,7 @@ export function bikes(d: Draft, rng: Random, seed: number): void {
   for (const z of [-0.98, -0.33, 0.33, 0.98]) if (rng.chance(0.72)) bicycle(d, rng, z);
 }
 
-function chair(d: Draft, z: number, turn: number, tint: Vec3, cushion?: Vec3): void {
+export function chair(d: Draft, z: number, turn: number, tint: Vec3, cushion?: Vec3): void {
   const c = Math.cos(turn);
   const s = Math.sin(turn);
   const put = (a: number, y: number, b: number): Vec3 => [a * c - b * s, y, z + a * s + b * c];
@@ -1314,7 +1314,7 @@ function parasolParts(
 }
 
 /** What people left on the table: cups, something sweet, flowers and the menu. */
-function setTable(d: Draft, rng: Random): void {
+export function setTable(d: Draft, rng: Random): void {
   const top = 0.7465;
   const cream: Vec3 = [0.96, 0.94, 0.88];
   const glaze = rng.chance(0.5) ? cream : rng.pick(ACCENTS);

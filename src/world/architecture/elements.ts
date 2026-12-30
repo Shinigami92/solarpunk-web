@@ -148,14 +148,14 @@ const frame = (width: number, depth: number): Frame => ({
     [0.012 - width, depth],
   ]),
 });
-const FRAME = frame(0.06, 0.055);
+export const FRAME = frame(0.06, 0.055);
 const FLAT_FRAME: Frame = {
   face: profile([
     [-0.07, 0.03],
     [0.02, 0.03],
   ]),
 };
-const HEAVY_FRAME = frame(0.1, 0.09);
+export const HEAVY_FRAME = frame(0.1, 0.09);
 const FLAT_RING = profile([
   [0, 0],
   [0.13, 0],
@@ -169,7 +169,7 @@ const MUNTIN = profile([
 
 /** Flowing recess: the shell swells around the opening and turns inwards to the glass. */
 const flares = new Map<string, Profile>();
-function flare(depth: number, width: number, lip: boolean, coarse: boolean): Profile {
+export function flare(depth: number, width: number, lip: boolean, coarse: boolean): Profile {
   const key = `${depth} ${width} ${lip} ${coarse}`;
   let shape = flares.get(key);
   if (!shape) {
@@ -211,12 +211,14 @@ export interface WindowStyle {
   plain?: boolean;
   /** Thin line of light along the edge of the glass. */
   lit?: boolean;
+  /** No painted room behind the glass, because there is a real one. A door has no lower frame. */
+  real?: 'window' | 'door';
   /** Draws what frames the opening on the wall, instead of the swelling lip. */
   surround?: ((placed: PlacedHole) => void) | undefined;
 }
 
 /** The opening between the inner edges of a recess. It is moved like the recess itself, so both fit. */
-function shrink({ hole, s, y }: PlacedHole, by: number): PlacedHole {
+export function shrink({ hole, s, y }: PlacedHole, by: number): PlacedHole {
   const { outline: line, round } = hole;
   const lift = round ? by : 0;
   const is = line.s.map((x, i) => x - line.ns[i]! * by * line.miter[i]!);
@@ -293,7 +295,7 @@ export function drawWindow(
   pen.ribbon(line, s, inner.y, face, -depth);
   if (edge) pen.detail(() => pen.ribbon(line, s, inner.y, edge, -depth));
   const r = inner.hole.width / 2;
-  if (!hole.round) {
+  if (!hole.round && style.real !== 'door') {
     const h = style.heavy ? 0.1 : 0.06;
     if (!style.plain) pen.block(s - r, s + r, y, y + h, -depth, -depth + h * 0.9, FRONT | TOP);
     use(pen, style.reveal, 0.7, seed);
@@ -305,11 +307,12 @@ export function drawWindow(
     );
     use(pen, style.frame, 0.72, seed);
   }
-  drawBars(pen, inner, style.glazing, -depth + 0.01);
+  if (style.real !== 'door') drawBars(pen, inner, style.glazing, -depth + 0.01);
   if (style.lit) {
     use(pen, LIGHT, 1, 0.6);
     pen.ribbon(line, s, inner.y, LIGHT_EDGE, -depth);
   }
+  if (style.real) return;
   use(pen, WINDOW, 0.7, mark);
   pen.pane(inner, -depth + 0.012);
 }
@@ -319,7 +322,7 @@ const LIGHT_EDGE = profile([
   [0.05, 0.085],
 ]);
 
-function drawBars(pen: Pen, { hole, s, y }: PlacedHole, kind: Glazing, o: number): void {
+export function drawBars(pen: Pen, { hole, s, y }: PlacedHole, kind: Glazing, o: number): void {
   const r = hole.width / 2;
   const bottom = (x: number): number => (hole.round ? hole.height - archAt(hole, x) : 0);
   const vertical = (x: number, high = archAt(hole, x)): void =>

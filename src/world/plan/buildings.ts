@@ -1,4 +1,5 @@
 import { hash, Random } from '../random.ts';
+import type { RoomKind } from '../rooms/houses.ts';
 import { SITES, START, type DistrictId } from './layout.ts';
 import { SpatialHash, type Raster } from './raster.ts';
 import { CLEARINGS, districtAt, type Street, type WaterField } from './streets.ts';
@@ -23,6 +24,8 @@ export interface Lot {
   district: DistrictId;
   roof: RoofKind;
   seed: number;
+  /** Everybody can enter this house. See `src/world/rooms/`. */
+  room?: RoomKind;
 }
 
 export interface GroundFields {
