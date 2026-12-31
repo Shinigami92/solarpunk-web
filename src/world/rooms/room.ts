@@ -131,6 +131,14 @@ const DEPTH: Record<RoomKind, number> = {
   herbs: 8,
   bath: 11,
   theatre: 12,
+  sails: 12,
+  farm: 11,
+  stars: 10.5,
+  glass: 10,
+  swap: 10,
+  print: 10,
+  radio: 9.5,
+  toys: 10,
 };
 
 export function measureRoom(d: Design): Room {

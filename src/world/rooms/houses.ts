@@ -18,7 +18,15 @@ export type RoomKind =
   | 'kitchen'
   | 'herbs'
   | 'bath'
-  | 'theatre';
+  | 'theatre'
+  | 'sails'
+  | 'farm'
+  | 'stars'
+  | 'glass'
+  | 'swap'
+  | 'print'
+  | 'radio'
+  | 'toys';
 
 /** Names for the map. */
 export const ROOM_NAMES: Record<RoomKind, string> = {
@@ -36,12 +44,22 @@ export const ROOM_NAMES: Record<RoomKind, string> = {
   herbs: 'Herb room',
   bath: 'Bath house',
   theatre: 'Puppet theatre',
+  sails: 'Sail loft',
+  farm: 'Indoor farm',
+  stars: 'Star room',
+  glass: 'Glass workshop',
+  swap: 'Swap shop',
+  print: 'Print shop',
+  radio: 'Radio station',
+  toys: 'Toy maker',
 };
 
 export interface OpenHouse {
   kind: RoomKind;
   /** The house that stands here becomes the open one. */
   near: readonly [x: number, z: number];
+  /** Raises the house, where the ground is a little higher than its floor. */
+  lift?: number;
 }
 
 /** A house is found this close to its place in the list. */
@@ -82,6 +100,22 @@ export const OPEN_HOUSES: readonly OpenHouse[] = [
   { kind: 'bath', near: [-559, 624] },
   { kind: 'theatre', near: [59, 93] },
   { kind: 'theatre', near: [596, 494] },
+  { kind: 'sails', near: [-398, -747], lift: 0.18 },
+  { kind: 'sails', near: [-545, 436] },
+  { kind: 'farm', near: [746, 22] },
+  { kind: 'farm', near: [-494, 822] },
+  { kind: 'stars', near: [427, -166] },
+  { kind: 'stars', near: [198, -159] },
+  { kind: 'glass', near: [-731, 299] },
+  { kind: 'glass', near: [414, 733] },
+  { kind: 'swap', near: [-192, -133] },
+  { kind: 'swap', near: [134, 342] },
+  { kind: 'print', near: [-56, 324] },
+  { kind: 'print', near: [-668, 102] },
+  { kind: 'radio', near: [-249, 23] },
+  { kind: 'radio', near: [860, 201] },
+  { kind: 'toys', near: [754, 458] },
+  { kind: 'toys', near: [-377, -84] },
 ];
 
 /** Number of an open house among those of its kind, in the order of the list. */
@@ -96,7 +130,7 @@ const SINK = 0.4;
 
 /** Gives the open houses their use and removes the ground from their rooms. */
 export function openHouses(lots: readonly Lot[], height: Raster): void {
-  for (const { kind, near } of OPEN_HOUSES) {
+  for (const { kind, near, lift = 0 } of OPEN_HOUSES) {
     let best: Lot | undefined;
     let least = REACH;
     for (const lot of lots) {
@@ -108,6 +142,7 @@ export function openHouses(lots: readonly Lot[], height: Raster): void {
     }
     if (!best) throw new Error(`There is no house for the ${kind} at ${near.join(', ')}.`);
     best.room = kind;
+    best.y += lift;
     sink(best, height);
   }
 }

@@ -543,7 +543,12 @@ type Echo = (typeof ECHOES)[number];
 /** How loud they answer to somebody inside. */
 const ANSWERS: Record<Echo, number> = { chamber: 0.3, gallery: 0.45, atrium: 0.5 };
 /** Tiles and water throw back more, curtains and full rows of seats much less. */
-const SPECIAL: Partial<Record<HouseKind, number>> = { bath: 0.6, theatre: 0.12 };
+const SPECIAL: Partial<Record<HouseKind, number>> = {
+  bath: 0.6,
+  theatre: 0.12,
+  radio: 0.08,
+  swap: 0.18,
+};
 
 /** The echo of each house, and the sounds that have to be made for it. */
 const NEEDS: Record<HouseKind, readonly [Echo, ...string[]]> = {
@@ -561,6 +566,14 @@ const NEEDS: Record<HouseKind, readonly [Echo, ...string[]]> = {
   herbs: ['chamber', 'mortar'],
   bath: ['atrium'],
   theatre: ['chamber', 'creak'],
+  sails: ['chamber', 'creak'],
+  farm: ['chamber', 'wheel'],
+  stars: ['gallery', 'clock'],
+  glass: ['chamber', 'fire'],
+  swap: ['chamber', 'pawl'],
+  print: ['chamber', 'creak', 'beater', 'page'],
+  radio: ['chamber', 'fire', 'page', 'pawl'],
+  toys: ['chamber', 'clock', 'pawl'],
   grove: ['atrium', 'porcelain'],
   spring: ['atrium'],
   loom: ['atrium', 'shuttle', 'beater'],
@@ -1246,6 +1259,215 @@ export class RoomSound {
                 lowpass: 2600,
                 pan: 0.2,
               }),
+          ),
+        ),
+      };
+    },
+    /** Ropes and beams give a little, and large pieces of cloth are turned over. */
+    sails: () => {
+      const { random } = this.mixer;
+      const wind = this.loop('leaves', 700);
+      return {
+        loops: [wind],
+        hold: (time) => wind.set(0.03 + 0.014 * Math.sin(time * 0.21), 0.42),
+        acts: this.acts(
+          (at) => {
+            this.sound('creak', random.range(0.02, 0.038), at, {
+              pan: random.range(-0.7, 0.7),
+              rate: random.range(0.6, 0.85),
+              lowpass: 1700,
+            });
+            return random.chance(0.35) ? random.range(1.4, 3) : random.range(8, 22);
+          },
+          (at) => {
+            this.sound(random.chance(0.5) ? 'cloth-open' : 'cloth-close', 0.03, at, {
+              pan: random.range(-0.3, 0.5),
+              rate: random.range(0.5, 0.66),
+              lowpass: 1500,
+            });
+            return random.range(13, 34);
+          },
+        ),
+      };
+    },
+    /** Pumps hum, water runs from bed to bed, and the fish come up for a moment. */
+    farm: () => {
+      const { random } = this.mixer;
+      const water = this.loop('canal', 1900);
+      const pump = this.loop('wheel', 420);
+      return {
+        loops: [water, pump],
+        hold: (time) => {
+          water.set(0.034 + 0.006 * Math.sin(time * 0.19), 1.28 + 0.1 * Math.sin(time * 0.053));
+          pump.set(0.026, 0.5);
+        },
+        acts: this.acts(
+          (at) => {
+            this.sound('cave-drop', random.range(0.014, 0.034), at, {
+              pan: random.range(-0.8, 0.8),
+              rate: random.range(1, 1.7),
+              lowpass: 3200,
+            });
+            return random.chance(0.3) ? random.range(0.2, 0.5) : random.range(1.5, 5);
+          },
+          (at) => {
+            this.sound('bubbles', random.range(0.02, 0.036), at, {
+              pan: random.range(-0.5, 0.5),
+              rate: random.range(0.8, 1.2),
+              lowpass: 1500,
+            });
+            return random.range(6, 19);
+          },
+        ),
+      };
+    },
+    /** The clockwork of the planets, and now and then a few tones as thin as starlight. */
+    stars: () => {
+      const { random } = this.mixer;
+      return {
+        loops: [],
+        acts: this.acts(
+          this.clock(1.6, 0.026, 0.7),
+          this.tune({ low: 79, notes: [2, 5], gaps: [2, 3, 4], rest: [12, 30] }, (at, midi) =>
+            this.sound('chime', random.range(0.012, 0.02), at, {
+              midi,
+              lowpass: 3800,
+              pan: random.range(-0.6, 0.6),
+            }),
+          ),
+        ),
+      };
+    },
+    /** The furnace roars softly, somebody blows into the pipe, and glass touches glass. */
+    glass: () => {
+      const { random } = this.mixer;
+      const fire = this.loop('fire', 1500);
+      return {
+        loops: [fire],
+        hold: (time) => fire.set(0.085 + 0.012 * Math.sin(time * 0.17), 0.74),
+        acts: this.acts(
+          (at) => {
+            this.sound('chiff', 0.02, at, { rate: random.range(0.34, 0.42), lowpass: 900 });
+            return random.range(9, 24);
+          },
+          (at) => {
+            const more = { pan: random.range(-0.7, 0.7), lowpass: random.range(3400, 5000) };
+            this.sound('clink', random.range(0.012, 0.03), at, {
+              ...more,
+              rate: random.range(1.1, 1.45),
+            });
+            return random.range(5, 17);
+          },
+        ),
+      };
+    },
+    /** Hangers slide along the rail, others give advice, and the sewing machine runs a seam. */
+    swap: () => {
+      const { random } = this.mixer;
+      let stitches = 0;
+      return {
+        ...this.talk(0.026, 1.06, 0.95),
+        acts: this.acts(
+          (at) => {
+            if (stitches === 0) stitches = random.int(14, 40);
+            this.sound('pawl', 0.02 * random.range(0.8, 1), at, {
+              pan: 0.35,
+              rate: random.range(0.72, 0.76),
+              lowpass: 1900,
+            });
+            stitches--;
+            return stitches > 0 ? 0.085 : random.range(10, 27);
+          },
+          (at) => {
+            this.sound('clink', random.range(0.01, 0.018), at, {
+              pan: random.range(-0.7, 0.1),
+              rate: random.range(1.5, 1.8),
+              lowpass: 4200,
+            });
+            return random.range(6, 18);
+          },
+        ),
+      };
+    },
+    /** The press: the bar creaks, the plate falls, and a sheet of paper is lifted off. */
+    print: () => {
+      const { random } = this.mixer;
+      let sheets = 0;
+      return {
+        loops: [],
+        acts: this.acts(
+          (at) => {
+            if (sheets === 0) sheets = random.int(3, 7);
+            this.sound('creak', 0.022, at, { pan: -0.3, rate: 1.05, lowpass: 1900 });
+            this.sound('beater', 0.05, at + 0.9, { pan: -0.3, rate: 0.8, lowpass: 1300 });
+            this.sound('page', 0.05, at + 2.1, {
+              pan: -0.1,
+              rate: random.range(0.8, 0.95),
+              lowpass: 3800,
+            });
+            sheets--;
+            return sheets > 0 ? random.range(4.4, 5.2) : random.range(14, 34);
+          },
+          (at) => {
+            // A letter is put to the others.
+            this.sound('clink', random.range(0.008, 0.014), at, {
+              pan: 0.45,
+              rate: random.range(1.6, 1.9),
+              lowpass: 3000,
+            });
+            return random.chance(0.6) ? random.range(0.7, 1.5) : random.range(6, 15);
+          },
+        ),
+      };
+    },
+    /** An old record: the needle crackles, and somebody plucks a tune in the key of the city. */
+    radio: () => {
+      const { random } = this.mixer;
+      const needle = this.loop('fire', 5200);
+      return {
+        loops: [needle],
+        hold: (time) => needle.set(0.014 + 0.002 * Math.sin(time * 3.5), 1.75),
+        acts: this.acts(
+          this.tune(
+            { low: 60, notes: [6, 11], gaps: [0.5, 0.5, 1, 1, 1.5], rest: [5, 13] },
+            (at, midi) =>
+              this.sound('pluck', random.range(0.034, 0.05), at, { midi, lowpass: 1900, pan: 0.2 }),
+          ),
+          (at) => {
+            // Papers of the next broadcast, and a switch.
+            this.sound('page', random.range(0.025, 0.045), at, {
+              pan: random.range(-0.6, -0.1),
+              rate: random.range(0.9, 1.1),
+              lowpass: 3600,
+            });
+            if (random.chance(0.5))
+              this.sound('pawl', 0.03, at + random.range(0.6, 1.4), { pan: -0.3, lowpass: 2600 });
+            return random.range(9, 26);
+          },
+        ),
+      };
+    },
+    /** The little railway goes round and rests, and a wooden toy tries its tune. */
+    toys: () => {
+      const { random } = this.mixer;
+      let joints = 0;
+      return {
+        loops: [],
+        acts: this.acts(
+          this.clock(0.55, 0.014, 1.5),
+          (at) => {
+            if (joints === 0) joints = random.int(14, 30);
+            for (const late of [0, 0.13])
+              this.sound('pawl', 0.026, at + late, {
+                pan: Math.sin(joints * 0.45) * 0.6,
+                rate: 1.02,
+                lowpass: 2400,
+              });
+            joints--;
+            return joints > 0 ? 0.92 : random.range(16, 38);
+          },
+          this.tune({ low: 79, notes: [3, 7], gaps: [0.5, 0.5, 1], rest: [18, 44] }, (at, midi) =>
+            this.sound('marimba', 0.022, at, { midi, lowpass: 3200, pan: -0.3 }),
           ),
         ),
       };

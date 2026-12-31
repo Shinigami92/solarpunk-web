@@ -658,6 +658,317 @@ const HOSTS: Record<RoomKind | LobbyKind, readonly Host[]> = {
       ],
     },
   ],
+  sails: [
+    {
+      name: 'Ragna',
+      trade: 'Sail loft at the wind park',
+      look: 'woman',
+      after: 'wind',
+      welcome:
+        'Soft shoes only, please, you are walking on a sail. Everything big in here lies on the floor.',
+      asleep: [
+        'The turbine stands still, and so does my needle. I mend kites instead.',
+        'Listen to the ropes when the door is open. They know the wind before I do.',
+        'That sail has one tear, right in the middle. I have looked at it for three weeks.',
+      ],
+      awake: [
+        'Did you see it turn? Forty-two metres of my stitches are going round up there!',
+        'Each sail gets one red thread. Nobody sees it from below. I do.',
+        'When a sail is too old for the wind it becomes an awning, then a bag, and then a kite.',
+        'The small windmills on the shelf are models. If a small one sings, the big one will hum.',
+      ],
+    },
+    {
+      name: 'Joost',
+      trade: 'Sail loft at the canals',
+      look: 'man',
+      old: true,
+      after: 'water',
+      welcome:
+        'Come aboard! Well, it is a house, but the floor creaks like a deck, so we call it a ship.',
+      asleep: [
+        'No water in the lock, no boats, no torn sails. I plait ropes, just to keep the fingers warm.',
+        'The figurehead by the wall has no ship any more. She guards the coffee.',
+        'I have tied every knot I know. Then I untied them. It is a long winter for a sailmaker.',
+      ],
+      awake: [
+        'Three sails since breakfast! They all want to be out on the water at the same time.',
+        'The striped one goes to the ferry. You can see it from every bridge.',
+        'There are two hundred knots on that board, and one of them is wrong. The children know which.',
+        'A good sail is like a good neighbour. It gives a little, and it holds.',
+      ],
+    },
+  ],
+  farm: [
+    {
+      name: 'Dalia',
+      trade: 'Indoor farm at the market',
+      look: 'woman',
+      after: 'tram',
+      welcome: 'Hello! Careful, the lettuce is on your left, on your right, and above you.',
+      asleep: [
+        'The pumps run on the bicycle at the wall. One hour of riding for one salad.',
+        'The fish keep the water moving. They have understood that this is teamwork.',
+        'Sprouts need nearly no light. We eat a lot of sprouts at the moment.',
+      ],
+      awake: [
+        'The fish feed the plants, the plants clean the water, and I get the tomatoes. A good deal.',
+        'From seed to plate it takes this basil forty steps. I have walked them.',
+        'In that corner we grow mushrooms on coffee from the cafés. They never complain about the smell.',
+        'Two floors of field and not one tractor. My grandfather would not believe a word of it.',
+      ],
+    },
+    {
+      name: 'Piet',
+      trade: 'Pond farm in the wetlands',
+      look: 'man',
+      after: 'water',
+      welcome: 'Come in out of the wind! It smells of water in here, but in a good way.',
+      asleep: [
+        'The big pond outside is low, so the small fish have moved in with me. We get along.',
+        'I count the watercress every morning. It is not necessary, but it calms me.',
+        'Duckweed doubles in two days, light or no light. If only everything were like that.',
+      ],
+      awake: [
+        'The water from the channel is back, and the carp jump for it. Did you hear them?',
+        'That wheel lifts the water up, and it finds its own way down, past eleven kinds of green.',
+        'Everything out here floats if you wait long enough. Even the garden beds.',
+        'Take some cress with you. No, more. It is back tomorrow, I promise.',
+      ],
+    },
+  ],
+  stars: [
+    {
+      name: 'Edda',
+      trade: 'Star room on the terraces',
+      look: 'woman',
+      old: true,
+      after: 'solar',
+      welcome: 'Wait a moment until your eyes know the dark. There. Now you can come in.',
+      asleep: [
+        'Since the lights went out I see stars that I only knew from books. There is that, too.',
+        'I have a list of everything I have found up there. There are four things that nobody has named yet.',
+        'The big telescope is patient. It has waited longer than this for a clear night.',
+      ],
+      awake: [
+        'The city glows again, but softly. We had a long talk with those who make the lamps.',
+        'That ceiling shows the sky of the night when the first tree of the city was planted.',
+        'The rings and balls are our sun with its family. We are the small blue one. Always look for the blue one.',
+        'People come up here with big worries and go down with small ones. It is only a matter of scale.',
+      ],
+    },
+    {
+      name: 'Navid',
+      trade: 'Star room of the towers',
+      look: 'man',
+      welcome: 'Welcome! Lie down on the cushions if you like. That is the best way to look up.',
+      asleep: [
+        "You can't see much between the towers. So we have painted what is behind them.",
+        'A child asked me where the stars are during the day. At work, I said. Like everybody.',
+        'That lamp makes stars when it works. For now we have candles and imagination.',
+      ],
+      awake: [
+        'Look, the lamp is on again! Two thousand stars, and I made every hole by hand.',
+        'The lift to the sky is over there in the sea, and I still get dizzy on this ladder.',
+        'The red dot is Mars. The other red dot is jam. We have many young visitors.',
+        'At eight we turn off the lights of the whole quarter for ten minutes. Nobody stays at home for that.',
+      ],
+    },
+  ],
+  glass: [
+    {
+      name: 'Sunniva',
+      trade: 'Glass workshop at the canals',
+      look: 'woman',
+      after: 'water',
+      welcome: 'Stop! Good. Now walk slowly, and keep your elbows close. Then it is a lovely shop.',
+      asleep: [
+        'The furnace sleeps. Without it glass is only sand with a good idea.',
+        'I sort the shards by colour. It is the quietest puzzle in the world.',
+        'Hold that bottle against the window. The canal used to have exactly this green.',
+      ],
+      awake: [
+        'The furnace is on, it is warm in here, and everybody is suddenly my friend.',
+        'One breath for a glass, two for a bottle, and for the big lamp I need my brother.',
+        'Every window in this street was once a jar, and some day it will be one again.',
+        'The float in the net is a mistake. I like it more than anything that went right.',
+      ],
+    },
+    {
+      name: 'Goran',
+      trade: 'Glass workshop at the market',
+      look: 'man',
+      old: true,
+      after: 'tram',
+      welcome: 'Come closer to the fire! Not that close. Yes, there is perfect.',
+      asleep: [
+        'A furnace that is cold has to be built again. So I keep a very small flame, day and night.',
+        'I miss the glow. My whole face used to be warm, and only on one side.',
+        'I draw lamps for the day when there is light for them. The wall is full already.',
+      ],
+      awake: [
+        'It is like honey, and like the sun, and it does not forgive you if you look away.',
+        'The coloured window took two winters. It shows the market. You find me at the bottom, with the pipe.',
+        'I learned it from a woman who could blow a swan in one minute. I need three. And it looks like a duck.',
+        'All the lanterns on the square are mine. If one of them hums, tell me.',
+      ],
+    },
+  ],
+  swap: [
+    {
+      name: 'Yara',
+      trade: 'Swap shop of the towers',
+      look: 'woman',
+      welcome:
+        'Hi! Bring something, take something. And if you have nothing with you, bring it next time.',
+      asleep: [
+        'Everybody looks for blankets, and everybody has brought one. So in the end nobody was cold.',
+        'I mend by the window as long as there is light. Then I mend by feel.',
+        'That coat has had seven owners. It knows more about this quarter than I do.',
+      ],
+      awake: [
+        'Colours! They all want colours now. I have not a single grey thing left.',
+        'This dress has danced at three weddings. It is ready for a fourth.',
+        'There is a letter in some of the pockets. The owners write what they have lived through in it.',
+        'Try the hat! No. The other one. Oh yes. That hat has waited for you.',
+      ],
+    },
+    {
+      name: 'Fiete',
+      trade: 'Swap shop at the market',
+      look: 'man',
+      after: 'tram',
+      welcome:
+        "Good to see you! Look around. What you need is here, you just don't know yet what it is.",
+      asleep: [
+        'Without the trams nothing comes in, so I have arranged everything by colour. Twice.',
+        'Somebody has swapped a lamp for a candle. A good trade, as things are.',
+        "The piano arrived here on a cargo bicycle. Don't ask. It was a Tuesday.",
+      ],
+      awake: [
+        'This morning: a tent for a teapot, the teapot for skates, and the skates for a very good story.',
+        'Nobody buys a drill for one hole. It hangs there, take it, bring it back. That is the whole idea.',
+        'The shoes in the window have walked round the bay and back. They are just broken in.',
+        'At the end of the day there is always one thing too many, and nobody knows whose it is.',
+      ],
+    },
+  ],
+  print: [
+    {
+      name: 'Klara',
+      trade: 'Print shop of the old centre',
+      look: 'woman',
+      old: true,
+      welcome: "Come in, but don't lean on anything. Everything in here is black for a reason.",
+      asleep: [
+        'The press has a crank, so the paper still comes out. There is only little in it that is good.',
+        'I set the letters by touch. The e lies in the biggest box, it is needed everywhere.',
+        'The front page is empty since the lights went out. I keep the space for something nice.',
+      ],
+      awake: [
+        'Extra! Extra! The flowers bloom again! I had to print it four times, everybody wanted one.',
+        'The posters on the line are for the feast. The ink is from walnuts, it needs a night to dry.',
+        'This press is older than all the towers. It has outlived three kinds of screens.',
+        'Look at your fingers. Now you are one of us.',
+      ],
+    },
+    {
+      name: 'Mateo',
+      trade: 'Print shop at the canals',
+      look: 'man',
+      after: 'water',
+      welcome:
+        'Hello! If you are looking for a word, we have all of them. They are only not in order yet.',
+      asleep: [
+        'No boats, so nobody takes the papers to the other side. I read them to the ducks.',
+        'I carve pictures into old floorboards. That one is the canal, when it still had waves.',
+        'Paper likes it dry and dark. At least somebody is happy here at the moment.',
+      ],
+      awake: [
+        'The ferry takes two bundles at seven. By eight the whole canal knows what I dreamed.',
+        'One board for each colour, one after the other. If I am off by a hair, the heron has two beaks.',
+        'We make the paper from reeds and old shirts. That is why it feels like Sunday.',
+        'The map of the quarter is by me. The sea monster in the canal is by my daughter.',
+      ],
+    },
+  ],
+  radio: [
+    {
+      name: 'Kofi',
+      trade: 'Radio of the old centre',
+      look: 'man',
+      welcome: 'Shh! No, come in, we are not on the air. We just whisper out of habit.',
+      asleep: [
+        'I speak into the microphone every evening. Perhaps somebody hears it. Good evening, somebody!',
+        'The transmitter sleeps, so we open the window and play the records loudly.',
+        'I know the silence between two songs. This one has been too long.',
+      ],
+      awake: [
+        'We are on the air! The first song was for whoever woke up the flowers. I hope they heard it.',
+        'Four thousand records, all from attics. Pick one, but be ready to say why.',
+        'At six I read out who is looking for what. By seven they have found it.',
+        'The weather comes from the wetlands. Somebody there looks out of the window and phones us.',
+      ],
+    },
+    {
+      name: 'Samira',
+      trade: 'Radio at the eastern gate',
+      look: 'woman',
+      after: 'tram',
+      welcome: 'You are just in time, I need a second opinion. Louder, or much louder?',
+      asleep: [
+        'We rehearse without power. Three guitars, a bucket, and my aunt.',
+        'The red lamp over the door means that we are on the air. It has been dark for so long.',
+        'I record the quiet on old tapes. One day people will want to know how it sounded.',
+      ],
+      awake: [
+        'The red lamp is on! Say something. Anything. Now the whole coast knows your voice.',
+        'The first tram of the morning is our jingle. I stood on the platform with a microphone for a week.',
+        'The foam on the wall is made of mushrooms. It eats every echo, and it is very polite.',
+        "The night show belongs to those who can't sleep. There are more of them than you think.",
+      ],
+    },
+  ],
+  toys: [
+    {
+      name: 'Otto',
+      trade: 'Toy maker at the market',
+      look: 'man',
+      old: true,
+      after: 'tram',
+      welcome: 'Oh, a visitor! Are you here for a child, or are you honest?',
+      asleep: [
+        'The little railway does not run. I push it by hand when somebody small comes in.',
+        'I paint faces at the moment. They all come out a little worried. I will do them again.',
+        'Wood, string and a bit of wax. A toy never needed more, not even in the dark.',
+      ],
+      awake: [
+        'The little railway runs again, and since then nobody does any work here. Me neither.',
+        'That bear is older than I am. He comes for a new ear every ten years.',
+        'Everything in here can be repaired. That is the difference between a toy and a thing.',
+        'I built the whole market once, one to forty-eight. The tomatoes were the hardest part.',
+      ],
+    },
+    {
+      name: 'Frieda',
+      trade: 'Toy maker at the canals',
+      look: 'woman',
+      after: 'water',
+      welcome:
+        'Mind the marbles! Too late? It happens to everybody. Sit down until they have stopped rolling.',
+      asleep: [
+        'My boats lie on the shelf and wait for water. So do the children.',
+        'I am building a whale that can clap its tail. At the moment it only nods.',
+        "In the evening I put the animals to bed. Don't tell anybody. They are made of wood, after all.",
+      ],
+      awake: [
+        'On Sunday we have the race of the small boats. Mine has never won. It is far too beautiful.',
+        'The marble run goes once around the whole room. It took me a year, and it takes them a minute.',
+        'Kites, ducks, dragons. Whatever can fly or swim is sold out. I mean, given away.',
+        'The rocking horse has a saddle for grown-ups. You would not believe how often it is needed.',
+      ],
+    },
+  ],
   grove: [
     {
       name: 'Nuria',

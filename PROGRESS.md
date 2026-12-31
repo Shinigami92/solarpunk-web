@@ -255,4 +255,6 @@ The game counts as complete: no new mechanics and no new riddles. Order of work:
 - **Collision and picture take gaps in bridge railings from one plan** (`gaps` in `planBridges`). Before, the picture showed a railing where the player could walk through.
 - **Back sides are measured without a browser** (`tests/soup.ts`): thousands of looks from places where eyes can be, and each one that meets a back side first counts. Pictures had found only the big ones.
 - **Changes that move street furniture move seeds and flowers.** Things that may not stand in front of a door are therefore left out at the very end of the plan.
+- **Ceilings needed their own light.** The light from below is that of the dark ground outside, so white ceilings turned brown. `bake.ts` gives surfaces that look down more light and takes the brown out.
+- **Moving a flower is safe, moving the first one isn't.** Saves find the nearest place, but the lessons and their tests expect the first seed right ahead of the start.
 - **Agents:** ten at once burned the usage quota too fast and waited for each other most of the time. At most five, and the queue for the graphics card serves whoever came first.

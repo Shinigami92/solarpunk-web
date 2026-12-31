@@ -410,6 +410,246 @@ const MASK: Emblem = [
   [round(0.085, 0.075, 8, -0.035, 0.5, 0.5), true],
 ];
 
+/** The sail of a boat, and the wave below it. */
+const SAIL: Emblem = [
+  [
+    [
+      [0.015, -0.07],
+      [0.15, -0.07],
+      [0.1, 0.04],
+      [0.015, 0.18],
+    ],
+  ],
+  [
+    [
+      [-0.125, -0.07],
+      [-0.015, -0.07],
+      [-0.015, 0.12],
+    ],
+    true,
+  ],
+  [
+    [
+      [-0.12, -0.145],
+      [0.11, -0.145],
+      [0.17, -0.09],
+      [-0.17, -0.09],
+    ],
+  ],
+];
+/** Two seed leaves on a stalk, over water. */
+const SPROUT: Emblem = [
+  [
+    [
+      [-0.012, -0.09],
+      [0.012, -0.09],
+      [0.012, 0.06],
+      [-0.012, 0.06],
+    ],
+  ],
+  [round(0.075, 0.045, 10, 0.085).map(([o, y]): Pair => [o + 0.078, y + o * 0.4])],
+  [round(0.075, 0.045, 10, 0.085).map(([o, y]): Pair => [o - 0.078, y - o * 0.4])],
+  ...[-0.105, -0.15].map((y): readonly [Shape, boolean] => [
+    [
+      [-0.15, y - 0.012],
+      [0.15, y - 0.012],
+      [0.15, y + 0.012],
+      [-0.15, y + 0.012],
+    ],
+    true,
+  ]),
+];
+/** A star with a small one beside it. */
+const STAR: Emblem = [
+  ...[0, 1, 2, 3, 4].map((k): readonly [Shape] => {
+    const at = (r: number, turn: number): Pair => {
+      const angle = Math.PI * (0.5 + (k * 2 + turn) / 5);
+      return [Math.cos(angle) * r - 0.02, Math.sin(angle) * r - 0.02];
+    };
+    return [[at(0, 0), at(0.068, -1), at(0.17, 0), at(0.068, 1)]];
+  }),
+  [round(0.03, 0.03, 8, 0.13).map(([o, y]): Pair => [o + 0.12, y]), true],
+];
+/** A bottle and the bubble that was blown for the next one. */
+const BOTTLE: Emblem = [
+  [
+    [
+      [-0.12, -0.15],
+      [0, -0.15],
+      [0.02, -0.12],
+      [0.02, 0.01],
+      [-0.035, 0.07],
+      [-0.085, 0.07],
+      [-0.14, 0.01],
+      [-0.14, -0.12],
+    ],
+  ],
+  [
+    [
+      [-0.08, 0.07],
+      [-0.04, 0.07],
+      [-0.04, 0.16],
+      [-0.08, 0.16],
+    ],
+  ],
+  [round(0.065, 0.065, 12, -0.03).map(([o, y]): Pair => [o + 0.11, y]), true],
+  [
+    [
+      [-0.12, -0.1],
+      [0, -0.1],
+      [0, -0.045],
+      [-0.12, -0.045],
+    ],
+    true,
+  ],
+];
+/** A shirt on its hanger. */
+const SHIRT: Emblem = [
+  [
+    [
+      [-0.085, -0.15],
+      [0.085, -0.15],
+      [0.085, 0.07],
+      [-0.085, 0.07],
+    ],
+  ],
+  ...([1, -1] as const).map((way): readonly [Shape] => {
+    const sleeve: Shape = [
+      [0.17, -0.03],
+      [0.19, 0.03],
+      [0.06, 0.1],
+      [0.06, 0.01],
+    ];
+    return [way > 0 ? sleeve : mirror(sleeve)];
+  }),
+  [round(0.04, 0.05, 8, 0.085, 0.5, 0.5), true],
+  [round(0.022, 0.022, 8, 0.15), true],
+];
+/** A sheet of paper with a large letter. */
+const LETTER: Emblem = [
+  [
+    [
+      [-0.13, -0.165],
+      [0.13, -0.165],
+      [0.13, 0.165],
+      [-0.13, 0.165],
+    ],
+  ],
+  [
+    [
+      [-0.085, -0.02],
+      [-0.055, -0.02],
+      [0.015, 0.13],
+      [-0.015, 0.13],
+    ],
+    true,
+  ],
+  [
+    [
+      [0.055, -0.02],
+      [0.085, -0.02],
+      [0.015, 0.13],
+      [-0.015, 0.13],
+    ],
+    true,
+  ],
+  [
+    [
+      [-0.05, 0.02],
+      [0.05, 0.02],
+      [0.04, 0.045],
+      [-0.04, 0.045],
+    ],
+    true,
+  ],
+  ...[-0.075, -0.12].map((y): readonly [Shape, boolean] => [
+    [
+      [-0.09, y - 0.009],
+      [0.09, y - 0.009],
+      [0.09, y + 0.009],
+      [-0.09, y + 0.009],
+    ],
+    true,
+  ]),
+];
+/** A mast that sends out waves. */
+const MAST: Emblem = [
+  [
+    [
+      [-0.07, -0.17],
+      [-0.045, -0.17],
+      [0.01, 0.06],
+      [-0.01, 0.06],
+    ],
+  ],
+  [
+    [
+      [0.045, -0.17],
+      [0.07, -0.17],
+      [0.01, 0.06],
+      [-0.01, 0.06],
+    ],
+  ],
+  [
+    [
+      [-0.045, -0.09],
+      [0.045, -0.09],
+      [0.04, -0.068],
+      [-0.04, -0.068],
+    ],
+  ],
+  [round(0.03, 0.03, 10, 0.075)],
+  ...[0.09, 0.15].flatMap((r) =>
+    [0, 1].flatMap((side) =>
+      [-1, 0, 1].map((k): readonly [Shape, boolean] => {
+        const at = (q: number, turn: number): Pair => {
+          const angle = Math.PI * side + (k + turn) * 0.36;
+          return [Math.cos(angle) * q, 0.075 + Math.sin(angle) * q];
+        };
+        return [[at(r, -0.5), at(r + 0.02, -0.5), at(r + 0.02, 0.5), at(r, 0.5)], true];
+      }),
+    ),
+  ),
+];
+/** A spinning top. */
+const TOP_TOY: Emblem = [
+  [
+    [
+      [0, -0.175],
+      [0.13, 0.0],
+      [0.145, 0.05],
+      [-0.145, 0.05],
+      [-0.13, 0.0],
+    ],
+  ],
+  [
+    [
+      [-0.145, 0.05],
+      [0.145, 0.05],
+      [0.08, 0.095],
+      [-0.08, 0.095],
+    ],
+    true,
+  ],
+  [
+    [
+      [-0.016, 0.095],
+      [0.016, 0.095],
+      [0.016, 0.175],
+      [-0.016, 0.175],
+    ],
+  ],
+  [
+    [
+      [-0.093, -0.05],
+      [0.093, -0.05],
+      [0.112, -0.024],
+      [-0.112, -0.024],
+    ],
+    true,
+  ],
+];
+
 /** The signs of the houses that everybody can enter say what is behind the door. */
 const TRADES: Record<RoomKind, Emblem> = {
   seeds: EMBLEMS[0]!,
@@ -426,6 +666,14 @@ const TRADES: Record<RoomKind, Emblem> = {
   herbs: MORTAR,
   bath: EMBLEMS.at(-1)!,
   theatre: MASK,
+  sails: SAIL,
+  farm: SPROUT,
+  stars: STAR,
+  glass: BOTTLE,
+  swap: SHIRT,
+  print: LETTER,
+  radio: MAST,
+  toys: TOP_TOY,
 };
 
 export function drawHangingSign(

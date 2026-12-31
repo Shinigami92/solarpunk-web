@@ -65,7 +65,7 @@ Any order works. Abilities create shortcuts and joy, they never lock the way, so
 
 **Finale:** when all five sites run, dusk falls and the whole city lights up in a wave that starts at the central tower. Afterwards the player can keep exploring and finish the bloom.
 
-## Gardens of light
+## Light gardens
 
 Three gardens hold the riddles that need thinking. A beam has to reach all blossoms: with **mirrors** that are linked to each other, with **colours** that mix, and with **gates** that open only while a bud is lit. The player sees the whole garden as a plan and can take all the time they want.
 
@@ -88,7 +88,7 @@ Whoever touches the rim of the table (E) sees a golden spark at every place wher
 
 ## Open houses
 
-Doors stand open all over the city. Behind them are cafés, bakeries, potteries, repair workshops, instrument makers, a library with a gallery, a seed house, the study of a naturalist, homes, schools, shared kitchens, herb rooms, bath houses and puppet theatres. A sign with a picture hangs over each door, and the map shows their names when it is close enough. Each house has a host who welcomes the player and has other things to tell before and after the quarter wakes up. There is nothing to solve or to collect: these are places to look around and to listen.
+Doors stand open all over the city. Behind them are cafés, bakeries, potteries, repair workshops, instrument makers, a library with a gallery, a seed house, the study of a naturalist, homes, schools, shared kitchens, herb rooms, bath houses, puppet theatres, sail lofts, indoor farms, star rooms, glass workshops, swap shops, print shops, radio stations and toy makers. A sign with a picture hangs over each door, and the map shows their names when it is close enough. Each house has a host who welcomes the player and has other things to tell before and after the quarter wakes up. There is nothing to solve or to collect: these are places to look around and to listen.
 
 Three skyscrapers have an open hall as well: **Cherry House**, **Spring House** and **Weavers House**. Their glass lifts wait inside.
 

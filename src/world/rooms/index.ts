@@ -21,6 +21,14 @@ import { kitchen } from './kinds/kitchen.ts';
 import { school } from './kinds/school.ts';
 import { theatre } from './kinds/theatre.ts';
 import { workshop } from './kinds/workshop.ts';
+import { sails } from './kinds/sails.ts';
+import { farm } from './kinds/farm.ts';
+import { stars } from './kinds/stars.ts';
+import { glass } from './kinds/glass.ts';
+import { swap } from './kinds/swap.ts';
+import { print } from './kinds/print.ts';
+import { radio } from './kinds/radio.ts';
+import { toys } from './kinds/toys.ts';
 import {
   DOOR,
   measureRoom,
@@ -50,6 +58,14 @@ const FURNISH: Record<RoomKind, Furnish> = {
   kitchen,
   school,
   theatre,
+  sails,
+  farm,
+  stars,
+  glass,
+  swap,
+  print,
+  radio,
+  toys,
 };
 
 /** The same house always gets the same furniture, on the screen and for the collision. */

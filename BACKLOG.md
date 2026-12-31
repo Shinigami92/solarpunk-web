@@ -29,7 +29,7 @@ The game feels complete since 30 December 2026: no new mechanics and no new ridd
 
 Tests, scripts and pictures have checked these points, but nobody has played them yet.
 
-- 33 houses to go inside, all over the city: cafés, bakeries, potteries, repair workshops, instrument makers, a library with a gallery, a seed house, the study of a naturalist, homes, schools, shared kitchens, herb rooms, bath houses and puppet theatres. Each has furniture of its own, a host with a name who tells other things after the quarter has woken up, a sign over the door, and its name on the map.
+- 49 houses to go inside, all over the city: cafés, bakeries, potteries, repair workshops, instrument makers, a library with a gallery, a seed house, the study of a naturalist, homes, schools, shared kitchens, herb rooms, bath houses, puppet theatres, sail lofts, indoor farms, star rooms, glass workshops, swap shops, print shops, radio stations and toy makers. Each has furniture of its own, a host with a name who tells other things after the quarter has woken up, a sign over the door, and its name on the map.
 - Three skyscrapers with an open hall, where the lift waits inside.
 - Rooms sound like rooms: steps on the floor, a small echo, and the music and the street behind the walls.
 - After the last flower, the game says thanks for playing, and that the city stays open or can start over in the menu.
@@ -39,6 +39,8 @@ Tests, scripts and pictures have checked these points, but nobody has played the
 - Railings of bridges are open where another street meets them.
 - Hundreds of missing back sides and flickering surfaces on crossings, trams, boats, bicycles, stations and sites.
 - Residents walk around the bells, and starting over leaves nothing of the old game behind.
+- Water in pools and basins moves, water in the baths falls, and there is steam over warm pools and pots.
+- A second hour of play by a tester who saw only the screen: whoever lands too early in the lessons reads how to get back up, the marker stays clear of the counters, the winding stairs have solid railings, no lamp stands in a stone flower, and the map counts flowers instead of showing a misleading percentage.
 
 ## Done on 29 December 2026
 
