@@ -1,5 +1,6 @@
 import { planBridges, type Bridge } from '../architecture/bridge.ts';
 import { planQuays, type Quay } from '../architecture/quay.ts';
+import { designBuilding } from '../architecture/styles.ts';
 import { planSites } from '../sites/index.ts';
 import { planFurniture, type Furniture } from '../street/furniture.ts';
 import { placeLamps, type Lamp } from '../street/lamps.ts';
@@ -21,6 +22,7 @@ import {
   type WaterField,
 } from './streets.ts';
 import { openHouses } from '../rooms/houses.ts';
+import { measureRoom, toWorld } from '../rooms/room.ts';
 import { naturalHeight } from './terrain.ts';
 import { SITES, TERRAIN_HALF } from './layout.ts';
 
@@ -238,10 +240,17 @@ export function createPlan(): CityPlan {
   // Last of all, so that they find their places between everything else.
   const crossings = planCrossings({ ...plan, furniture });
   const { paths, lamps } = layPaths(plan);
+  const doors = lots.flatMap((lot) => {
+    if (!lot.room) return [];
+    const { x1, door } = measureRoom(designBuilding(lot));
+    return [toWorld({ lot }, [x1 + 1.9, 0, door.z])];
+  });
+  const atDoor = ({ x, z }: Lamp): boolean =>
+    doors.some((door) => Math.hypot(door[0] - x, door[2] - z) < 1.4);
   return {
     ...plan,
     furniture: [...furniture, ...paths.flatMap(({ benches }) => benches)],
-    lamps: [...plan.lamps, ...lamps],
+    lamps: [...plan.lamps, ...lamps].filter((lamp) => !atDoor(lamp)),
     crossings,
     paths,
   };

@@ -5,6 +5,7 @@ import type { PlannedStreet } from '../plan/plan.ts';
 import type { WaterField } from '../plan/streets.ts';
 import type { SurfaceBuilder, Vec3 } from '../surface.ts';
 import { Draft } from '../towers/draft.ts';
+import { lobbyOf } from '../towers/lobby-list.ts';
 import { bolt, boltRing, fine, slab } from './craft.ts';
 import { lathe } from './shapes.ts';
 
@@ -271,8 +272,11 @@ export function bakeLampLight(
   // The hall in the foot of the lily shines like a lantern.
   add(0, 0, 16, 9, 0.3);
   // Warm light falls out of the ground floor. Some rooms are dark.
-  for (const { x, z, facing, width, depth, floors, seed, room } of lots) {
+  for (const lot of lots) {
+    const { x, z, facing, width, depth, floors, seed, room } = lot;
     if (floors === 0) continue;
+    // So do the open halls of the skyscrapers, with their trees behind the glass.
+    if (lobbyOf(lot)) add(x, z, Math.max(width, depth) / 2 + 4, 14, 1.2);
     const c = Math.cos(facing);
     const s = Math.sin(facing);
     // Whoever stands in an open house gets the light of its lamps. It is so bright there that the

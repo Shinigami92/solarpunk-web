@@ -609,7 +609,8 @@ function tree(x: number, z: number): Piece {
           9,
         );
         bark();
-        d.tube(bough, (t) => 0.05 * (1 - t) + 0.01, 7);
+        // It grows out of the trunk, so nobody sees where it begins.
+        d.tube(bough, (t) => (0.05 * (1 - t) + 0.01) * Math.min(1, 0.15 + t * 6), 7);
         for (let i = 3; i <= 9; i++) {
           const from = bough[Math.min(i, bough.length - 1)]!;
           const b = rng.range(0, TAU);

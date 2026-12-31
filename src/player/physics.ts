@@ -20,7 +20,7 @@ import {
 import { crossingStrips, crossingVolumes } from '../world/crossings/shape.ts';
 import { toCity } from '../world/plan/crossings.ts';
 import { furnitureWalls } from '../world/street/walls.ts';
-import { closed, measureBridge, type Bridge } from '../world/architecture/bridge.ts';
+import { archVolumes, closed, measureBridge, type Bridge } from '../world/architecture/bridge.ts';
 import type { Quay } from '../world/architecture/quay.ts';
 import { forEachDeck, lotHeight } from '../world/greybox.ts';
 import { isStation, platformSlabs } from '../world/life/stations.ts';
@@ -284,6 +284,7 @@ export class Physics {
     for (const bridge of plan.bridges) {
       if (chunkIndex(bridge.x) !== cx || chunkIndex(bridge.z) !== cz) continue;
       result.push(...bridgeRails(bridge).map((strip) => slab(strip, RAIL / 2 + 0.05)));
+      result.push(...archVolumes(bridge).map(cuboid));
     }
     for (const crossing of plan.crossings) {
       if (chunkIndex(crossing.x) !== cx || chunkIndex(crossing.z) !== cz) continue;

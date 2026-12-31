@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { bridgeRails, Physics } from '../src/player/physics.ts';
+import { archVolumes } from '../src/world/architecture/bridge.ts';
 import { Player } from '../src/player/player.ts';
 import type { Lot } from '../src/world/plan/buildings.ts';
 import { createPlan, type CityPlan } from '../src/world/plan/plan.ts';
@@ -282,6 +283,22 @@ describe('ways over the water', () => {
       // The way itself stays free.
       const middle = physics['world'].projectPoint({ x, y: y + 0.9, z }, true)!.point;
       expect(Math.hypot(middle.x - x, middle.y - y - 0.9, middle.z - z)).toBeGreaterThan(0.6);
+    }
+  });
+
+  it('stand on arches with solid feet', () => {
+    const bridge = plan.bridges.find(({ grand }) => grand)!;
+    const feet = archVolumes(bridge);
+    expect(feet.length).toBeGreaterThan(20);
+    physics.surround(bridge.x, bridge.z);
+    for (const { x, z, bottom, top } of feet) {
+      const middle = { x, y: (bottom + top) / 2, z };
+      expect(physics['world'].projectPoint(middle, true)!.isInside).toBe(true);
+    }
+    // They stand beside the way.
+    for (const { x, z } of feet) {
+      const away = Math.min(...bridge.points.map(([px, , pz]) => Math.hypot(px - x, pz - z)));
+      expect(away).toBeGreaterThan(bridge.width / 2);
     }
   });
 

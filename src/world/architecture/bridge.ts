@@ -3,6 +3,7 @@ import { PLANT_SIZE, type PlantKind } from '../vegetation/kinds.ts';
 import type { CityPlan } from '../plan/plan.ts';
 import { clamp, lerp } from '../random.ts';
 import type { SurfaceBuilder } from '../surface.ts';
+import type { Volume } from '../towers/volumes.ts';
 import { drawPost, LIGHT, paint, use, type Paint } from './elements.ts';
 import { Path, Pen, type Spot } from './pen.ts';
 
@@ -150,10 +151,9 @@ interface Side {
   at: (t: number) => number;
 }
 
-export function buildBridge(out: SurfaceBuilder, bridge: Bridge, lod: 0 | 1 | 2 | 3): void {
-  const { points, width, gaps, grand, timber } = bridge;
+/** Height of the deck and both sides of a bridge. */
+function layOut({ points }: Bridge) {
   const { run, length } = measureBridge(points);
-  if (length < 1) return;
   const deck = (t: number): number => {
     const s = Math.min(1, Math.max(0, t)) * length;
     let i = 0;
@@ -174,9 +174,59 @@ export function buildBridge(out: SurfaceBuilder, bridge: Bridge, lod: 0 | 1 | 2 
     const path = new Path(samples);
     return { path, at: (t) => (hand > 0 ? t : 1 - t) * length };
   };
+  return { length, deck, side };
+}
+
+/** Width of the planted edge outside the railing. It makes a bridge wider than its street. */
+const greenOf = (grand: boolean): number => (grand ? 1 : 0.42);
+
+/** Course of an arch, seen from its own side of the bridge. */
+const archAt =
+  (length: number, deck: (t: number) => number, edge: number) =>
+  (t: number): Spot => {
+    const base = Math.min(deck(0), deck(1)) - 2.2;
+    const crown = deck(0.5) + 7.4;
+    const h = 1 - Math.abs(2 * t - 1) ** 2.1;
+    return [length * (0.015 + 0.97 * t), base + (crown - base) * h, edge + 0.55 - 2.1 * h * h];
+  };
+
+/** The feet of the arches, as far up as the player reaches. */
+export function archVolumes(bridge: Bridge): Volume[] {
+  if (!bridge.grand) return [];
+  const { length, deck, side } = layOut(bridge);
+  const result: Volume[] = [];
+  for (const hand of [1, -1] as const) {
+    const { path } = side(hand);
+    const at = archAt(length, deck, bridge.width / 2 + greenOf(true));
+    for (const end of [0, 1]) {
+      for (let k = 0; k < 40; k++) {
+        const [s, y, o] = at(Math.abs(end - (k + 0.5) * 0.008));
+        const floor = deck(hand > 0 ? s / length : 1 - s / length);
+        if (y > floor + 3) break;
+        path.locate(s);
+        const { px, pz, ax, az } = path;
+        result.push({
+          x: px + ax * o,
+          z: pz + az * o,
+          angle: Math.atan2(az, ax),
+          depth: 0.72,
+          width: 0.6,
+          bottom: y - 0.55,
+          top: y + 0.55,
+          walkable: false,
+        });
+      }
+    }
+  }
+  return result;
+}
+
+export function buildBridge(out: SurfaceBuilder, bridge: Bridge, lod: 0 | 1 | 2 | 3): void {
+  const { points, width, gaps, grand, timber } = bridge;
+  const { length, deck, side } = layOut(bridge);
+  if (length < 1) return;
   const half = width / 2;
-  // Planted edges outside the railing make the bridge wider than its street.
-  const green = grand ? 1 : 0.42;
+  const green = greenOf(grand);
   const shell: Paint = timber
     ? paint('timber', [1.1, 0.95, 0.8], 0.4)
     : paint(grand ? 'ceramic' : 'limestone', [1, 0.97, 0.91], 0.35);
@@ -468,12 +518,7 @@ function drawArch(
   lod: number,
 ): void {
   const steps = [22, 12, 6, 5][lod]!;
-  const base = Math.min(deck(0), deck(1)) - 2.2;
-  const crown = deck(0.5) + 7.4;
-  const point = (t: number): Spot => {
-    const h = 1 - Math.abs(2 * t - 1) ** 2.1;
-    return [length * (0.015 + 0.97 * t), base + (crown - base) * h, edge + 0.55 - 2.1 * h * h];
-  };
+  const point = archAt(length, deck, edge);
   const line = Array.from({ length: steps + 1 }, (_, i) => point(i / steps));
   use(pen, paint('ceramic', [1, 0.98, 0.94], 0.2), 1, 0.2);
   pen.tube(line, lod === 0 ? 0.42 : 0.4, [9, 5, 5, 3][lod]!);
