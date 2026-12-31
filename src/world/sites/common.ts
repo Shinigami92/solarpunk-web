@@ -162,16 +162,19 @@ export function terrace(d: Draft, reach: Reach, tones: readonly Tone[], rings: r
   const edges: (number | Reach)[] = [inset(1.32), ...rings, 0.01];
   for (let k = 0; k + 1 < edges.length; k++) {
     const parts = d.by(3, 1, 1, 1);
-    // Rings with a different number of corners overlap a little.
+    // The corners of two rings are at different places. They overlap a little, so that no lawn
+    // shows between their straight edges.
     const high = LIFT + (k % 2) * 0.001;
+    const steps = Math.max(4, Math.ceil(n / parts / (k > 2 ? 2 : 1)));
+    const edge = edges[k]!;
+    const outer = typeof edge === 'number' ? edge / Math.cos(Math.PI / (steps * parts)) : edge;
     for (let part = 0; part < parts; part++) {
       lay(d, tones[k % tones.length]!, 0.13 + ((k * 5 + part) % 7) * 0.11, 1 - part * 0.025);
       const from = (part / parts) * TAU + k * 0.7;
-      const steps = Math.max(4, Math.ceil(n / parts / (k > 2 ? 2 : 1)));
       band(
         d,
         [
-          [edges[k]!, high],
+          [outer, high],
           [edges[k + 1]!, high],
         ],
         steps,

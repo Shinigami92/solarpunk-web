@@ -1,6 +1,7 @@
 import {
   BufferAttribute,
   BufferGeometry,
+  type EventDispatcher,
   Group,
   Mesh,
   MeshBasicNodeMaterial,
@@ -77,6 +78,15 @@ function cellDistance(part: FinePart, half: number, x: number, z: number): numbe
   const dx = Math.max(0, Math.abs(x - part.x) - half);
   const dz = Math.max(0, Math.abs(z - part.z) - half);
   return Math.sqrt(dx * dx + dz * dz);
+}
+
+/**
+ * Frees a mesh for good. The renderer keeps what it knows about a mesh, with all its arrays, until
+ * the mesh itself says that it is gone. Its materials live on, so nothing else would tell it.
+ */
+export function release(mesh: Mesh): void {
+  mesh.geometry.dispose();
+  (mesh as unknown as EventDispatcher<{ dispose: object }>).dispatchEvent({ type: 'dispose' });
 }
 
 /** Meshes that share the vertices of the whole one, but each draws only its own triangles. */
@@ -307,7 +317,7 @@ export class City {
     }
     for (const mesh of chunk.meshes) {
       this.group.remove(mesh);
-      mesh.geometry.dispose();
+      release(mesh);
     }
     this.group.add(...meshes);
     this.onPlants?.(chunk.key, unpackPlants(plants));
@@ -356,7 +366,7 @@ export class City {
   dispose(): void {
     this.shade.dispose();
     this.worker.terminate();
-    for (const { meshes } of this.chunks) for (const mesh of meshes) mesh.geometry.dispose();
+    for (const { meshes } of this.chunks) for (const mesh of meshes) release(mesh);
     this.materials?.terrain.dispose();
     this.materials?.structures.dispose();
   }

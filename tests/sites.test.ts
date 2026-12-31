@@ -218,6 +218,48 @@ describe('plan of the sites', () => {
 });
 
 describe('shapes of the sites', () => {
+  it('has a floor without gaps between the rings of slabs', () => {
+    // The others have basins and a turntable in the floor.
+    for (const item of [site('solar'), site('wind'), site('garden')])
+      for (const lod of [0, 1] as const) {
+        const { position, index } = draw(item, lod);
+        // Everything that lies flat, sorted into squares of one metre
+        const cells = new Map<string, number[]>();
+        for (let i = 0; i < index.length; i += 3) {
+          const [a, b, c] = [index[i]! * 3, index[i + 1]! * 3, index[i + 2]! * 3];
+          const ys = [a, b, c].map((k) => position[k + 1]! - item.y);
+          if (Math.min(...ys) < LIFT - 0.02 || Math.max(...ys) > LIFT + 0.05) continue;
+          const xs = [a, b, c].map((k) => position[k]!);
+          const zs = [a, b, c].map((k) => position[k + 2]!);
+          for (let x = Math.floor(Math.min(...xs)); x <= Math.max(...xs); x++)
+            for (let z = Math.floor(Math.min(...zs)); z <= Math.max(...zs); z++) {
+              const key = `${x},${z}`;
+              const list = cells.get(key) ?? [];
+              if (list.length === 0) cells.set(key, list);
+              list.push(i);
+            }
+        }
+        const covered = (x: number, z: number): boolean =>
+          (cells.get(`${Math.floor(x)},${Math.floor(z)}`) ?? []).some((i) => {
+            const [a, b, c] = [index[i]! * 3, index[i + 1]! * 3, index[i + 2]! * 3];
+            const side = (p: number, q: number): number =>
+              (position[q]! - position[p]!) * (z - position[p + 2]!) -
+              (position[q + 2]! - position[p + 2]!) * (x - position[p]!);
+            const [u, v, w] = [side(a, b), side(b, c), side(c, a)];
+            return (
+              (u >= -1e-6 && v >= -1e-6 && w >= -1e-6) || (u <= 1e-6 && v <= 1e-6 && w <= 1e-6)
+            );
+          });
+        // Along every circle on which two rings may meet
+        let open = 0;
+        for (let r = 5; r < 17; r += 0.004) {
+          const angle = r * 977;
+          if (!covered(item.x + Math.cos(angle) * r, item.z + Math.sin(angle) * r)) open++;
+        }
+        expect(open, `${item.kind} ${lod}`).toBe(0);
+      }
+  });
+
   it('has only finite numbers, unit normals and known surfaces', () => {
     for (const item of sites) {
       for (const lod of LODS) {
