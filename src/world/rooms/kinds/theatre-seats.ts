@@ -1,4 +1,5 @@
-import { slab } from '../../street/craft.ts';
+import { rod, slab } from '../../street/craft.ts';
+import { wood } from '../../street/kinds.ts';
 import { lathe } from '../../street/shapes.ts';
 import type { Vec3 } from '../../surface.ts';
 import type { Draft } from '../../towers/draft.ts';
@@ -242,6 +243,9 @@ export function dogChair(x: number, z: number, turn: number, tint: Vec3): Piece 
     turn,
     solid: { hx: 0.27, hz: 0.29, top: 0.7 },
     draw(d) {
+      wood(d, 0.3);
+      for (const a of [-0.2, 0.17])
+        for (const s of [-1, 1]) rod(d, [a, 0, s * 0.21], [a, 0.14, s * 0.21], 0.022, 7);
       cloth(d, tint);
       slab(d, 0.02, 0.1, 0, 0.23, 0.3, 0.27, 0, { bevel: 0.04 });
       slab(d, -0.21, 0.1, 0, 0.07, 0.72, 0.27, 0, { bevel: 0.05 });

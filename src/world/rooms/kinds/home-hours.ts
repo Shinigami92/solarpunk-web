@@ -5,7 +5,7 @@ import { face, TAU } from '../../street/shapes.ts';
 import type { Vec2, Vec3 } from '../../surface.ts';
 import type { Draft } from '../../towers/draft.ts';
 import type { Piece } from '../room.ts';
-import { CORAL, CREAM, matt, mix, onWallRound, panel, shade } from './home-things.ts';
+import { CORAL, CREAM, matt, mix, onWallRound, openBook, panel, shade } from './home-things.ts';
 import { hanging, INK, scribble } from './study-paper.ts';
 import { UP } from './workshop-things.ts';
 import { GOLD, NIGHT } from './home-sun.ts';
@@ -272,7 +272,8 @@ export function longClock(x: number, z: number, turn: number, [hour, minute]: Ve
 
 /** Notes about the light, one line for each day. */
 export function lightDiary(d: Draft, rng: Random): void {
-  const board = { o: [0, 0.03, 0] as Vec3, right: [0, 0, -1] as Vec3, up: [-1, 0, 0] as Vec3 };
+  openBook(d, 0, 0, 0, 0, [0.24, 0.34, 0.46]);
+  const board = { o: [0, 0.024, 0] as Vec3, right: [0, 0, -1] as Vec3, up: [-1, 0, 0] as Vec3 };
   matt(d, INK);
   for (const s of [-1, 1])
     for (let k = 0; k < 7; k++)

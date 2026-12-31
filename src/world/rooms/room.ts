@@ -97,6 +97,8 @@ export interface Person {
   does: 'stand' | 'sit' | 'tend' | 'talk';
   /** At home here, always present, and has something to tell. One in every room. */
   host?: boolean;
+  /** Lets others walk through, where they would close a narrow way. */
+  soft?: boolean;
 }
 
 export interface RoomPlan {

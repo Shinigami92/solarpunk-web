@@ -480,7 +480,9 @@ export function hatch(x: number, z: number, turn: number): Piece {
     x,
     z,
     turn,
-    solid: { hx: h + 0.06, hz: h + 0.06, top: 0.5 },
+    // Too high to climb, so that nobody walks on the dark. The lid leans over its edge.
+    solid: { hx: h + 0.06, hz: h + 0.06, top: 1.42 },
+    more: [{ x: -h - 0.2, z: 0, hx: 0.17, hz: h, top: 1.42 }],
     glow: { x: 0.2, y: 0.9, power: 1 },
     draw(d) {
       wood(d, 0.3);

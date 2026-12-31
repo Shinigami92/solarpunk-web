@@ -153,6 +153,9 @@ export function roomPeople(
 /** Boxes of a room in its own frame, as [x, z, turn, hx, hz, bottom, top, walkable]. */
 type Box = readonly [number, number, number, number, number, number, number, boolean];
 
+/** Half the width of the one who lives here, for those who bump into them. */
+export const HOST = 0.2;
+
 /** Everything solid in and around an open house: its walls, the floors above it and the furniture. */
 export function roomVolumes(lot: Lot): Volume[] {
   const { room, plan } = planRoom(lot);
@@ -200,6 +203,9 @@ export function roomVolumes(lot: Lot): Volume[] {
       ]);
     }
   }
+  // Whoever is at home here is always there. The others come and go.
+  for (const { x, z, y = 0, turn, host, soft } of plan.people ?? [])
+    if (host && !soft) boxes.push([x, z, turn, HOST, HOST, y, y + 1.7, false]);
   return boxes.map(([x, z, turn, hx, hz, bottom, top, walkable]) => {
     const [wx, , wz] = toWorld(room, [x, 0, z]);
     return {

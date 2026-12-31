@@ -7,7 +7,7 @@ import { buildBuilding } from '../src/world/architecture/building.ts';
 import { createPlan } from '../src/world/plan/plan.ts';
 import { INDOORS } from '../src/world/rooms/bake.ts';
 import { houseNumber, OPEN_HOUSES } from '../src/world/rooms/houses.ts';
-import { planRoom } from '../src/world/rooms/index.ts';
+import { HOST, planRoom } from '../src/world/rooms/index.ts';
 import { toWorld, type Room } from '../src/world/rooms/room.ts';
 import { SurfaceBuilder } from '../src/world/surface.ts';
 
@@ -116,7 +116,18 @@ describe('open houses', () => {
       for (const box of boxes.filter(({ bottom }) => bottom < 1.9))
         for (let x = room.x1 - 1.8; x < room.x1; x += 0.2)
           expect(distance(box, x, room.door.z)).toBeGreaterThan(0.4);
-      expect(reach(room, boxes)).toBeGreaterThan(0.93);
+      const bodies = (made.people ?? [])
+        .filter(({ host, soft }) => host && !soft)
+        .map(({ x, z, y = 0, turn }) => ({
+          x,
+          z,
+          turn,
+          hx: HOST,
+          hz: HOST,
+          bottom: y,
+          top: y + 1.7,
+        }));
+      expect(reach(room, [...boxes, ...bodies])).toBeGreaterThan(0.93);
       // Nobody stands in the furniture or in the door, and there is always one who talks.
       const people = made.people ?? [];
       expect(people.filter(({ host }) => host)).toHaveLength(1);

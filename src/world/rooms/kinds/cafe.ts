@@ -57,7 +57,8 @@ export const cafe: Furnish = (room, rng) => {
         cup(d, -0.15 + (k % 2) * 0.1, 0, -0.2 + k * 0.08, own.pick(ACCENTS));
     },
   });
-  people.push({ x: bar - 0.62, z: middle + 0.5, turn: 0, does: 'stand', host: true });
+  // Behind the counter there is no room for two, so they let everybody pass.
+  people.push({ x: bar - 0.62, z: middle + 0.5, turn: 0, does: 'stand', host: true, soft: true });
   const levels = [0.06, 0.5, 0.95, 1.33, 1.69];
   pieces.push(
     shelves(x0 + 0.165, middle, 0, {

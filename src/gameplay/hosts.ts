@@ -366,7 +366,7 @@ const HOSTS: Record<RoomKind | LobbyKind, readonly Host[]> = {
         'The lamp above the table is on again. We just sat there and looked at it.',
         'You see the mirrors from the kitchen window. In the morning they wink.',
         'Take an apple. The tree in front of the house gives more than we can carry.',
-        'I grew up in this room. My height is still on the frame of the door.',
+        'I grew up in this room. My height is still on the door frame.',
       ],
     },
     {
@@ -470,7 +470,7 @@ const HOSTS: Record<RoomKind | LobbyKind, readonly Host[]> = {
       welcome:
         'Come in! We were just asking a question that nobody can answer. Those are the best ones.',
       asleep: [
-        'We do sums by candle light. The children say that numbers look older that way.',
+        'We do sums by candlelight. The children say that numbers look older that way.',
         'Today we count which windows are dark. Tomorrow we want to know why.',
         'The class has written to the Solar Lily. Thirty-one letters. We wait.',
       ],
@@ -612,7 +612,7 @@ const HOSTS: Record<RoomKind | LobbyKind, readonly Host[]> = {
       ],
       awake: [
         'Peat, chamomile and a little salt. In an hour you will not remember what you were worried about.',
-        'The herons stand outside at the window. I think they are jealous.',
+        'In the morning the herons stand outside at the window. I think they are jealous.',
         'In winter it snows on the roof, and in here you sit in the summer. That is all I ever wanted.',
         'The steam goes up into the beds under the roof. We have lemons, out here!',
       ],
@@ -627,7 +627,7 @@ const HOSTS: Record<RoomKind | LobbyKind, readonly Host[]> = {
       after: 'garden',
       welcome: 'Psst! The puppets are resting. No, come in, they love an audience.',
       asleep: [
-        'We play by candle light, and the shadows are twice as good as the puppets.',
+        'We play by candlelight, and the shadows are twice as good as the puppets.',
         "Tonight: the city that fell asleep. I don't know the end yet. Do you?",
         'The dragon is out of order. Its fire was a lamp.',
       ],
@@ -731,7 +731,7 @@ const HOSTS: Record<RoomKind | LobbyKind, readonly Host[]> = {
       ],
       awake: [
         'The water from the channel is back, and the carp jump for it. Did you hear them?',
-        'That wheel lifts the water up, and it finds its own way down, past eleven kinds of green.',
+        'At night that wheel lifts the water up, and all day it finds its own way down, past eleven kinds of green.',
         'Everything out here floats if you wait long enough. Even the garden beds.',
         'Take some cress with you. No, more. It is back tomorrow, I promise.',
       ],
@@ -861,7 +861,7 @@ const HOSTS: Record<RoomKind | LobbyKind, readonly Host[]> = {
       old: true,
       welcome: "Come in, but don't lean on anything. Everything in here is black for a reason.",
       asleep: [
-        'The press has a crank, so the paper still comes out. There is only little in it that is good.',
+        'The press has a crank, so the paper still comes out. There is only a little good news in it.',
         'I set the letters by touch. The e lies in the biggest box, it is needed everywhere.',
         'The front page is empty since the lights went out. I keep the space for something nice.',
       ],
@@ -878,7 +878,7 @@ const HOSTS: Record<RoomKind | LobbyKind, readonly Host[]> = {
       look: 'man',
       after: 'water',
       welcome:
-        'Hello! If you are looking for a word, we have all of them. They are only not in order yet.',
+        'Hello! If you are looking for a word, we have all of them. They are just not in order yet.',
       asleep: [
         'No boats, so nobody takes the papers to the other side. I read them to the ducks.',
         'I carve pictures into old floorboards. That one is the canal, when it still had waves.',
@@ -943,7 +943,7 @@ const HOSTS: Record<RoomKind | LobbyKind, readonly Host[]> = {
         'Wood, string and a bit of wax. A toy never needed more, not even in the dark.',
       ],
       awake: [
-        'The little railway runs again, and since then nobody does any work here. Me neither.',
+        'The little railway runs again, and since then nobody does any work here. It just stopped, so that we can.',
         'That bear is older than I am. He comes for a new ear every ten years.',
         'Everything in here can be repaired. That is the difference between a toy and a thing.',
         'I built the whole market once, one to forty-eight. The tomatoes were the hardest part.',

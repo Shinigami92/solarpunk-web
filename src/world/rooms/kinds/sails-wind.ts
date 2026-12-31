@@ -21,6 +21,10 @@ export function silk(x: number, z: number, height: number, half: number): Piece 
     x,
     z,
     large: true,
+    more: [
+      { x: 0.14, z: 0, hx: 0.13, hz: half * 0.92, top: 1.3 },
+      { x: 0.14, z: 0, hx: 0.13, hz: half * 0.6, top: 2.3 },
+    ],
     draw(d) {
       const n = tints.length;
       const width = (v: number): number => half * (1 - v ** 1.7) ** 0.8 + 0.06;

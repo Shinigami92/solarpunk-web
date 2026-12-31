@@ -396,7 +396,8 @@ export function canal(room: Room): RoomPlan {
   add(houseplant(x1 - 0.42, z1 - 0.42, 1.1, BLUE));
 
   const people: Person[] = [
-    { x: x0 + 1.32, z: fire + 0.05, turn: 0, does: 'stand', host: true },
+    // Between two of the fires, whose doors stand open
+    { x: x0 + 1.32, z: fire - 0.46, turn: 0, does: 'stand', host: true },
     { x: x1 - 0.62, z: left.z - 0.32, turn: Math.PI, does: 'sit' },
     { x: table + 0.84, z: middle - 1.6, turn: Math.PI, does: 'sit' },
     { x: table - 0.84, z: middle - 1.95, turn: 0, does: 'sit' },

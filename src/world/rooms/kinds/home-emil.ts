@@ -60,6 +60,7 @@ export function emil(room: Room): RoomPlan {
   // At four a spot of light walks across this wall.
   add(
     wallDial(x0, door.z, 1.95, 1.0),
+    // Its length runs along the wall, and what lies on it looks into the room.
     longTable(x0 + 0.24, door.z, Math.PI / 2, [1.2, 0.2], { tall: 0.62, legs: DUSK }, (d, rng) => {
       for (const [k, [b, r]] of (
         [
@@ -70,13 +71,13 @@ export function emil(room: Room): RoomPlan {
       ).entries())
         roundMirror(
           d,
-          [-0.03, r + 0.012, -b],
-          [1, 0.25, 0],
+          [b, r + 0.012, 0.03],
+          [0, 0.25, -1],
           r,
           (['brass', CORAL, 'wood'] as const)[k]!,
         );
-      bookStack(d, rng, 0, 0, -0.1, 4);
-      lightDiary(d.at(0.02, 0, 0.32, 0), rng);
+      bookStack(d, rng, -0.1, 0, 0, 4);
+      lightDiary(d.at(0.32, 0, -0.01, -Math.PI / 2), rng);
     }),
     ...[-1, 1].map((s): Piece => ({
       x: x0 + 0.24,

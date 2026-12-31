@@ -187,6 +187,7 @@ export function hoist(x: number, z: number): Piece {
   return {
     x,
     z,
+    more: [{ x: -0.45, z: 0, hx: 0.17, hz: 0.17, bottom: 0.9, top: 1.35 }],
     draw(d, rng) {
       const [out, top] = [-0.4, 2.86];
       wood(d, 0.4);

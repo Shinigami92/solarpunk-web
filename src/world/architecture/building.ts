@@ -1905,7 +1905,7 @@ function drawDetails(site: Site, [z0, z1]: Pair): void {
   for (let b = 1; b < d.bays; b++) {
     const s = z0 + bay * b;
     const beside = b === d.door || b === d.door + 1;
-    if (b === (d.door === 0 ? 1 : d.door) && !d.awnings && d.kind === 'cells') {
+    if (b === (d.door === 0 ? 1 : d.door) && (!d.awnings || lot.room) && d.kind === 'cells') {
       const [glaze, second] = GLAZES[Math.floor(wobble(seed, 181) * GLAZES.length)]!;
       if (lot.room || lot.district !== 'wetlands') {
         drawHangingSign(

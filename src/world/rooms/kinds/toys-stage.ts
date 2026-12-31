@@ -202,18 +202,19 @@ export function booth(x: number, z: number, turn: number): Piece {
 
 /** The best seats, and those who sit there all day. */
 export function audience(x: number, z: number, turn: number): Piece {
+  const seats: readonly (readonly [number, number, Vec3, CreatureName | 'teddy'])[] = [
+    [0, 0.62, TEAL, 'teddy'],
+    [0.12, 0, SUN, 'elephant'],
+    [0, -0.62, PLUM, 'rabbit'],
+    [0.62, 0.34, CORAL, 'giraffe'],
+    [0.66, -0.34, SKY, 'cow'],
+  ];
   return {
     x,
     z,
     turn,
+    more: seats.map(([a, b]) => ({ x: a, z: b, hx: 0.17, hz: 0.17, top: 0.56 })),
     draw(d) {
-      const seats: readonly (readonly [number, number, Vec3, CreatureName | 'teddy'])[] = [
-        [0, 0.62, TEAL, 'teddy'],
-        [0.12, 0, SUN, 'elephant'],
-        [0, -0.62, PLUM, 'rabbit'],
-        [0.62, 0.34, CORAL, 'giraffe'],
-        [0.66, -0.34, SKY, 'cow'],
-      ];
       for (const [a, b, tint, who] of seats) {
         const turnTo = Math.PI + Math.atan2(b, a + 1.3) * 0.6;
         floorCushion(d, a, 0, b, 0.2, tint, turnTo * 0.3, who === 'cow', 0.075);

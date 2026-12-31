@@ -243,6 +243,7 @@ export function ducks(x: number, z: number, turn: number): Piece {
     x,
     z,
     turn,
+    solid: { hx: 0.24, hz: 0.14, top: 0.5 },
     draw(d) {
       pullDuck(d, SUN, 1.5);
       for (let k = 0; k < 5; k++) {
