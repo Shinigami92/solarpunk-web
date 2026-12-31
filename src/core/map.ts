@@ -4,6 +4,7 @@ import { siteName } from '../gameplay/guide.ts';
 import { DISTRICTS, HALF, SITES } from '../world/plan/layout.ts';
 import { toCity } from '../world/plan/crossings.ts';
 import { ROOM_NAMES } from '../world/rooms/houses.ts';
+import { LOBBY_NAMES, lobbyOf } from '../world/towers/lobby-list.ts';
 import type { CityPlan } from '../world/plan/plan.ts';
 import { PORT } from '../world/life/skyport.ts';
 import { nameStreets, type StreetName } from '../world/street/names.ts';
@@ -226,9 +227,11 @@ function drawCity(
     context.lineWidth = 3 * unit;
     context.strokeStyle = 'rgb(9 24 26 / 80%)';
     context.fillStyle = '#fff1cf';
-    for (const { room, x, z, depth, width } of plan.lots) {
-      if (!room) continue;
-      const name = ROOM_NAMES[room];
+    for (const lot of plan.lots) {
+      const { room, x, z, depth, width } = lot;
+      const lobby = lobbyOf(lot);
+      const name = room ? ROOM_NAMES[room] : lobby && LOBBY_NAMES[lobby];
+      if (!name) continue;
       const y = atZ(z) + (Math.min(depth, width) / 2) * scale + 9 * unit;
       context.strokeText(name, atX(x), y);
       context.fillText(name, atX(x), y);

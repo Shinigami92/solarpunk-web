@@ -1,4 +1,5 @@
 import type { RoomKind } from '../world/rooms/houses.ts';
+import type { LobbyKind } from '../world/towers/lobby-list.ts';
 
 /** Somebody who is at home in an open house and likes to talk about it. */
 interface Host {
@@ -14,7 +15,7 @@ interface Host {
 }
 
 /** A second house of the same kind has the second host. */
-const HOSTS: Record<RoomKind, readonly Host[]> = {
+const HOSTS: Record<RoomKind | LobbyKind, readonly Host[]> = {
   cafe: [
     {
       name: 'Oska',
@@ -312,11 +313,67 @@ const HOSTS: Record<RoomKind, readonly Host[]> = {
       ],
     },
   ],
+  grove: [
+    {
+      name: 'Nuria',
+      trade: 'Cherry House',
+      welcome:
+        'Welcome to Cherry House! The lift is straight ahead, and the bench is free for everybody.',
+      asleep: [
+        'The tree has buds since the night when the lights went out. It waits, like all of us.',
+        'Without the lift, people meet on the stairs. I have never heard so much gossip.',
+        'There is post for a Juna here. Nobody has come for it, so I water it with looks.',
+      ],
+      awake: [
+        'It blossoms! Forty floors came down to see it, one after another. I ran out of cups.',
+        'Take the lift up to the garden. On clear days you can see where the sea ends.',
+        'The petals fall on the letters. Some people think we do that on purpose.',
+        'Two hundred and twelve people live here, and all of them have a key to the kitchen.',
+      ],
+    },
+  ],
+  spring: [
+    {
+      name: 'Basil',
+      trade: 'Spring House',
+      welcome:
+        'Hello and welcome to Spring House. Put your hand into the water, everybody wants to.',
+      asleep: [
+        'The rain from the roof still runs down here by itself. It is the one thing that never stopped.',
+        'We carry the water up by hand now, floor by floor. Nobody has skipped a day.',
+        'Listen to the fountain for a while. It has a better memory for good days than I have.',
+      ],
+      awake: [
+        'Every drop runs through the house seven times: kitchen, bath, garden, and down here again.',
+        'The gardens on the terraces have the first word when it rains. We get what they leave.',
+        'Children throw wishes into the fountain, folded from paper. I dry them and keep them.',
+        'If you go up, hold on at the top. The wind there has no manners.',
+      ],
+    },
+  ],
+  loom: [
+    {
+      name: 'Tamsin',
+      trade: 'Weavers House',
+      welcome: 'Come in! Feel the cloth, that is what it is for. The lift waits at the back.',
+      asleep: [
+        'The big loom needs more hands than power. Sit down, if you have a minute and two hands.',
+        'We weave in grey at the moment. It is a lovely grey, but still.',
+        'The tapestry shows the city as it was. The corner on the left is not finished.',
+      ],
+      awake: [
+        'We have dyed for three days without a break. Look at my fingers!',
+        'The colours grow on the terraces. Red from madder, blue from woad, yellow from birch leaves.',
+        'I have started on the corner that was missing. There is somebody with a seed bag in it.',
+        'Every house of the quarter gives a thread to the tapestry. Yours can be next to mine.',
+      ],
+    },
+  ],
 };
 
 /** What the host of an open house says to the player. The number of talks so far picks the words. */
 export function hostLine(
-  kind: RoomKind,
+  kind: RoomKind | LobbyKind,
   /** Counts the houses of the same kind. */
   index: number,
   talks: number,

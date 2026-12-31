@@ -20,6 +20,7 @@ import {
   skybridgeVolumes,
   type Skybridge,
 } from '../src/world/towers/skybridge.ts';
+import { lobbyOf } from '../src/world/towers/lobby-list.ts';
 import { buildTower } from '../src/world/towers/tower.ts';
 import { towerVolumes, type Volume } from '../src/world/towers/volumes.ts';
 
@@ -108,6 +109,10 @@ describe('tower geometry', () => {
         if (index.length % 3 !== 0 || index.some((i) => i >= count)) return false;
         for (let i = 0; i < surface.length; i += 4) {
           if (!SURFACES[surface[i]!]) return false;
+          // In open halls, occlusion from 2 on is the daylight of the room, and wear its lamps.
+          const indoors = surface[i + 1]! >= 2;
+          if (indoors && surface[i + 1]! <= 3 && surface[i + 2]! >= 0 && surface[i + 2]! <= 4)
+            continue;
           for (let k = 1; k < 4; k++) {
             // The seed of a window from 8 on is the water of a pool, see `windowRoom`.
             const isPool = k === 3 && SURFACES[surface[i]!] === 'window' && surface[i + 3]! > 8;
@@ -191,9 +196,15 @@ describe('tower geometry', () => {
         0,
       ),
     );
+    // Three towers have a furnished hall in their foot, see `lobbies.test.ts`.
+    const extra = towers.map((lot) => (lobbyOf(lot) ? 1 : 0));
     const large = zero.map((value, i) => value - small[i]!);
-    expect(Math.max(...zero)).toBeLessThanOrEqual(39000);
-    expect(Math.max(...large)).toBeLessThanOrEqual(24000);
+    expect(Math.max(...zero.map((value, i) => value - extra[i]! * 80000))).toBeLessThanOrEqual(
+      39000,
+    );
+    expect(Math.max(...large.map((value, i) => value - extra[i]! * 52000))).toBeLessThanOrEqual(
+      24000,
+    );
     expect(mean(large)).toBeLessThan(16000);
     expect(mean(one)).toBeLessThan(5000);
     expect(mean(two)).toBeLessThan(1500);
@@ -246,7 +257,8 @@ describe('tower geometry', () => {
 describe('tower volumes', () => {
   it('are few, upright and reach the roof', () => {
     for (const lot of towers) {
-      const volumes = towerVolumes(lot);
+      // The furniture and the thin glass of an open hall are tested with the hall.
+      const volumes = towerVolumes(lot).filter((v) => !lobbyOf(lot) || v.top > lot.y + 7);
       // The petals around the roof of a lily tower are walls of their own.
       expect(volumes.length).toBeLessThanOrEqual(familyOf(lot) === 'lily' ? 21 : 14);
       for (const v of volumes) {

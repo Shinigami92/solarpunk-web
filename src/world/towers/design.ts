@@ -2,6 +2,7 @@ import type { Lot } from '../plan/buildings.ts';
 import { clamp, lerp, Random, smoothstep } from '../random.ts';
 import type { SurfaceName } from '../surface.ts';
 import type { Tint } from './draft.ts';
+import { lobbyOf, type LobbyKind } from './lobby-list.ts';
 import { blend, grow, plan, type Plan } from './shape.ts';
 
 export const FLOOR = 3.4;
@@ -91,6 +92,8 @@ export interface Design {
   height: number;
   palette: Palette;
   lobby: Plan;
+  /** The hall that everybody can enter, or nothing if the glass is only painted. */
+  open: LobbyKind | undefined;
   /** Plan of the ceiling above the arcade. */
   hall: Plan;
   bodies: Body[];
@@ -241,6 +244,7 @@ export function describeTower(
       glow: finish === 'pearl' || finish === 'bronze' ? TEAL : AMBER,
     },
     lobby: plan(hx - 3.6, hz - 3.4, 3.2, { x: -0.6 }),
+    open: lobbyOf(lot),
     hall: plan(hx - 0.4, hz - 0.4, 3, { bulge: 0 }),
     bodies: [],
     terraces: [],

@@ -323,7 +323,7 @@ export class GoalView {
       if (!director.liftRuns(i)) continue;
       if (this.riding && Math.hypot(foot.x - x, foot.z - z) < 40) continue;
       // The open side looks away from the tower.
-      const yaw = Math.atan2(foot.x - path[1]!.x, foot.z - path[1]!.z);
+      const yaw = Math.atan2(path[1]!.x - foot.x, path[1]!.z - foot.z);
       for (const mesh of waiting) this.put(mesh, count, foot.x, foot.y + 0.02, foot.z, yaw);
       count++;
     }

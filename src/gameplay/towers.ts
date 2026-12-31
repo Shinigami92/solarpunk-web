@@ -1,5 +1,7 @@
 import type { Lot } from '../world/plan/buildings.ts';
 import type { CityPlan } from '../world/plan/plan.ts';
+import { describeTower, PLINTH } from '../world/towers/design.ts';
+import { measureHall } from '../world/towers/lobby.ts';
 import { towerVolumes, type Volume } from '../world/towers/volumes.ts';
 
 export interface Place {
@@ -10,7 +12,7 @@ export interface Place {
 
 /** A glass lift on the front of a skyscraper. It runs once its block is awake. */
 export interface TowerLift {
-  /** Where the player calls the lift, in front of the entrance. */
+  /** Where the player calls the lift: in front of the entrance, or inside of an open hall. */
   foot: Place;
   /** Highest terrace, where the ride ends. */
   roof: Place;
@@ -79,8 +81,26 @@ export function createTowerLifts(plan: CityPlan): TowerLift[] {
     const front = lot.depth / 2 + 1.15;
     const x = lot.x + fx * front;
     const z = lot.z + fz * front;
-    const foot = { x, y: plan.height.sample(x, z), z };
     const shaft = { x: lot.x + fx * (reach + 1.4), z: lot.z + fz * (reach + 1.4) };
+    const design = describeTower(lot);
+    if (design.open) {
+      // It glides out of the hall through the open gate, and only then climbs the facade.
+      const { lift } = measureHall(design);
+      const y = lot.y + PLINTH;
+      const inside = { x: lot.x + fx * lift, y, z: lot.z + fz * lift };
+      lifts.push({
+        foot: inside,
+        roof,
+        path: [
+          inside,
+          { x: shaft.x, y: Math.max(y, plan.height.sample(shaft.x, shaft.z)) + 0.12, z: shaft.z },
+          { x: shaft.x, y: roof.y + 2.5, z: shaft.z },
+          { x: roof.x, y: roof.y + 0.1, z: roof.z },
+        ],
+      });
+      continue;
+    }
+    const foot = { x, y: plan.height.sample(x, z), z };
     lifts.push({
       foot,
       roof,

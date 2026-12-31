@@ -121,6 +121,7 @@ import { LeadLight } from '../rendering/lead-light.ts';
 import { Ways } from '../world/life/ways.ts';
 import { HallView as LilyView } from '../rendering/hall/view.ts';
 import { RoomGlass } from '../rendering/room-glass.ts';
+import { LobbyGlass } from '../world/towers/lobby-glass.ts';
 
 declare global {
   interface Window {
@@ -648,7 +649,8 @@ export async function createGame(
   const lilyView = new LilyView(city.plan.height.sample(0, 0), goals, bloom, atmosphere.dusk);
   scene.add(lilyView.group);
   const roomGlass = new RoomGlass(city.plan.lots);
-  scene.add(roomGlass.group);
+  const lobbyGlass = new LobbyGlass(city.plan.lots);
+  scene.add(roomGlass.group, lobbyGlass.group);
   /** The place that the compass points at, and the light that runs there. */
   let aim: { x: number; y: number; z: number } | undefined;
   /** A place that the player has marked on the map. */
@@ -1887,6 +1889,7 @@ export async function createGame(
     const { target } = director;
     const { hearts, seeds, sites } = director.progress;
     roomGlass.update(camera.position);
+    lobbyGlass.update(camera.position);
     lilyView.update(step, camera.position, lily.reveal, 0.7 + 0.5 * atmosphere.dusk.value, {
       hearts,
       seeds,

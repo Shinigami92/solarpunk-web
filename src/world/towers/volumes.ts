@@ -10,6 +10,7 @@ import {
   PLINTH,
   type Design,
 } from './design.ts';
+import { addLobbyVolumes } from './lobby-build.ts';
 import { cover, grow, plan, type Box } from './shape.ts';
 
 /** An upright box in world space. `depth` runs along `angle`, `width` across, as in a lot. */
@@ -52,7 +53,8 @@ export function designVolumes(
   };
   const { hx, hz, bodies, terraces } = design;
   for (const box of cover(plan(hx, hz, 1.5), 1)) add(box, DEEP, PLINTH, true);
-  for (const box of cover(design.lobby, 1)) add(box, 0, BASE, false);
+  if (design.open) addLobbyVolumes(design, add);
+  else for (const box of cover(design.lobby, 1)) add(box, 0, BASE, false);
   for (const part of bodies) {
     const step = (part.y1 - part.y0) / part.slices;
     const open = terraces.some((t) => t.slab === 0 && Math.abs(t.y - part.y1) < 0.01);

@@ -1,14 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { hostLine } from '../src/gameplay/hosts.ts';
 import { OPEN_HOUSES, type RoomKind } from '../src/world/rooms/houses.ts';
+import { OPEN_LOBBIES, type LobbyKind } from '../src/world/towers/lobby-list.ts';
 
 /** Every house with its number among those of the same kind. */
 const seen = new Map<RoomKind, number>();
-const houses: (readonly [RoomKind, number])[] = OPEN_HOUSES.map(({ kind }) => {
+const houses: (readonly [RoomKind | LobbyKind, number])[] = OPEN_HOUSES.map(({ kind }) => {
   const index = seen.get(kind) ?? 0;
   seen.set(kind, index + 1);
   return [kind, index] as const;
 });
+for (const { kind } of OPEN_LOBBIES) houses.push([kind, 0]);
 
 describe('hosts of open houses', () => {
   it('has somebody else in every house', () => {

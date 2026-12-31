@@ -7,6 +7,7 @@ import { BASE, describeTower, type Family, type Finish } from './design.ts';
 import { Draft } from './draft.ts';
 import { soffit } from './garden.ts';
 import { gardens } from './gardens.ts';
+import { buildLobby } from './lobby-build.ts';
 import { dress, planOf, structure } from './skins.ts';
 import { storeys } from './storeys.ts';
 
@@ -26,6 +27,7 @@ export function buildTower(
   const local = (x: number, z: number): number =>
     ground(lot.x + x * cos - z * sin, lot.z + x * sin + z * cos) - lot.y;
   base(d, design, new Random(lot.seed ^ 0xba5e), local);
+  if (design.open && lod === 0) buildLobby(out, design, lot);
   for (const body of design.bodies) {
     dress(d, design, body);
     // Undersides show where a body hangs over a garden.

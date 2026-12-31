@@ -3,6 +3,8 @@ import { toCity, type Crossing } from '../plan/crossings.ts';
 import type { CityPlan, PlannedStreet } from '../plan/plan.ts';
 import { houseNumber, type RoomKind } from '../rooms/houses.ts';
 import { roomPeople } from '../rooms/index.ts';
+import { lobbyPeople } from '../towers/lobby-build.ts';
+import { lobbyOf, type LobbyKind } from '../towers/lobby-list.ts';
 import { DISTRICTS, SITES, START } from '../plan/layout.ts';
 import { beforePaths } from '../plan/paths.ts';
 import type { Furniture } from '../street/furniture.ts';
@@ -70,7 +72,7 @@ export interface Resident {
   /** Id of somebody with a name. */
   neighbour?: string;
   /** At home in an open house: which kind, and which one of that kind. */
-  host?: { kind: RoomKind; index: number };
+  host?: { kind: RoomKind | LobbyKind; index: number };
 }
 
 export interface Point {
@@ -173,14 +175,14 @@ export class Crowd {
   /** Those who live and work in the open houses, and their guests. */
   private addIndoors(amount: number): void {
     for (const lot of this.plan.lots) {
-      const kind = lot.room;
+      const kind = lot.room ?? lobbyOf(lot);
       if (!kind) continue;
-      const index = houseNumber(lot);
+      const index = lot.room ? houseNumber(lot) : 0;
       // Every house has its own numbers, so that a change in one of them moves nobody in the others.
       const rng = new Random(lot.seed ^ 0x9595);
       const together = rng.next();
       let guests = 0;
-      roomPeople(lot).forEach(({ does, host, ...place }, i) => {
+      (lot.room ? roomPeople(lot) : lobbyPeople(lot)).forEach(({ does, host, ...place }, i) => {
         // The first guest always comes, so that no host is alone.
         if (!host && !rng.chance(amount) && guests > 0) return;
         if (!host) guests++;

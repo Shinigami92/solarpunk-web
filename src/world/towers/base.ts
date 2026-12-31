@@ -2,6 +2,7 @@ import type { Random } from '../random.ts';
 import type { Vec3 } from '../surface.ts';
 import { BASE, DEEP, PLINTH, type Design } from './design.ts';
 import type { Draft } from './draft.ts';
+import { glazing, measureHall } from './lobby.ts';
 import { bush, fork, tree, vine } from './foliage.ts';
 import { soffit } from './garden.ts';
 import { lightStrip } from './lights.ts';
@@ -39,15 +40,19 @@ export function base(
 
   // Lobby
   const glass = columns(d.by(3, 2, 1, 1), d.by(4, 2, 1, 1));
-  const metres = (y0: number, y1: number): void => {
+  // Close up, an open hall has real glass, see `lobby.ts`. Only the part behind it stays painted.
+  const real = design.open && d.lod === 0 ? glazing(measureHall(design)) : undefined;
+  const metres = (y0: number, y1: number, from = 0, to = 8): void => {
     const edge = measure(lobby);
-    d.grid(glass.length, 1, true, (i, j, p) => {
-      const q = glass[i % glass.length]!;
+    const whole = to - from === 8;
+    const qs = whole ? glass : [from, ...glass.filter((q) => q > from && q < to), to];
+    d.grid(whole ? qs.length : qs.length - 1, 1, whole, (i, j, p) => {
+      const q = qs[i % qs.length]!;
       const at = locate(lobby, q, 0, s);
       p[0] = at.x;
       p[1] = j ? y1 : y0;
       p[2] = at.z;
-      p[3] = edge.at(q + (i === glass.length ? 8 : 0));
+      p[3] = edge.at(q + (i === qs.length ? 8 : 0));
       // The plants in the winter garden grow from its own floor.
       p[4] = p[1]! - (y0 > 1 ? y0 : 0);
     });
@@ -55,7 +60,8 @@ export function base(
   // Rooms with warm light at street level, a winter garden above
   // Full wear marks a window as a shop.
   d.use('window', [1.15, 1.05, 0.9], 1, 0.2 + rng.next() * 0.6, 0.85);
-  metres(0, d.lod < 3 ? 6.45 : BASE);
+  if (real) metres(0, 6.45, real.to, real.from);
+  else metres(0, d.lod < 3 ? 6.45 : BASE);
   if (d.lod < 3) {
     d.use('glass', [0.8, 0.95, 0.86], 0.05, rng.next(), 0.85);
     metres(6.45, BASE);
@@ -91,16 +97,21 @@ export function base(
     [glow, 0.12 + thin],
   ]);
   const places = spaced(lobby, 20);
+  const inHall = (q: number): boolean => real !== undefined && (q < real.to || q > real.from);
   d.use('brass', palette.accent, 0.2, 0.4, 0.8);
-  ribs(d, {
-    count: d.lod === 0 ? places.length : 0,
-    heights: [0, BASE],
-    plan: () => lobby,
-    along: (i) => places[i]!,
-    width: () => 0.16,
-    proud: () => 0.28,
-    points: 3,
-  });
+  for (const [foot, some] of [
+    [0, places.filter((q) => !inHall(q))],
+    [6.8, places.filter(inHall)],
+  ] as const)
+    ribs(d, {
+      count: d.lod === 0 ? some.length : 0,
+      heights: [foot, BASE],
+      plan: () => lobby,
+      along: (i) => some[i]!,
+      width: () => 0.16,
+      proud: () => 0.28,
+      points: 3,
+    });
   // A gallery runs around the lobby on the second floor.
   const deck = columns(d.by(2, 1, 1, 1), d.by(4, 2, 1, 1));
   d.use('timber', [1, 0.86, 0.7], 0.2, 0.2, 0.7);
@@ -200,17 +211,20 @@ function entrance(d: Draft, design: Design, rng: Random): void {
   }
   d.use('brass', [1, 0.95, 0.85], 0.2, 0.4);
   d.tube(arch, 0.17, d.by(6, 4, 3, 3));
-  d.use('window', [1.3, 1.1, 0.85], 0.05, 0.12);
-  d.quad(
-    [front + 0.35, PLINTH, half - 0.15],
-    [front + 0.35, PLINTH, -half + 0.15],
-    [front + 0.35, top - 0.9, -half + 0.15],
-    [front + 0.35, top - 0.9, half - 0.15],
-  );
-  d.use('emissive', palette.light, 0, 0.85);
-  d.block(front + 0.42, top - 0.86, 0, 0.05, top - 0.74, half - 0.3);
-  d.use('brass', [1, 0.95, 0.85], 0.2, 0.4);
-  for (const z of [-0.06, 0.06]) d.block(front + 0.45, PLINTH + 0.9, z * 2.2, 0.03, 2.2, 0.025);
+  // An open hall has a real gate behind the arch.
+  if (!design.open || d.lod > 0) {
+    d.use('window', [1.3, 1.1, 0.85], 0.05, 0.12);
+    d.quad(
+      [front + 0.35, PLINTH, half - 0.15],
+      [front + 0.35, PLINTH, -half + 0.15],
+      [front + 0.35, top - 0.9, -half + 0.15],
+      [front + 0.35, top - 0.9, half - 0.15],
+    );
+    d.use('emissive', palette.light, 0, 0.85);
+    d.block(front + 0.42, top - 0.86, 0, 0.05, top - 0.74, half - 0.3);
+    d.use('brass', [1, 0.95, 0.85], 0.2, 0.4);
+    for (const z of [-0.06, 0.06]) d.block(front + 0.45, PLINTH + 0.9, z * 2.2, 0.03, 2.2, 0.025);
+  }
 
   // Canopy: a leaf that rises towards the street
   const reach = hx - 0.35 - front;
