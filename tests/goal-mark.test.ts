@@ -20,9 +20,11 @@ describe('the mark of the goal', () => {
         const mark = goalMark(camera, goal, 0)!;
         if (mark.visible) continue;
         expect(mark.y).toBeGreaterThanOrEqual(-0.541);
-        expect(Math.max(Math.abs(mark.x), Math.abs(mark.y))).toBeLessThanOrEqual(0.861);
+        expect(Math.abs(mark.x)).toBeLessThanOrEqual(0.861);
+        expect(mark.y).toBeLessThanOrEqual(0.721);
         // It is always on the edge, never somewhere in the middle.
-        expect(Math.max(Math.abs(mark.x) / 0.86, Math.abs(mark.y) / 0.54)).toBeGreaterThan(0.99);
+        const tall = mark.y < 0 ? 0.54 : 0.72;
+        expect(Math.max(Math.abs(mark.x) / 0.86, Math.abs(mark.y) / tall)).toBeGreaterThan(0.99);
       }
     }
   });

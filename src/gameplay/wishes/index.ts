@@ -24,7 +24,12 @@ interface Wish {
   leash: number;
   /** It is fun more than once. */
   again?: boolean;
+  /** Nothing gets cold or runs away, so it steps back while the player is busy with a riddle. */
+  waits?: boolean;
 }
+
+/** Emil doesn't mind when, so his wish is only on the screen close to him. */
+const CARD_NEAR = 120;
 
 export const WISHES: readonly Wish[] = [
   {
@@ -70,6 +75,7 @@ export const WISHES: readonly Wish[] = [
     thanks: 'It still runs, forty years and one bath later. Thank you, dear.',
     later: 'It ticks louder than before, I think it liked the water.',
     leash: 160,
+    waits: true,
   },
   {
     id: 'landing',
@@ -79,6 +85,7 @@ export const WISHES: readonly Wish[] = [
     later: 'Come down on my sun once more. I love to watch that.',
     leash: 700,
     again: true,
+    waits: true,
   },
   {
     id: 'card',
@@ -87,6 +94,7 @@ export const WISHES: readonly Wish[] = [
     thanks: 'Four little ones! It goes right next to my window.',
     later: 'Every morning I say hello to the four of them.',
     leash: Infinity,
+    waits: true,
   },
 ];
 
@@ -145,6 +153,17 @@ export class Wishes {
 
   of(id: NeighbourId): Neighbour {
     return this.people.find((person) => person.id === id)!;
+  }
+
+  /** The task as it belongs on the screen. `busy` is true at a riddle that is not solved yet. */
+  shown(body: Pick<Spot, 'x' | 'z'>, busy: boolean): Task | undefined {
+    const { active, task } = this;
+    if (!active || !task || (busy && active.waits)) return undefined;
+    if (task instanceof Card && !task.ready) {
+      const { x, z } = this.of(active.who);
+      if (Math.hypot(x - body.x, z - body.z) > CARD_NEAR) return undefined;
+    }
+    return task;
   }
 
   /** The wish that somebody still has. */

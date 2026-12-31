@@ -156,12 +156,13 @@ export class Neighbourhood {
       .toSorted((a, b) => a.distance - b.distance);
     for (const { who } of close) this.seen.add(who.id);
     const [first] = close;
-    if (!first || this.wishes.task) return [];
+    if (!first || this.wishes.shown({ x, z }, false)) return [];
     return [{ kind: 'wish', x: first.who.x, z: first.who.z, distance: first.distance }];
   }
 
   get forMap(): MapWishes {
-    const { task, waiting } = this.wishes;
+    const { waiting } = this.wishes;
+    const task = this.wishes.shown(this.body, false);
     return {
       friends: waiting.filter(({ id }) => this.seen.has(id)),
       active: task !== undefined,

@@ -705,6 +705,18 @@ export class Director {
     return reached > 0 && !solved ? this.goals.vine[reached] : undefined;
   }
 
+  /** Whether the player leads the vine over the roofs, also after a fall into the streets below. */
+  private get onVine(): boolean {
+    const blossom = this.nextBlossom;
+    const { x, z } = this.player.position;
+    return blossom !== undefined && Math.hypot(blossom.x - x, blossom.z - z) < 90;
+  }
+
+  /** The player is at a riddle or on the way of the vine, and needs its task on the screen. */
+  get busy(): boolean {
+    return this.puzzling || this.onVine;
+  }
+
   /** The sleeping site around a place. */
   private siteAt(x: number, z: number): (typeof SITES)[number] | undefined {
     return SITES.find(
@@ -728,8 +740,6 @@ export class Director {
     const { progress } = this;
     const { x, z } = this.player.position;
     const site = this.siteAt(x, z);
-    const blossom = this.nextBlossom;
-    const onVine = blossom && Math.hypot(blossom.x - x, blossom.z - z) < 40;
     return objective({
       walked: this.walked,
       seeds: progress.seeds.size,
@@ -742,7 +752,8 @@ export class Director {
       finale: progress.finale,
       riddles: this.gardens.crystals,
       crystals: progress.crystals,
-      site: site?.id ?? (onVine ? 'garden' : undefined),
+      site: site?.id ?? (this.onVine ? 'garden' : undefined),
+      blossoms: this.goals.vine.length - this.vine.reached,
       puzzled: this.puzzled,
       missing: this.wind.missing,
       nextStep: this.nextStep?.site === site?.id ? (this.nextStep?.text ?? '') : '',

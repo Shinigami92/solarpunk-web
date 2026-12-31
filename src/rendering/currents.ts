@@ -1,10 +1,12 @@
 import {
   attribute,
+  float,
   fract,
   mix,
   normalLocal,
   positionLocal,
   positionView,
+  sin,
   smoothstep,
   step,
   time,
@@ -199,10 +201,12 @@ export class Currents {
     const high = Math.max(max.y - min.y, 0.001);
     for (let i = 0; i < p.count; i++) {
       const y = p.getY(i) - min.y;
+      // In a flat surface, the pulses run outwards from its middle.
+      const out = Math.hypot(p.getX(i) - (min.x + max.x) / 2, p.getZ(i) - (min.z + max.z) / 2);
       this.vertex(
         [p.getX(i), p.getY(i), p.getZ(i)],
         [n.getX(i), n.getY(i), n.getZ(i)],
-        y,
+        high > 0.05 ? y : out,
         high > 0.05 ? y / high : 0,
         look,
       );
@@ -252,10 +256,18 @@ export class Currents {
     // Nothing shines in an empty line, so that it cannot be mistaken for a full one.
     material.roughnessNode = mix(0.9, wet ? 0.06 : 0.35, lit);
     material.colorNode = mix(vec3(0.01, 0.022, 0.026), tint.mul(wet ? 0.42 : 0.3), lit);
+    // Bright nets of light wander over still water.
+    const net = positionLocal.xz.mul(2.1);
+    const bent = sin(net.x.add(sin(net.y.mul(1.3).add(time.mul(0.7))).mul(1.3)))
+      .add(sin(net.y.mul(1.2).add(sin(net.x.mul(0.9).sub(time.mul(0.6))).mul(1.5))))
+      .abs();
+    const caustic = bent.mul(0.5).oneMinus().max(0).pow(5);
+    const calm = step(0.9, varying(normalLocal.y));
+    const water = mix(float(0.6), caustic.mul(0.75).add(0.24), calm);
     material.emissiveNode = tint
       .mul(lit)
       .mul(state.y)
-      .mul(pulse.mul(wet ? 0.5 : 1.7).add(wet ? 0.6 : 0.75))
+      .mul(pulse.mul(wet ? 0.4 : 1.7).add(wet ? water : 0.75))
       .mul(strength);
     // Ends that get thinner than a pixel would flicker.
     const airy = smoothstep(0.3, 0.5, streakAt(way.x)).mul(lit);

@@ -908,7 +908,7 @@ aside.letter {
   width: min(60rem, 92vw);
   text-align: left;
 }
-.cards__how {
+.screen .cards__how {
   margin: 0.5rem auto 0;
   max-width: 38rem;
   text-align: center;

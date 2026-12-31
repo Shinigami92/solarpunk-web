@@ -30,6 +30,7 @@ import { frog } from './study-animals.ts';
 import { reedmace } from './study-marsh.ts';
 import { vessel } from './pottery-things.ts';
 import { stoolAt } from './workshop-things.ts';
+import { wovenPlates } from './home-walls.ts';
 
 const MOSS: Vec3 = [0.3, 0.42, 0.26];
 const CLAY: Vec3 = [0.72, 0.4, 0.24];
@@ -318,6 +319,15 @@ export function wanda(room: Room): RoomPlan {
       },
     },
     houseplant(x1 - 0.5, z1 - 0.5, 1.4, CLAY),
+    wovenPlates(tx + 0.4, z1, -Math.PI / 2, [
+      [-0.1, 1.82, 0.36, [0.4, 0.2, 0.1]],
+      [0.62, 1.98, 0.25, [0.24, 0.36, 0.26]],
+      [0.56, 1.46, 0.2, [0.62, 0.26, 0.14]],
+      [-0.78, 1.98, 0.24, [0.62, 0.26, 0.14]],
+      [-0.72, 1.48, 0.21, [0.24, 0.36, 0.26]],
+      [-1.32, 1.74, 0.27, [0.4, 0.2, 0.1]],
+      [1.16, 1.7, 0.26, [0.4, 0.2, 0.1]],
+    ]),
     {
       x: x0 + 0.36,
       z: z1 - 0.38,

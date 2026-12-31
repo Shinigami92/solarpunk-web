@@ -246,6 +246,27 @@ describe('neighbours with a wish', () => {
     expect(log.at(-1)).toBe('granted landing true');
   });
 
+  it('steps back at riddles, and leaves the screen when nothing is urgent', () => {
+    const progress = new Progress(createGoals(plan));
+    const { wishes, person } = begin('emil', progress);
+    wishes.talk(person);
+    const far = { x: person.x + 300, z: person.z };
+    expect(wishes.shown(person, false)).toBe(wishes.task);
+    expect(wishes.shown(person, true)).toBeUndefined();
+    expect(wishes.shown(far, false)).toBeUndefined();
+    // With the picture in the bag, there is a way to go.
+    progress.cards.add('ducks');
+    expect(wishes.shown(far, false)).toBe(wishes.task);
+    expect(wishes.shown(far, true)).toBeUndefined();
+
+    // Soup gets cold, riddles do not.
+    const cook = WISHES.find(({ id }) => id === 'soup')!;
+    const soup = begin(cook.who);
+    soup.wishes.talk(soup.person);
+    expect(soup.wishes.task).toBeInstanceOf(Soup);
+    expect(soup.wishes.shown(soup.person, true)).toBe(soup.wishes.task);
+  });
+
   it('gives a seed for each wish, once, and remembers it', () => {
     const progress = new Progress(createGoals(plan));
     const { wishes, log, person } = begin('emil', progress);

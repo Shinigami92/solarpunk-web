@@ -249,7 +249,7 @@ export function emil(room: Room): RoomPlan {
     finish: {
       wall: paint('plaster', [0.78, 0.98, 1.12], 0.1),
       dado: { paint: paint('plaster', [0.26, 0.4, 0.54], 0.1), height: 0.95 },
-      floor: paint('beam', [1.05, 0.9, 0.66], 0.1),
+      floor: paint('beam', [0.86, 0.86, 0.78], 0.1),
       ceiling: paint('ceramic', [1.1, 1.08, 1.0], 0.06),
       beams: true,
       trim: paint('beam', [1.0, 0.84, 0.62], 0.12),

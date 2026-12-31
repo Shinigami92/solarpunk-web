@@ -39,6 +39,7 @@ import {
   seaChest,
   ship,
 } from './home-boats.ts';
+import { canalChart, ropeBaskets } from './home-walls.ts';
 
 const NAVY: Vec3 = [0.07, 0.17, 0.3];
 const FOAM: Vec3 = [0.86, 0.9, 0.88];
@@ -138,6 +139,9 @@ export function bram(room: Room): RoomPlan {
       breadBoard(d, rng, -0.25, 0, 0.12, 1.4);
     }),
     cupWall(tx, z1, -Math.PI / 2),
+    canalChart(x0 + 2.75, 1.72, z1, -Math.PI / 2),
+    ropeBaskets(x0 + 2.4, z1 - 0.32),
+    sconce(x0 + 2.75, 2.5, z1, -Math.PI / 2, 1.1),
     lamp(room, tx - 0.45, tz, 1.86, CORAL, 2, 0.21),
     lamp(room, tx + 0.5, tz, 1.86, CORAL, 2, 0.21),
     seat(tx - 0.62, tz - 0.62, Math.PI / 2, 'ladder', FOAM, SKY),
@@ -278,7 +282,7 @@ export function bram(room: Room): RoomPlan {
     finish: {
       wall: paint('plaster', [1.02, 1.08, 1.02], 0.1),
       dado: { paint: paint('timber', [0.62, 1.5, 2.3], 0.1), height: 0.95 },
-      floor: paint('timber', [1.5, 1.56, 1.5], 0.12),
+      floor: paint('timber', [1.36, 1.5, 1.56], 0.12),
       ceiling: paint('timber', [1.9, 2.5, 2.9], 0.1),
       beams: true,
       trim: paint('beam', [0.9, 0.78, 0.62], 0.12),

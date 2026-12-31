@@ -661,6 +661,21 @@ fn fcPool(uv: vec2f, pixel: vec2f, dir: vec3f, r: f32, day: f32, dusk: f32, awak
 }
 `);
 
+/** Strands of falling water, which get faster and whiter on their way down. */
+const FALL = wgsl(/* wgsl */ `
+fn fcFall(uv: vec2f, pixel: vec2f, own: f32, day: f32, dusk: f32, awake: f32, t: f32) -> vec3f {
+  let down = max(uv.y, 0.0);
+  let way = sqrt(down + 0.01) * 5.2 - t * 5.5 + own * 23.0;
+  let fine = smoothstep(0.02, 0.004, max(pixel.x, pixel.y));
+  let sway = 0.8 * sin(way * 0.9 + own * 40.0);
+  let broad = 0.5 + 0.5 * sin(way * 1.7 + 1.6 * sin(uv.x * 41.0 + sway));
+  let thin = 0.5 + 0.5 * sin(way * 4.6 + 2.2 * sin(uv.x * 97.0 - sway));
+  let white = clamp(0.12 + 0.42 * broad * broad + 0.34 * thin * thin * fine + 0.5 * down * down, 0.0, 1.0);
+  let lit = day * 0.52 + dusk * (0.10 + 0.30 * awake);
+  return mix(vec3f(0.24, 0.50, 0.52), vec3f(0.90, 0.97, 0.95), white) * lit;
+}
+`);
+
 type Args = [
   uv: import('three/webgpu').Node<'vec2'>,
   pixel: import('three/webgpu').Node<'vec2'>,
@@ -675,7 +690,8 @@ type Args = [
  * A single window. Its uv starts at 0 in the lower left corner of the pane. Curtains hang at
  * both ends of bays of 1.25 m. A seed from 2 marks panes that reach down to the floor, a seed
  * from 4 shops and a seed from 6 shops above a low sill. From 8 on it is no window but the water
- * of a round pool, and the rest of the seed is its radius in metres.
+ * of a round pool, and the rest of the seed is its radius in metres. From 60 on it is water that
+ * falls, with metres across and downwards as uv.
  *
  * Result: light from inside with the reflection on the pane, and in w how much of the view a
  * curtain covers.
@@ -683,6 +699,7 @@ type Args = [
 export const windowRoom = wgslFn<[...Args, time: import('three/webgpu').Node<'float'>]>(
   /* wgsl */ `
 fn windowRoom(uv: vec2f, pixel: vec2f, dir: vec3f, mark: f32, day: f32, dusk: f32, awake: f32, time: f32) -> vec4f {
+  if (mark >= 60.0) { return vec4f(fcFall(uv, pixel, mark - 60.0, day, dusk, awake, time), 0.0); }
   if (mark >= 8.0) { return vec4f(fcPool(uv, pixel, dir, mark - 8.0, day, dusk, awake, time), 0.0); }
   let kind = floor(mark * 0.5);
   let seed = mark - kind * 2.0;
@@ -756,7 +773,7 @@ fn windowRoom(uv: vec2f, pixel: vec2f, dir: vec3f, mark: f32, day: f32, dusk: f3
   }
   return vec4f(view, cover);
 }`,
-  [HELPERS, SHOP, POOL],
+  [HELPERS, SHOP, POOL, FALL],
 );
 
 /** Large leaves close behind greenhouse glass, with haze where the panes are steamed up. */

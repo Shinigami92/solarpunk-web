@@ -193,11 +193,25 @@ export function terrarium(x: number, z: number, turn: number, half: number): Pie
         for (const a of [-1, 1]) rod(d, [a * deep, y, -half], [a * deep, y, half], 0.009, 5);
         for (const b of [-1, 1]) rod(d, [-deep, y, b * half], [deep, y, b * half], 0.009, 5);
       }
-      d.use('earth', [0.62, 0.86, 0.4], 0.3, 0.3);
-      d.grid(5, 12, false, (i, j, p) => {
-        const [a, b] = [(i / 5 - 0.5) * 2 * (deep - 0.012), (0.5 - j / 12) * 2 * (half - 0.012)];
-        p.set([a, low + 0.07 + 0.035 * Math.sin(b * 6 + 1) - a * 0.1, -b, a, b]);
-      });
+      // Soil that rises towards the back, half covered with moss
+      const ground = (a: number, b: number): number =>
+        low + 0.062 + (deep - a) * (0.13 + 0.05 * Math.sin(b * 6 + 1) + 0.03 * Math.sin(b * 15));
+      d.use('earth', [0.66, 0.5, 0.36], 0.3, 0.3);
+      d.grid(
+        7,
+        24,
+        false,
+        (i, j, p) => {
+          const a = (i / 7 - 0.5) * 2 * (deep - 0.008);
+          const b = (j / 24 - 0.5) * 2 * (half - 0.01);
+          // Rows run against z, so that the soil can be seen from above.
+          p.set([a, ground(a, -b), -b, a, b]);
+        },
+        (i, j) =>
+          Math.sin(i * 1.3 + j * 0.5) + Math.sin(j * 0.9) > 0.35
+            ? [0.42, 0.66, 0.22]
+            : [0.6, 0.46, 0.33],
+      );
       matt(d, [0.28, 0.2, 0.13]);
       d.quad(
         [deep - 0.008, low + 0.004, half - 0.01],
@@ -225,17 +239,20 @@ export function terrarium(x: number, z: number, turn: number, half: number): Pie
           (t) => 0.012 - 0.006 * t,
           5,
         );
-        for (let k = 0; k < 24; k++) {
-          const b = rng.range(-half + 0.05, half - 0.05);
-          matt(d, shade([0.26, 0.42, 0.14], rng.range(0.8, 1.35)));
-          orb(d, rng.range(-deep + 0.05, deep - 0.05), low + 0.085, b, rng.range(0.022, 0.05), {
-            sides: 6,
-            rows: 4,
+        for (let k = 0; k < 15; k++) {
+          const [a, b] = [
+            rng.range(-deep + 0.06, deep - 0.06),
+            rng.range(-half + 0.06, half - 0.06),
+          ];
+          matt(d, shade(k % 5 ? [0.2, 0.36, 0.09] : [0.5, 0.48, 0.44], rng.range(0.85, 1.25)));
+          orb(d, a, ground(a, b) + 0.006, b, rng.range(0.022, 0.048), {
+            sides: 9,
+            rows: 5,
             tall: 0.6,
           });
         }
-        fern(d.at(-0.13, low + 0.08, -half * 0.62, 0), rng, 0.46);
-        fern(d.at(-0.12, low + 0.08, half * 0.36, 1), rng, 0.4);
+        fern(d.at(-0.13, ground(-0.13, -half * 0.62) - 0.01, -half * 0.62, 0), rng, 0.46);
+        fern(d.at(-0.12, ground(-0.12, half * 0.36) - 0.01, half * 0.36, 1), rng, 0.4);
         // Grass along the back
         for (let k = 0; k < 26; k++) {
           const b = rng.range(-half + 0.06, half - 0.06);
@@ -254,18 +271,18 @@ export function terrarium(x: number, z: number, turn: number, half: number): Pie
         }
         for (const [k, [a, y, b, spin]] of (
           [
-            [0.16, 0.105, 0.1, 1.2],
-            [0.12, 0.1, -half * 0.45, 2.6],
-            [0.17, 0.1, half * 0.66, -0.7],
-            [0.0, 0.225, -half * 0.2, 1.5],
+            [0.16, 0, 0.1, 1.2],
+            [0.12, 0, -half * 0.45, 2.6],
+            [0.17, 0, half * 0.66, -0.7],
+            [0.0, 0.15, -half * 0.2, 1.5],
           ] as const
         ).entries())
-          bug(tilted(d.at(a, low + y, b, spin), 0.085), BUGS[k]!, 0);
+          bug(tilted(d.at(a, y ? low + 0.225 : ground(a, b) + 0.002, b, spin), 0.085), BUGS[k]!, 0);
         matt(d, CORAL);
         turned(
           d,
           0.05,
-          low + 0.095,
+          ground(0.05, half * 0.32) + 0.002,
           half * 0.32,
           [
             [0.026, 0],
@@ -292,6 +309,7 @@ export function terrarium(x: number, z: number, turn: number, half: number): Pie
       // Its roof stands open a little. They are free to go.
       brass(d);
       posed(d, [-deep, high + 0.01, 0], unit([0.95, 0.32, 0]), unit([-0.32, 0.95, 0]), (o) => {
+        brass(o);
         for (const b of [-half, half]) rod(o, [0, 0, b], [deep * 2, 0, b], 0.008, 5);
         rod(o, [deep * 2, 0, -half], [deep * 2, 0, half], 0.008, 5);
       });
@@ -318,8 +336,8 @@ export function bugCages(d: Draft, rng: Random, count: number, step = 0.17): voi
     brass(d);
     d.tube(hoop(0, 0.004, b, r, 14), 0.004, 4);
     d.tube(hoop(0, 0.115, b, r, 14), 0.0035, 4);
-    for (let i = 0; i < 9; i++) {
-      const [c, q] = [Math.cos((i / 9) * TAU) * r, b + Math.sin((i / 9) * TAU) * r];
+    for (let i = 0; i < 7; i++) {
+      const [c, q] = [Math.cos((i / 7) * TAU) * r, b + Math.sin((i / 7) * TAU) * r];
       rod(d, [c, 0.004, q], [c, 0.117, q], 0.0014, 3);
     }
     glaze(d, [CORAL, SUN, TEAL, SKY][k % 4]!);

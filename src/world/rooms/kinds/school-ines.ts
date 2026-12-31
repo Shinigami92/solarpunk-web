@@ -378,7 +378,7 @@ export function ines(room: Room): RoomPlan {
     {
       x: 0,
       z: 0,
-      draw: (d, rng) =>
+      draw(d, rng) {
         drawingLine(
           d,
           rng,
@@ -386,7 +386,24 @@ export function ines(room: Room): RoomPlan {
           [x0 + 0.1, 2.76, door.z + 1.35],
           ['rainbow', 'house', 'boat', 'tree', 'hero'],
           0.26,
-        ),
+        );
+        drawingLine(
+          d,
+          rng,
+          [x1 - 3.75, 2.3, z1 - 0.07],
+          [sx + 1.65, 2.3, z1 - 0.07],
+          ['beetle', 'flowers', 'kite', 'duck'],
+          0.4,
+        );
+        drawingLine(
+          d,
+          rng,
+          [ex - 1.35, 2.25, z0 + 0.07],
+          [ex + 0.8, 2.25, z0 + 0.07],
+          ['cat', 'boat', 'family'],
+          0.36,
+        );
+      },
     },
   );
 

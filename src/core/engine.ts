@@ -28,7 +28,14 @@ import { Roots } from '../gameplay/roots.ts';
 import { Gaze } from '../player/gaze.ts';
 import { POST } from '../gameplay/riddles.ts';
 import { arrivalAt } from '../gameplay/travel.ts';
-import { motifIn, MOTIFS, type Motif, type Place, type Subjects } from '../gameplay/postcards.ts';
+import {
+  motifIn,
+  MOTIFS,
+  type Motif,
+  type MotifId,
+  type Place,
+  type Subjects,
+} from '../gameplay/postcards.ts';
 import { Album } from './album.ts';
 import type { ShipPose } from '../world/life/airline.ts';
 import type { Courier } from '../world/life/couriers.ts';
@@ -507,8 +514,8 @@ export async function createGame(
       sound.audio.bloomFull();
       const { x, y, z } = player.position;
       motion.spark(x, y + 1.2, z, 0xffd27a, 1.6);
-      if (gear === 'bicycle') toast('A bicycle for you', 'A thankful neighbour lends you theirs.');
-      else toast('Your wing', 'It has waited up here for somebody who dares.');
+      // The next lesson tells whose bicycle it is.
+      if (gear === 'glider') toast('Your wing', 'It has waited up here for somebody who dares.');
     },
     lift: () => sound.audio.tramBell(),
     letter: (letter) => letters.push({ letter, wait: LETTER_WAIT }),
@@ -1079,7 +1086,7 @@ export async function createGame(
     !cistern.inside &&
     !harbour.away &&
     !roots.inside &&
-    !wishes.task &&
+    !wishes.shown(player.position, false) &&
     !director.puzzling;
 
   /** Somebody the player could talk to now. */
@@ -1276,18 +1283,24 @@ export async function createGame(
   let lookIn = 0;
   let seenFor = 0;
   let tipIn = 45;
+  const suggested = new Set<MotifId>();
   /** Looks for motifs a few times per second, and now and then tells players without a camera. */
   const watchMotifs = (delta: number): void => {
     tipIn -= delta;
     if ((lookIn -= delta) > 0) return;
     lookIn = 0.25;
     const next =
-      photo.on || (tipIn <= 0 && lessonsOver() && !cinema.running) ? findMotif() : undefined;
+      photo.on || (tipIn <= 0 && lessonsOver() && !cinema.running && !director.busy)
+        ? findMotif()
+        : undefined;
     seenFor = next && next === motif ? seenFor + 0.25 : 0;
     motif = next;
     if (photo.on || !motif || director.progress.cards.has(motif.id) || seenFor < 0.75) return;
+    // Once is enough for each motif. Whoever didn't want it then doesn't want to hear it again.
+    if (suggested.has(motif.id)) return;
+    suggested.add(motif.id);
     tipIn = 200;
-    toast(`A good motif: ${motif.title}`, `${motif.hint}. Press P and take a postcard.`);
+    toast(`A good motif: ${motif.title}`, 'Press P for photo mode and take a postcard.');
   };
   const takeCard = (): void => {
     const { cards } = director.progress;
@@ -1358,7 +1371,8 @@ export async function createGame(
     const { lessons } = director;
     /** Below the ground or out at sea, nothing of the city matters. */
     const apart = cistern.inside || harbour.inside || roots.inside;
-    const wish = apart || !lessons.finished ? undefined : wishes.task;
+    const wish =
+      apart || !lessons.finished ? undefined : wishes.shown(player.position, director.busy);
     const call = apart || wish ? undefined : harbour.invitation;
     const own = apart || wish || !lessons.finished ? undefined : mark;
     if (own && Math.hypot(own.x - player.position.x, own.z - player.position.z) < 9) {
@@ -1933,7 +1947,7 @@ export async function createGame(
       target && 'site' in target && target.site === 'riddle' ? target.id : '',
     );
     // The column of light helps where no street leads to the goal.
-    const { task } = wishes;
+    const task = wishes.shown(player.position, director.busy);
     const guided = !lessonsOver() || task || director.objective?.goal === 'blossom';
     beacon.update(
       running ? delta / 1000 : 0,
@@ -2045,7 +2059,15 @@ export async function createGame(
     void sound.audio.unlock();
     sound.audio.resume();
   };
-  input.onPause = () => pause();
+  let leftPhoto = -Infinity;
+  input.onPause = () => {
+    // Escape leaves photo mode first. Some browsers report the key and the lost mouse separately.
+    const now = performance.now();
+    if (photo.on) {
+      closePhoto();
+      leftPhoto = now;
+    } else if (now - leftPhoto > 200) pause();
+  };
   input.onSkills = () => {
     // The gamepad has another use for the same button there.
     if (!photo.on && !cinema.running) events.emit('skills', undefined);

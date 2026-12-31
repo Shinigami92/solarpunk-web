@@ -463,7 +463,8 @@ export class SiteView {
     BASINS.forEach(([x, z], i) => {
       flow.shape(
         `b${i}`,
-        new RingGeometry(0.01, 2.93, 56, 5).rotateX(-Math.PI / 2).translate(x, LIFT + 0.6, z),
+        // Just below the rim, see `around` in `sites/water.ts`.
+        new RingGeometry(0.01, 3.11, 56, 5).rotateX(-Math.PI / 2).translate(x, LIFT + 0.27, z),
         WATER,
       );
       // Jets rise around the column and fall back into the basin.
@@ -475,7 +476,7 @@ export class SiteView {
           `b${i}`,
           Array.from({ length: 13 }, (_, j): Vec3 => {
             const t = j / 12;
-            const up = 0.62 + 4 * high * t * (1 - t) - 0.04 * t;
+            const up = 0.62 + 4 * high * t * (1 - t) - 0.36 * t;
             const out = 0.98 + far * t;
             return [x + Math.cos(angle) * out, LIFT + up, z + Math.sin(angle) * out];
           }),

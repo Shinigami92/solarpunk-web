@@ -368,7 +368,7 @@ export function ada(room: Room): RoomPlan {
     finish: {
       wall: paint('plaster', [1.16, 0.94, 0.58], 0.1),
       dado: { paint: paint('timber', [1.3, 1.95, 1.75], 0.1), height: 0.95 },
-      floor: paint('timber', [1.55, 1.42, 1.08], 0.1),
+      floor: paint('timber', [1.42, 1.44, 1.3], 0.1),
       ceiling: paint('plaster', [1.08, 1.05, 0.98], 0.1),
       beams: true,
       trim: paint('beam', [0.98, 0.84, 0.66], 0.12),

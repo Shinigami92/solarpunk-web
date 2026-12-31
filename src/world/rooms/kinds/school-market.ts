@@ -400,7 +400,7 @@ export function paperPiano(d: Draft, half: number): void {
   matt(d, [0.97, 0.95, 0.88]);
   slab(d, 0, 0, 0, deep + 0.02, 0.002, half, 0, flat);
   const n = Math.round((half * 2) / 0.052);
-  const b = lying(0, 0.0024, 0, -Math.PI / 2);
+  const b = lying(0, 0.0024, 0, 0);
   matt(d, INK);
   const lines: Vec2[][] = [
     [

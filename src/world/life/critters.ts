@@ -187,16 +187,17 @@ export class Ducks {
       }
     }
     this.families = Array.from({ length: Math.round(5 * amount) }, (_, i) => {
-      const young = i % 2 === 0 ? rng.int(3, 5) : 0;
-      const old = young ? 1 : rng.int(2, 3);
+      // All of them have young ones, because Emil waits for a picture of those.
+      const young = rng.int(3, 5);
+      const old = i % 2 === 0 ? 1 : 2;
       return {
         pond: undefined,
         time: rng.range(0, 50),
         pace: rng.range(0.85, 1.15),
         flee: 0,
         members: Array.from({ length: old + young }, (__, k) => ({
-          critter: critter(k >= old ? 2 : young ? 1 : k % 2),
-          along: k < old ? -k * 0.75 : -0.5 - (k - old) * 0.27,
+          critter: critter(k >= old ? 2 : old === 1 ? 1 : k % 2),
+          along: k < old ? -k * 0.75 : 0.25 - old * 0.75 - (k - old) * 0.27,
           aside: k < old ? (k % 2) * 0.5 - 0.25 : ((k % 2) - 0.5) * 0.18,
           phase: rng.range(0, 6),
         })),

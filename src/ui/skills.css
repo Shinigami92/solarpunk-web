@@ -418,6 +418,11 @@
   flex-direction: column;
   gap: 0.8rem;
   min-height: 0;
+}
+/* Only the list scrolls on low screens, so that the way back is always in view. */
+.tree-sources {
+  flex: 0 1 auto;
+  min-height: 5rem;
   overflow: hidden auto;
   scrollbar-width: thin;
 }
@@ -537,6 +542,7 @@
   opacity: 0.8;
 }
 .tree-info footer {
+  flex: none;
   margin-top: auto;
 }
 
@@ -727,7 +733,7 @@
   .tree {
     width: 100%;
   }
-  .tree-info {
+  .tree-sources {
     overflow: visible;
   }
 }

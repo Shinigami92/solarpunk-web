@@ -83,7 +83,7 @@ export function sourcesOf(deeds: Deeds): CrystalSource[] {
   return [
     {
       id: 'gardens',
-      title: 'Gardens of light',
+      title: 'Light gardens',
       text: `The first ${MAIN_LEVELS} riddles in each of the three gardens.`,
       got: riddles,
       of: LIGHT_GARDENS.length * MAIN_LEVELS,

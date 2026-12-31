@@ -19,7 +19,7 @@ export class Card implements Task {
   get text(): string {
     return this.ready
       ? 'You have a postcard of the ducks. Bring it to Emil.'
-      : 'The ducks swim on the canals and on the river with their young ones. Press P and take a postcard of them.';
+      : 'Ducks swim on the canals and on the river, the young ones behind. Press P and take a postcard of a family. There is no hurry.';
   }
 
   get goal(): Spot | undefined {

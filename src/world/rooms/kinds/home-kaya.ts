@@ -44,6 +44,7 @@ import { tiles } from './pottery-things.ts';
 import { clay, monstera, trailing } from './seeds-plants.ts';
 import { radio } from './workshop-goods.ts';
 import { mug } from './workshop-things.ts';
+import { wallPots } from './home-walls.ts';
 
 const NIGHT: Vec3 = [0.12, 0.26, 0.34];
 const OCHRE: Vec3 = [0.86, 0.56, 0.16];
@@ -156,6 +157,12 @@ export function kaya(room: Room): RoomPlan {
   add(
     houseplant(x1 - 0.55, z1 - 0.5, 1.6, CORAL),
     houseplant(x1 - 1.35, z1 - 0.42, 1.1, SUN),
+    wallPots(x1 - 2.75, z1, -Math.PI / 2, [
+      [-0.62, 1.9, 0.75, CREAM],
+      [-0.2, 1.45, 0.6, TEAL],
+      [0.22, 2.05, 0.95, CORAL],
+      [0.64, 1.6, 0.55, SUN],
+    ]),
     {
       x: x1 - 0.5,
       z: corner + 0.1,
@@ -290,8 +297,8 @@ export function kaya(room: Room): RoomPlan {
 
   return {
     finish: {
-      wall: paint('plaster', [1.12, 0.82, 0.46], 0.1),
-      floor: paint('beam', [1.3, 1.22, 1.02], 0.1),
+      wall: paint('plaster', [1.12, 0.88, 0.56], 0.1),
+      floor: paint('beam', [1.12, 1.2, 1.2], 0.1),
       ceiling: paint('ceramic', [1.35, 1.35, 1.3], 0.03),
       beams: false,
       trim: paint('beam', [1.0, 0.86, 0.68], 0.1),

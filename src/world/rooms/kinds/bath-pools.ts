@@ -4,7 +4,6 @@ import { face, TAU, type Profile } from '../../street/shapes.ts';
 import type { Vec3 } from '../../surface.ts';
 import type { Draft } from '../../towers/draft.ts';
 import type { Piece } from '../room.ts';
-import { ribbon } from './study-marsh.ts';
 
 /** Pools of any outline: their rims, their tiles, the water in them and how it falls. */
 
@@ -221,7 +220,6 @@ export function squarePool(hx: number, hz: number, wide: number, top = RIM): Box
   ];
 }
 
-const DEEP: Vec3 = [0.3, 0.56, 0.6];
 const PALE: Vec3 = [0.86, 0.95, 0.95];
 
 /**
@@ -234,7 +232,7 @@ export function overflow(
   [x, y, z]: Vec3,
   half: number,
   low: number,
-  { reach = 0.1, strands = Math.round(half * 34), tint = PALE, deep = DEEP } = {},
+  { reach = 0.1, strands = Math.round(half * 34) } = {},
 ): void {
   const pitch = (half * 2) / strands;
   for (let k = 0; k < strands; k++) {
@@ -245,20 +243,26 @@ export function overflow(
     const drop = y - low;
     const wide = pitch * rng.range(0.32, 0.62);
     const sway = rng.range(-0.012, 0.012);
-    ribbon(
-      d,
-      [0, 0.12, 0.3, 0.62, 1].map((t, j): Vec3 => [
-        x + (j === 0 ? -0.05 : out * Math.sqrt(t)),
-        y + 0.004 - (j === 0 ? 0 : drop * t ** 1.35 * long + 0.004 * (k % 2)),
-        b + sway * t,
-      ]),
-      [0, 0, 1],
-      (t) => wide * (1 - 0.35 * t),
-      (t) => {
-        const f = Math.min(1, light * 0.75 + (t > 0.7 ? 0.35 : 0));
-        return [0, 1, 2].map((i) => deep[i]! + (tint[i]! - deep[i]!) * f) as unknown as Vec3;
-      },
-    );
+    const at = [0, 0.12, 0.3, 0.62, 1];
+    const bright = 0.75 + 0.25 * light;
+    // The material lets it run down, see `fcFall`. Two strands never look the same.
+    d.use('window', [1, 1, 1], 0, 60 + light, 0.5);
+    for (const way of [1, -1])
+      d.grid(
+        1,
+        at.length - 1,
+        false,
+        (i, j, p) => {
+          const t = at[j]!;
+          const across = wide * (1 - 0.35 * t) * (i * 2 - 1) * way;
+          p[0] = x + (j === 0 ? -0.05 : out * Math.sqrt(t));
+          p[1] = y + 0.004 - (j === 0 ? 0 : drop * t ** 1.35 * long + 0.004 * (k % 2));
+          p[2] = b + sway * t + across;
+          p[3] = k * pitch + across;
+          p[4] = drop * t;
+        },
+        () => [bright, bright, bright],
+      );
   }
 }
 

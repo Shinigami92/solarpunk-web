@@ -6,6 +6,8 @@ const spot = new Vector3();
 const LIMIT = 0.86;
 /** The lower edge belongs to the lessons and the seeds, so marks for places behind stay above. */
 const LOW = 0.54;
+/** And the upper edge belongs to the compass. */
+const HIGH = 0.72;
 
 /** Where a place appears on the screen. Places outside of the picture end up at its edge. */
 export function goalMark(
@@ -25,9 +27,9 @@ export function goalMark(
     x = -x;
     y = -Math.abs(y);
   }
-  const visible = !behind && Math.max(Math.abs(x), Math.abs(y)) <= LIMIT;
+  const visible = !behind && Math.abs(x) <= LIMIT && y >= -LIMIT && y <= HIGH;
   if (!visible) {
-    const out = Math.max(Math.abs(x) / LIMIT, Math.abs(y) / (y < 0 ? LOW : LIMIT));
+    const out = Math.max(Math.abs(x) / LIMIT, Math.abs(y) / (y < 0 ? LOW : HIGH));
     const scale = behind && out < 1 ? 1 / Math.max(out, 0.05) : 1 / out;
     x *= scale;
     y *= scale;

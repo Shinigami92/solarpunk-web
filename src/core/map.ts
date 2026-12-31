@@ -218,10 +218,32 @@ function drawCity(
     context.restore();
   }
 
+  const { goals, progress, player, goal: next } = director.forMap();
+  // A quarter may look awake before a single flower blooms in it, so the numbers say what they count.
+  const quarters = DISTRICTS.map(({ name, id, x, z, reach }) => {
+    const own = goals.hearts.filter(({ district }) => district === id);
+    const woken = own.filter((heart) => progress.hearts.has(heart.id)).length;
+    const y = atZ(z) - reach * scale * 0.42;
+    return { text: `${name} · ${woken} of ${own.length} flowers`, x: atX(x), y };
+  });
+  // Places with a riddle have a smaller name below their sign.
+  const places = [
+    ...SITES.map(({ id, x, z }) => ({ text: siteName(id), x, z, done: progress.sites.has(id) })),
+    ...director.gardens.list.map(({ spec, done }) => ({ ...spec, text: spec.name, done })),
+  ].map(({ text, x, z, done }) => ({ text, x: atX(x), y: atZ(z) + 22 * unit, done }));
+
   if (view.zoom > 1.9) {
     writeStreets(context, size, streets, view);
     context.save();
-    context.font = `600 ${9.5 * unit}px 'Avenir Next', 'Century Gothic', 'Segoe UI', sans-serif`;
+    const area = (text: string, x: number, y: number, tall: number): number[] => {
+      context.font = `600 ${tall}px 'Avenir Next', 'Century Gothic', 'Segoe UI', sans-serif`;
+      const half = context.measureText(text).width / 2;
+      return [x - half, y - tall * 0.8, x + half, y + tall * 0.25];
+    };
+    const taken = [
+      ...quarters.map(({ text, x, y }) => area(text, x, y, 15 * unit)),
+      ...places.map(({ text, x, y }) => area(text, x, y, 11.5 * unit)),
+    ];
     context.textAlign = 'center';
     context.lineJoin = 'round';
     context.lineWidth = 3 * unit;
@@ -232,14 +254,27 @@ function drawCity(
       const lobby = lobbyOf(lot);
       const name = room ? ROOM_NAMES[room] : lobby && LOBBY_NAMES[lobby];
       if (!name) continue;
-      const y = atZ(z) + (Math.min(depth, width) / 2) * scale + 9 * unit;
-      context.strokeText(name, atX(x), y);
-      context.fillText(name, atX(x), y);
+      // Below the house or above it, wherever no other name stands.
+      const away = (Math.min(depth, width) / 2) * scale;
+      for (const y of [atZ(z) + away + 9 * unit, atZ(z) - away - 3 * unit]) {
+        const own = area(name, atX(x), y, 9.5 * unit);
+        const covers = taken.some(
+          (other) =>
+            own[0]! < other[2]! &&
+            other[0]! < own[2]! &&
+            own[1]! < other[3]! &&
+            other[1]! < own[3]!,
+        );
+        if (covers) continue;
+        taken.push(own);
+        context.strokeText(name, atX(x), y);
+        context.fillText(name, atX(x), y);
+        break;
+      }
     }
     context.restore();
   }
 
-  const { goals, progress, player, goal: next } = director.forMap();
   const goal = wishes.active ? wishes.goal : next;
   if (showWay) {
     context.lineCap = context.lineJoin = 'round';
@@ -343,24 +378,17 @@ function drawCity(
   context.lineJoin = 'round';
   context.strokeStyle = 'rgb(9 24 26 / 80%)';
   context.fillStyle = '#fffdf6';
-  for (const { name, id, x, z, reach } of DISTRICTS) {
-    context.font = `600 ${15 * unit}px 'Avenir Next', 'Century Gothic', 'Segoe UI', sans-serif`;
-    const label = `${name} ${Math.round(progress.bloom(id) * 100)} %`;
-    const y = atZ(z) - reach * scale * 0.42;
-    context.strokeText(label, atX(x), y);
-    context.fillText(label, atX(x), y);
+  context.font = `600 ${15 * unit}px 'Avenir Next', 'Century Gothic', 'Segoe UI', sans-serif`;
+  for (const { text, x, y } of quarters) {
+    context.strokeText(text, x, y);
+    context.fillText(text, x, y);
   }
-  // Places with a riddle have a smaller name below their sign.
   context.font = `600 ${11.5 * unit}px 'Avenir Next', 'Century Gothic', 'Segoe UI', sans-serif`;
   context.lineWidth = 3 * unit;
-  const named = [
-    ...SITES.map(({ id, x, z }) => ({ name: siteName(id), x, z, done: progress.sites.has(id) })),
-    ...director.gardens.list.map(({ spec, done }) => ({ ...spec, done })),
-  ];
-  for (const { name, x, z, done } of named) {
+  for (const { text, x, y, done } of places) {
     context.fillStyle = done ? '#b6f2d6' : '#ffe3ad';
-    context.strokeText(name, atX(x), atZ(z) + 22 * unit);
-    context.fillText(name, atX(x), atZ(z) + 22 * unit);
+    context.strokeText(text, x, y);
+    context.fillText(text, x, y);
   }
 
   if (goal) {

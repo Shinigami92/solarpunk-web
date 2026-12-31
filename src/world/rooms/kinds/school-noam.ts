@@ -272,8 +272,8 @@ export function noam(room: Room): RoomPlan {
     finish: {
       wall: paint('plaster', [0.98, 1.12, 1.0], 0.08),
       dado: { paint: paint('plaster', [0.3, 0.56, 0.52], 0.08), height: 0.7 },
-      floor: paint('beam', [1.3, 1.2, 0.98], 0.1),
-      ceiling: paint('plaster', [0.24, 0.66, 1.7], 0.01),
+      floor: paint('beam', [1.14, 1.2, 1.16], 0.1),
+      ceiling: paint('plaster', [0.26, 0.62, 1.4], 0.01),
       beams: false,
       trim: paint('beam', [1.0, 0.86, 0.66], 0.1),
     },

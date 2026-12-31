@@ -14,6 +14,8 @@ export interface GuideState {
   finale: boolean;
   /** Site whose place the player is on, if it still waits. */
   site: SiteId | undefined;
+  /** Buds of the great vine that are still closed. */
+  blossoms: number;
   /** How much help a riddle gives, after the player has tried it for a while without success. */
   puzzled: { solar: number; wind: number; water: number; tram: number };
   /** Light crystals that were earned, and those that can be spent. */
@@ -51,7 +53,7 @@ const PUZZLES: Record<SiteId, Objective> = {
   },
   garden: {
     title: 'Rooftop garden',
-    text: 'Climb the stairs of the great vine and lead it across the roofs, from blossom to blossom.',
+    text: 'Climb the stairs of the great vine and lead it across the roofs, from bud to bud.',
   },
   water: {
     title: 'Water channel',
@@ -122,7 +124,12 @@ export function objective(state: GuideState): Objective | undefined {
   }
   const thought =
     site === undefined || site === 'garden' ? undefined : THOUGHTS[site][puzzled[site] - 1];
-  const steps = site === 'wind' ? ` ${stepsOf(state.missing)}` : '';
+  const steps =
+    site === 'wind'
+      ? ` ${stepsOf(state.missing)}`
+      : site === 'garden'
+        ? ` ${state.blossoms === 1 ? 'One bud is' : `${state.blossoms} buds are`} still closed.`
+        : '';
   if (thought) return { ...thought, text: thought.text + steps, stays: true, help: true };
   if (state.site) {
     const { title, text } = PUZZLES[state.site];
@@ -195,8 +202,8 @@ export function objective(state: GuideState): Objective | undefined {
   }
   if (state.riddles === 0 && state.sites.size < 3) {
     return {
-      title: 'Riddles of light',
-      text: 'Three light gardens wait in the city, blue on the map. Each solved riddle gives you a crystal.',
+      title: 'The light gardens',
+      text: 'Three of them wait in the city, blue on the map. Each solved riddle gives you a crystal.',
       goal: 'riddle',
     };
   }
