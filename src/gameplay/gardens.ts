@@ -127,7 +127,7 @@ export const LIGHT_LEVELS: readonly LightGarden[] = [
         ]),
       },
       {
-        hint: 'Too much light is as wrong as too little. Keep red away from the blue one and bring them together only once.',
+        hint: 'Too much light is as wrong as too little. Two flowers want red alone. Red and blue meet only at the third one.',
         ...parse([
           String.raw`.  .  *R /  *R .  .`,
           String.raw`/  .  .  .  x\ \  .`,

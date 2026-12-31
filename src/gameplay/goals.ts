@@ -8,6 +8,7 @@ import { measureRoom, type Room } from '../world/rooms/room.ts';
 import { SpatialHash } from '../world/plan/raster.ts';
 import { CLEARINGS, districtAt } from '../world/plan/streets.ts';
 import { Random } from '../world/random.ts';
+import { roofDecks, type RoofDeck } from './roof-decks.ts';
 import { terracePlaces } from './towers.ts';
 
 const SEED = 6021;
@@ -59,6 +60,8 @@ export interface Goals {
   trellises: Trellis[];
   /** Blossoms on the roofs around the garden site, in the order of the vine. */
   vine: { x: number; y: number; z: number }[];
+  /** Decks between these roofs. */
+  decks: RoofDeck[];
 }
 
 interface Spot {
@@ -286,7 +289,8 @@ export function createGoals(plan: CityPlan): Goals {
     return { x, z, bottom, top: lot.y + lotHeight(lot.floors), facing: lot.facing };
   });
   const vine = vineLots.map((lot) => ({ x: lot.x, y: lot.y + lotHeight(lot.floors), z: lot.z }));
-  return { seeds, hearts, trellises, vine };
+  const decks = roofDecks(vineLots, (lot) => lot.y + lotHeight(lot.floors));
+  return { seeds, hearts, trellises, vine, decks };
 }
 
 /** A chain of neighbouring roofs near the garden site that can be walked, jumped and climbed. */

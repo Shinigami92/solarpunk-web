@@ -96,7 +96,9 @@ function paintMap(context: CanvasRenderingContext2D, cell: Cell, line: readonly 
     if (last) {
       context.translate(-22, 48);
     }
-    write(context, name, 0, 0, last ? 190 : 330, 34);
+    // They end before the frame of the plate.
+    const room = ((1 - t) * width - 44) / Math.cos(0.72);
+    write(context, name, 0, 0, last ? 190 : Math.min(330, room), 34);
     context.restore();
   });
   context.restore();

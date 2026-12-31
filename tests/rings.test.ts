@@ -133,6 +133,7 @@ describe('guide', () => {
     puzzled: { solar: 0, wind: 0, water: 0, tram: 0 },
     site: undefined,
     blossoms: 5,
+    climbed: true,
     missing: [0, 0, 0],
     nextStep: '',
   };

@@ -191,6 +191,8 @@ export class Wishes {
     if (known && !wish.again) return wish.later;
     const task = this.begin(wish.id, who);
     if (!task) return known ? wish.later : wish.ask;
+    if (active)
+      this.events.say(`${this.of(active.who).name} can wait`, 'Come back whenever you like.');
     this.active = wish;
     this.task = task;
     this.rounds++;

@@ -51,6 +51,8 @@ export interface Task {
   /** The key was pressed. Returns whether that was meant for this wish. */
   use?(): boolean;
   help?(body: Body): void;
+  /** Help makes no sense at the moment. */
+  readonly silent?: boolean;
 }
 
 export const far = (a: { x: number; z: number }, b: { x: number; z: number }): number =>

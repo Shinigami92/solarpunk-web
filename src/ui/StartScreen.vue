@@ -4,7 +4,7 @@ import FullscreenButton from './FullscreenButton.vue';
 import RepoLink from './RepoLink.vue';
 import SeedMark from './SeedMark.vue';
 
-defineProps<{ saved: boolean }>();
+defineProps<{ saved: boolean; awake: boolean }>();
 defineEmits<{ start: [] }>();
 </script>
 
@@ -13,7 +13,10 @@ defineEmits<{ start: [] }>();
     <header>
       <SeedMark :value="1" />
       <h1>Solarpunk City</h1>
-      <p>The city has fallen asleep. Find its glowing seeds, plant them and wake it up again.</p>
+      <p v-if="awake">The city is awake. Welcome back.</p>
+      <p v-else>
+        The city has fallen asleep. Find its glowing seeds, plant them and wake it up again.
+      </p>
     </header>
     <div class="actions">
       <button type="button" autofocus @click="$emit('start')">

@@ -2,6 +2,8 @@ import { clamp, smoothstep } from '../world/random.ts';
 import type { Settings } from './bridge.ts';
 
 const SUNSET = 28;
+/** In the finale it gets dark much faster, while the camera still flies over the city. */
+const FINALE = 12;
 const NIGHT = 240;
 const SUNRISE = 60;
 const DAY = 300;
@@ -27,11 +29,14 @@ export class DayCycle {
   /** For day and night from the beginning. It starts in the middle of the day. */
   private clock = CYCLE - DAY * 0.6;
   private value = 0;
+  /** How late it was when the finale began. */
+  private from = 0;
 
   /** Starts the finale. After loading a finished game the evening is there at once. */
   finish(now = false): void {
     this.since = now ? SUNSET : 0;
     this.clock = this.since;
+    this.from = this.value;
     if (now) this.value = 1;
   }
 
@@ -56,7 +61,7 @@ export class DayCycle {
       const goal = STORY[Math.min(sites, STORY.length - 1)]!;
       return to(goal, this.value > goal + 0.01 ? TURN : 150);
     }
-    const falling = this.since < SUNSET ? Math.max(this.value, phase(this.since)) : 0;
-    return to(falling || phase(this.since), TURN);
+    if (this.since >= SUNSET) return to(phase(this.since), TURN);
+    return to(this.from + (1 - this.from) * smoothstep(0, FINALE, this.since), TURN);
   }
 }

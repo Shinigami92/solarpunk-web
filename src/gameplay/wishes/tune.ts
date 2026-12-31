@@ -77,6 +77,10 @@ export class Tune implements Task {
     return `Tune ${this.round + 1} of ${this.tunes.length}`;
   }
 
+  get silent(): boolean {
+    return this.phase === 'plays';
+  }
+
   get tune(): readonly number[] {
     return this.tunes[this.round]!;
   }

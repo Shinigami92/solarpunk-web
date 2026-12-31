@@ -89,7 +89,7 @@ export const KERB = 0.12;
 export const isRaised = (kind: CrossingKind): boolean => kind === 'hanging' || kind === 'isle';
 
 /** Distance of the walls from the bank line, see `planQuays`. */
-const FACE = { canal: 0.5, river: 5.2 } as const;
+export const FACE = { canal: 0.5, river: 5.2 } as const;
 /** How far the walkways reach over the paving on top of a canal wall. */
 const ASHORE = 1.35;
 /** Free space beyond both ends and beside them. */

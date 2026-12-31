@@ -136,6 +136,7 @@ export class GoalView {
       goals.vine.map(({ x, y, z }) => ({ x, y: y + 0.25, z, size: 0.8, hue: 0.93 })),
     );
     this.rungs = this.addTrellises();
+    this.addDecks();
     this.beacons = new Beacons(goals.hearts);
     this.group.add(this.flowers.mesh, this.vines.mesh, this.beacons.mesh);
     for (const { mesh } of [this.flowers, this.vines]) mesh.layers.set(NEAR_LAYER);
@@ -210,6 +211,37 @@ export class GoalView {
       }
     });
     return new NearInstances(rungs, 240);
+  }
+
+  /** Boards on two beams, where the way of the vine crosses the slits between the roofs. */
+  private addDecks(): void {
+    const { decks } = this.director.goals;
+    const wood = new MeshStandardNodeMaterial({ color: PALETTE.wood, roughness: 0.65 });
+    const dark = new MeshStandardNodeMaterial({ color: 0x6d4527, roughness: 0.7 });
+    const boards: BufferGeometry[] = [];
+    const frame: BufferGeometry[] = [];
+    for (const { x, z, angle, length, width, top, base } of decks) {
+      const set = (geometry: BufferGeometry, along: number, y: number, across: number) =>
+        geometry.translate(along, y, across).rotateY(-angle).translate(x, 0, z);
+      const count = Math.round(length / 0.2);
+      const pitch = length / count;
+      for (let i = 0; i < count; i++) {
+        // No two boards are sawn alike.
+        const odd = ((i * GOLDEN) % 1) * 0.12;
+        const along = (i + 0.5) * pitch - length / 2;
+        boards.push(
+          set(new BoxGeometry(pitch - 0.018, 0.05, width - 0.06 + odd), along, top - 0.025, 0),
+        );
+      }
+      for (const side of [-0.36, 0.36]) {
+        frame.push(set(new BoxGeometry(length, 0.14, 0.12), 0, top - 0.12, side * width));
+        const foot = top - 0.19 - base;
+        const at = 0.12 - length / 2;
+        frame.push(set(new BoxGeometry(0.14, foot, 0.14), at, base + foot / 2, side * width));
+        frame.push(set(new BoxGeometry(0.14, foot, 0.14), at + 1, base + foot / 2, side * width));
+      }
+    }
+    this.group.add(this.solid(merged(...boards), wood), this.solid(merged(...frame), dark));
   }
 
   private solid(geometry: BufferGeometry, material: Material): Mesh {

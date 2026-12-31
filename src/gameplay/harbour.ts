@@ -240,7 +240,7 @@ export class Harbour {
   /** Where the golden mark points, in the world. */
   get goal(): { x: number; y: number; z: number } | undefined {
     // Out of the open door of the train, for whoever has arrived.
-    if (this.brought && this.line.tram.at > 1000)
+    if (this.brought && this.ride.inside && this.line.tram.at > 1000)
       return { x: ELEVATOR.x + BERTH.x + 4, y: DECK, z: this.bodies[1]!.z };
     // Whoever comes down after planting the last seed is on the way home.
     if (this.place === 'island' && this.save.planted && this.way < 0)

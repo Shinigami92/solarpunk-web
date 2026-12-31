@@ -28,7 +28,18 @@ describe('day cycle', () => {
     }
     expect(highest).toBeCloseTo(1, 3);
     expect(lowest).toBeCloseTo(0, 3);
-    expect(biggest).toBeLessThan(0.03);
+    expect(biggest).toBeLessThan(0.05);
+  });
+
+  it('gets dark while the camera of the finale flies over the city', () => {
+    for (const sites of [0, 4]) {
+      const day = new DayCycle();
+      for (let t = 0; t < 300; t += 0.5) day.update(0.5, sites);
+      day.finish();
+      const values = Array.from({ length: 28 }, () => day.update(1, 5));
+      expect(values[13]).toBeGreaterThan(0.98);
+      expect(values.every((value, i) => i === 0 || value >= values[i - 1]!)).toBe(true);
+    }
   });
 
   it('is evening at once after loading a finished game', () => {

@@ -1,3 +1,4 @@
+import { FACE } from '../plan/crossings.ts';
 import type { CityPlan } from '../plan/plan.ts';
 import { clamp, Random } from '../random.ts';
 import type { FreeSpace } from './places.ts';
@@ -181,14 +182,14 @@ export class Ducks {
         else
           this.ponds.push({
             ...pond,
-            lane: (halfWidth - 3.6) * (rng.chance(0.5) ? 1 : -1),
+            lane: (halfWidth - FACE.river - 3) * (rng.chance(0.5) ? 1 : -1),
             stray: 1,
           });
       }
     }
     this.families = Array.from({ length: Math.round(5 * amount) }, (_, i) => {
       // All of them have young ones, because Emil waits for a picture of those.
-      const young = rng.int(3, 5);
+      const young = 4;
       const old = i % 2 === 0 ? 1 : 2;
       return {
         pond: undefined,

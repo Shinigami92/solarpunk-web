@@ -171,7 +171,12 @@ function reload(): void {
 <template>
   <LoadingScreen v-if="phase === 'loading'" :value="progress.value" :label="progress.label" />
   <UnsupportedScreen v-else-if="phase === 'unsupported'" :support="support" />
-  <StartScreen v-else-if="phase === 'start'" :saved="game?.hasSave() ?? false" @start="play" />
+  <StartScreen
+    v-else-if="phase === 'start'"
+    :saved="game?.hasSave() ?? false"
+    :awake="game?.finished() ?? false"
+    @start="play"
+  />
   <PauseMenu
     v-else-if="phase === 'paused' && game"
     :game="game"

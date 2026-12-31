@@ -67,7 +67,10 @@ const PLACES: readonly (readonly [name: string, x: number, z: number])[] = [
 export function nameStops(tracks: readonly Track[]): string[][] {
   const names = tracks.map(({ stops, names: own }) => (own ? [...own] : stops.map(() => '')));
   const places = [
-    ...[...SITES, ...DISTRICTS].map(({ name, x, z }) => [name, x, z] as const),
+    // A stop called "Tram Stop" would not tell anybody where they are.
+    ...[...SITES, ...DISTRICTS].map(
+      ({ id, name, x, z }) => [id === 'tram' ? 'Tram Yard' : name, x, z] as const,
+    ),
     ...PLACES,
   ];
   const pose: TramPose = { x: 0, y: 0, z: 0, dx: 1, dz: 0 };

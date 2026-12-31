@@ -13,6 +13,7 @@ import { PortSolids } from '../player/port.ts';
 import { City } from '../world/city.ts';
 import { Director } from '../gameplay/director.ts';
 import { BLOOM_RADIUS, createGoals } from '../gameplay/goals.ts';
+import { siteName } from '../gameplay/guide.ts';
 import { answer } from '../gameplay/talk.ts';
 import { Chatter } from '../gameplay/chatter.ts';
 import { throatOf } from '../audio/speech.ts';
@@ -86,6 +87,7 @@ import { ELEVATOR } from '../world/harbour/layout.ts';
 import { OrbitView } from '../rendering/harbour/orbit.ts';
 import { loadPart } from '../rendering/harbour/parts.ts';
 import { HarbourView } from '../rendering/harbour/view.ts';
+import { addDecks } from '../player/decks.ts';
 import { addPier } from '../player/pier.ts';
 import { createMaterialLibrary } from '../rendering/materials/index.ts';
 import { LampLight } from '../rendering/lamp-light.ts';
@@ -313,7 +315,7 @@ export async function createGame(
     sound.audio.solved(site);
     view.refresh();
     sky.refresh();
-    toast(`${place.name} restored`, ABILITY_TEXT[ability], true);
+    toast(`${siteName(site)} restored`, ABILITY_TEXT[ability], true);
   };
   const director = new Director(city.plan, goals, player, window.localStorage, {
     seed: ({ id, x, y, z }) => {
@@ -465,6 +467,7 @@ export async function createGame(
         toast('Take your time', 'The garden shows you a mirror when you have tried for a while.');
         return;
       }
+      toast('Turn this one', 'It sparkles, and a dashed blue ring marks it on the plan.');
       const { x, z } = garden.place(garden.riddle.mirrors[mirror]!);
       motion.spark(x, garden.y + 1.7, z, 0xffd27a, 1.4);
       sound.audio.seed(2);
@@ -759,6 +762,7 @@ export async function createGame(
   harbour.load(director.progress.elevator);
   sound.audio.journey = harbour.sound;
   addPier(physics);
+  addDecks(physics, goals.decks);
   const movers = new Movers(physics, [
     ...life.vehicles,
     ...view.shunting.bodies,
@@ -1466,7 +1470,7 @@ export async function createGame(
                     text: wish.text,
                     state: wish.state,
                     stays: true,
-                    help: wish.help !== undefined,
+                    help: wish.help !== undefined && wish.silent !== true,
                   }
                 : indoors
                   ? undefined
@@ -2195,8 +2199,13 @@ export async function createGame(
       rig.fov = fov;
       rig.reducedMotion = reducedMotion;
     },
-    openMap: () =>
-      createMapPainter(city.plan, director, input.yaw, neighbourhood.forMap, () => mark),
+    openMap: () => {
+      const asked = neighbourhood.forMap;
+      // After the finale the way leads out to the sea.
+      const call = director.goal || director.objective ? undefined : harbour.invitation;
+      const next = asked.active || !call ? asked : { ...asked, active: true, goal: call.place };
+      return createMapPainter(city.plan, director, input.yaw, next, () => mark);
+    },
     setMark(place) {
       mark = place && { ...place, y: Math.max(0, city.plan.height.sample(place.x, place.z)) };
       sound.audio.uiClick();
@@ -2266,6 +2275,7 @@ export async function createGame(
       rig.cut();
     },
     hasSave: () => saved,
+    finished: () => director.progress.finale,
     startOver() {
       director.reset();
       letters.length = 0;

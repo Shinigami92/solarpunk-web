@@ -25,14 +25,14 @@ export function goalMark(
   if (behind) {
     // The projection of places behind the camera is upside down.
     x = -x;
-    y = -Math.abs(y);
+    // Exactly behind, it still belongs to the lower edge.
+    y = -Math.max(Math.abs(y), 0.02);
   }
   const visible = !behind && Math.abs(x) <= LIMIT && y >= -LIMIT && y <= HIGH;
   if (!visible) {
     const out = Math.max(Math.abs(x) / LIMIT, Math.abs(y) / (y < 0 ? LOW : HIGH));
-    const scale = behind && out < 1 ? 1 / Math.max(out, 0.05) : 1 / out;
-    x *= scale;
-    y *= scale;
+    x /= out;
+    y /= out;
   }
   return { x, y, visible, distance: Math.hypot(distance, goal.y - feet), own };
 }

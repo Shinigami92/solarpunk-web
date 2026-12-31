@@ -1079,9 +1079,11 @@ function garden(kit: Kit, index: number, from: number, to: number): void {
       uv: (p) => [p[1], p[2] + p[0]],
     });
   kit.use(PART.metal, BRASS).tube(ring(0.05, 0.19), 0.016, 5);
-  kit.use(PART.plain, [0.05, 0.034, 0.02]).net([ring(0.045, 0.18), ring(-1, 0.17)], [0, 1, 0], {
-    closed: true,
-  });
+  // The soil is a fan around its middle, because a smaller rim would turn over in short beds.
+  const heart = rim.map((): P3 => [0, y + 0.17, middle]);
+  kit
+    .use(PART.plain, [0.05, 0.034, 0.02])
+    .net([ring(0.045, 0.18), heart], [0, 1, 0], { closed: true });
   // Tufts of leaves. Each leaf is two triangles that fall outwards.
   const count = Math.round((to - from) * 9);
   for (let i = 0; i < count; i++) {

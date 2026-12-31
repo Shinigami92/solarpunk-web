@@ -23,7 +23,7 @@ export class Landing implements Task {
 
   get text(): string {
     return this.air > FLIGHT
-      ? 'Come down on the painted sun, and let your feet touch it first.'
+      ? 'Land on the painted sun with your own feet.'
       : 'Start from a roof or a skyscraper and come down on the painted sun next to Lea.';
   }
 
@@ -45,7 +45,7 @@ export class Landing implements Task {
     if (this.missed < 60) {
       this.stage.say(
         'Almost',
-        `${this.missed.toFixed(0)} m from the middle. Lea waves: once more!`,
+        `${this.missed.toFixed(1)} m from the middle. Lea waves: once more!`,
       );
     }
     return 'going';

@@ -1194,9 +1194,10 @@ aside.letter {
   stroke-width: 1.2;
 }
 .plan__hinted {
-  fill: none;
-  stroke: var(--amber);
-  stroke-width: 2.4;
+  fill: rgb(166 236 255 / 22%);
+  stroke: #a6ecff;
+  stroke-width: 2.6;
+  stroke-dasharray: 5 3.6;
   animation: hinted 0.9s ease-in-out infinite alternate;
 }
 @keyframes hinted {

@@ -167,10 +167,11 @@ useEventListener(window, 'keydown', ({ key, metaKey, ctrlKey }) => {
       <template v-else>
         <h2>Your city</h2>
         <p>
-          Green dots are flowers in bloom, white dots wait for a seed. The large golden dots mark
-          the five sites, blue diamonds the light gardens, red hearts neighbours with a wish, and
-          the golden diamond your next step. Awake houses are orange, the cream ones stand open, and
-          pale blocks are skyscrapers with a lift. The whale marks the port of the airships.
+          Green dots are flowers in bloom, white dots wait for a seed. The large dots mark the five
+          sites, green once they are awake, blue diamonds the light gardens, red hearts neighbours
+          with a wish, and the golden diamond your next step. Awake houses are orange, the cream
+          ones stand open, and pale blocks are skyscrapers with a lift. The whale marks the port of
+          the airships.
         </p>
         <p>Scroll or pinch to zoom, drag to move.</p>
         <p v-if="mark !== null">

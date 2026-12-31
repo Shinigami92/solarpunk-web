@@ -16,6 +16,8 @@ export interface GuideState {
   site: SiteId | undefined;
   /** Buds of the great vine that are still closed. */
   blossoms: number;
+  /** The first of them is open already. */
+  climbed: boolean;
   /** How much help a riddle gives, after the player has tried it for a while without success. */
   puzzled: { solar: number; wind: number; water: number; tram: number };
   /** Light crystals that were earned, and those that can be spent. */
@@ -57,7 +59,7 @@ const PUZZLES: Record<SiteId, Objective> = {
   },
   water: {
     title: 'Water channel',
-    text: 'Share the water evenly: fill the great and the middle basin up to their red rings. Open one basin, then the one it shall run into. The water stops when one is empty or the other is full.',
+    text: 'Share the water evenly: fill the great and the middle basin up to their red rings. Open one basin, then the one it should run into. The water stops when one is empty or the other is full.',
   },
   tram: {
     title: 'Tram stop',
@@ -85,7 +87,7 @@ const WIND_HELP: readonly Objective[] = [
   },
   {
     title: 'A little sum',
-    text: 'For each winch: add the steps of its two rings, subtract the third, halve the rest. So often it has to pull. Below 0 means back.',
+    text: 'For each winch: add the steps of its two rings, subtract the third, halve the rest. That is how often it has to pull. Below 0 means: turn back.',
   },
 ];
 const TRAM_HELP: readonly Objective[] = [
@@ -94,8 +96,8 @@ const TRAM_HELP: readonly Objective[] = [
     text: 'The sun wagon has to be the first one behind the tram. Until then, other wagons may wait there, even in the wrong order.',
   },
   {
-    title: 'Halfway there',
-    text: 'Try to get here: sun and wave each alone on a short siding, blossom on the long one with leaf in front of it. Now the track of the tram is empty.',
+    title: 'A place to aim for',
+    text: 'Try to get here: sun and wave each alone on a short siding, blossom on the long one with leaf in front of it. Then the track of the tram is empty.',
   },
 ];
 const MIRROR_HELP: Objective = {
@@ -111,6 +113,8 @@ const THOUGHTS = {
 
 /** How many thoughts there are before the game gives away the next step. */
 export const thoughtsOf = (site: keyof typeof THOUGHTS): number => THOUGHTS[site].length;
+
+const ONWARD = 'Lead the vine on to the next bud. After a fall, its stairs bring you up again.';
 
 const stepsOf = (missing: readonly number[]): string =>
   `Steps to go: ${missing.map((n, i) => `${WindRings.NAMES[i]} ${n}`).join(', ')}.`;
@@ -133,9 +137,10 @@ export function objective(state: GuideState): Objective | undefined {
   if (thought) return { ...thought, text: thought.text + steps, stays: true, help: true };
   if (state.site) {
     const { title, text } = PUZZLES[state.site];
+    const onward = state.site === 'garden' && state.climbed;
     return {
       title,
-      text: text + steps,
+      text: (onward ? ONWARD : text) + steps,
       stays: true,
       help: riddle,
       goal: state.site === 'garden' ? 'blossom' : undefined,

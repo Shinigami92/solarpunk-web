@@ -7,6 +7,7 @@ import { ROOM_NAMES } from '../world/rooms/houses.ts';
 import { LOBBY_NAMES, lobbyOf } from '../world/towers/lobby-list.ts';
 import type { CityPlan } from '../world/plan/plan.ts';
 import { PORT } from '../world/life/skyport.ts';
+import { clamp } from '../world/random.ts';
 import { nameStreets, type StreetName } from '../world/street/names.ts';
 
 const VIEW = HALF + 30;
@@ -226,24 +227,34 @@ function drawCity(
     const y = atZ(z) - reach * scale * 0.42;
     return { text: `${name} · ${woken} of ${own.length} flowers`, x: atX(x), y };
   });
+  const area = (text: string, x: number, y: number, tall: number): number[] => {
+    context.font = `600 ${tall}px 'Avenir Next', 'Century Gothic', 'Segoe UI', sans-serif`;
+    const half = context.measureText(text).width / 2;
+    return [x - half, y - tall * 0.8, x + half, y + tall * 0.25];
+  };
+  /** Parts of the map on which a name stands already. */
+  const taken = quarters.map(({ text, x, y }) => area(text, x, y, 15 * unit));
+  const covered = (own: number[]): boolean =>
+    taken.some(
+      (other) =>
+        own[0]! < other[2]! && other[0]! < own[2]! && own[1]! < other[3]! && other[1]! < own[3]!,
+    );
   // Places with a riddle have a smaller name below their sign.
   const places = [
     ...SITES.map(({ id, x, z }) => ({ text: siteName(id), x, z, done: progress.sites.has(id) })),
     ...director.gardens.list.map(({ spec, done }) => ({ ...spec, text: spec.name, done })),
-  ].map(({ text, x, z, done }) => ({ text, x: atX(x), y: atZ(z) + 22 * unit, done }));
+  ].map(({ text, x, z, done }) => {
+    // Or above it, where the name of a quarter is in the way.
+    const [below, above] = [atZ(z) + 22 * unit, atZ(z) - 14 * unit];
+    const covers = (y: number): boolean => covered(area(text, atX(x), y, 11.5 * unit));
+    const y = covers(below) && !covers(above) ? above : below;
+    taken.push(area(text, atX(x), y, 11.5 * unit));
+    return { text, x: atX(x), y, done };
+  });
 
   if (view.zoom > 1.9) {
     writeStreets(context, size, streets, view);
     context.save();
-    const area = (text: string, x: number, y: number, tall: number): number[] => {
-      context.font = `600 ${tall}px 'Avenir Next', 'Century Gothic', 'Segoe UI', sans-serif`;
-      const half = context.measureText(text).width / 2;
-      return [x - half, y - tall * 0.8, x + half, y + tall * 0.25];
-    };
-    const taken = [
-      ...quarters.map(({ text, x, y }) => area(text, x, y, 15 * unit)),
-      ...places.map(({ text, x, y }) => area(text, x, y, 11.5 * unit)),
-    ];
     context.textAlign = 'center';
     context.lineJoin = 'round';
     context.lineWidth = 3 * unit;
@@ -258,14 +269,7 @@ function drawCity(
       const away = (Math.min(depth, width) / 2) * scale;
       for (const y of [atZ(z) + away + 9 * unit, atZ(z) - away - 3 * unit]) {
         const own = area(name, atX(x), y, 9.5 * unit);
-        const covers = taken.some(
-          (other) =>
-            own[0]! < other[2]! &&
-            other[0]! < own[2]! &&
-            own[1]! < other[3]! &&
-            other[1]! < own[3]!,
-        );
-        if (covers) continue;
+        if (covered(own)) continue;
         taken.push(own);
         context.strokeText(name, atX(x), y);
         context.fillText(name, atX(x), y);
@@ -393,7 +397,9 @@ function drawCity(
 
   if (goal) {
     // The golden mark, like in the picture
-    const [x, y] = [atX(goal.x), atZ(goal.z)];
+    // At the rim, when the goal lies outside of the picture
+    const held = (at: number): number => clamp(at, 17 * unit, size - 17 * unit);
+    const [x, y] = [held(atX(goal.x)), held(atZ(goal.z))];
     for (const [r, style] of [
       [15, 'rgb(255 200 107 / 32%)'],
       [9, '#ffc86b'],

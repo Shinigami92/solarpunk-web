@@ -337,6 +337,8 @@ export interface GameCommands {
   repeatLessons(): void;
   travelTo(id: string): void;
   hasSave(): boolean;
+  /** Whether the whole city is awake. */
+  finished(): boolean;
   /** Deletes the progress. The page has to be loaded again afterwards. */
   /** Begins a new game in the same city. */
   startOver(): void;

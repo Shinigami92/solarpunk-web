@@ -56,7 +56,10 @@ const { values } = storeToRefs(useSettings());
       <button type="button" class="button--quiet" @click="confirming = true">Start over</button>
     </div>
     <div v-else class="actions actions--question">
-      <p>This puts the whole city back to sleep.</p>
+      <p>
+        This puts the whole city back to sleep. Flowers, crystals, skills, letters and postcards are
+        gone for good.
+      </p>
       <button type="button" class="button--quiet" @click="$emit('reset')">Yes, start over</button>
       <button type="button" class="button--quiet" @click="confirming = false">Keep my city</button>
     </div>

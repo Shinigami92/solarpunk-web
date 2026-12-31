@@ -140,6 +140,8 @@ const LEVER_PATIENCE = [30, 64] as const;
 const waited = (patience: readonly number[], tries: number): number =>
   patience.filter((limit) => tries > limit).length;
 
+const inWords = (n: number): string => ['none', 'one', 'two', 'three'][n] ?? `${n}`;
+
 /** Connects the player's actions with goals, puzzles, abilities and saving. */
 export class Director {
   readonly goals: Goals;
@@ -754,6 +756,7 @@ export class Director {
       crystals: progress.crystals,
       site: site?.id ?? (this.onVine ? 'garden' : undefined),
       blossoms: this.goals.vine.length - this.vine.reached,
+      climbed: this.vine.reached > 0,
       puzzled: this.puzzled,
       missing: this.wind.missing,
       nextStep: this.nextStep?.site === site?.id ? (this.nextStep?.text ?? '') : '',
@@ -913,13 +916,13 @@ export class Director {
     const room = size - tram.tracks[track]!.length;
     if (wagon === undefined) {
       if (exit) return 'Only the tram stands here. The train belongs behind it';
-      return `An empty siding with room for ${size === 1 ? 'one wagon' : `${size} wagons`}`;
+      return `An empty siding with room for ${size === 1 ? 'one wagon' : `${inWords(size)} wagons`}`;
     }
     const name = `the ${Shunting.NAMES[wagon]} wagon`;
     if (tram.table === undefined) return `Pull ${name} onto the turntable`;
     if (exit) return `Push ${name} onto the track of the tram`;
-    if (room === 0) return `Full. This siding only has room for ${size === 1 ? 'one' : size}`;
-    return `Push ${name} onto this siding, which has room for ${room === 1 ? 'one' : room}`;
+    if (room === 0) return `Full. This siding only has room for ${inWords(size)}`;
+    return `Push ${name} onto this siding, which has room for ${inWords(room)}`;
   }
 
   /** False when the prompt of a control only explains why nothing happens. */
