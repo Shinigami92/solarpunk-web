@@ -74,7 +74,7 @@ function leaf(d: Draft, { x, y, z, r }: Pad, turn: number, index: number): void 
     return [0, 1, 2].map((k) => lerp(YOUNG[k]!, DEEP[k]!, t * 0.9)) as unknown as Vec3;
   };
   d.use('ceramic', DEEP, 0.05, index * 0.137);
-  const top = d.by([0.9, 0.66, 0.34, 0.02], [0.9, 0.5, 0.02], [0.92, 0.02], [0.92, 0.02]);
+  const top = d.by([0.9, 0.66, 0.34, 0], [0.9, 0.5, 0], [0.92, 0], [0.92, 0]);
   ring(
     top.map((s) => [s, 0] as const),
     (i, j) => tone(i, top.length - 1 - j, top.length - 1),
@@ -123,10 +123,12 @@ function leaf(d: Draft, { x, y, z, r }: Pad, turn: number, index: number): void 
     (j) => (j < 2 ? 0.55 : 0.9),
   );
   fine(d, () => {
+    // Close to the skin below the rim
+    const skin = (s: number): number => lerp(-0.08, rim * 0.3, (s - 0.9) / 0.12) - 0.007;
     warmLine(d);
     ring([
-      [0.972, -0.052],
-      [1.0, -0.034],
+      [0.94, skin(0.94)],
+      [0.97, skin(0.97)],
     ]);
   });
   // The stem swings a little on its way to the ground.
@@ -135,7 +137,7 @@ function leaf(d: Draft, { x, y, z, r }: Pad, turn: number, index: number): void 
   const lean = Math.sin(index * 1.7) * 0.12;
   d.tube(
     steps(0, 1, rows).map((t): Vec3 => {
-      const h = lerp(-1.7, y - 0.2, t);
+      const h = lerp(-2.4, y - 0.15, t);
       return [x + lean * Math.sin(t * Math.PI), h, z + lean * Math.sin(t * Math.PI)];
     }),
     (t) => 0.12 - 0.065 * Math.sin(Math.min(1, t * 1.1) * Math.PI) + 0.1 * t ** 6,
@@ -173,7 +175,7 @@ function lotus(d: Draft, x: number, y: number, z: number, r: number): void {
         p[4] = t;
       };
       const white = (): void => void d.use('ceramic', ring ? BLUSH : [1, 0.94, 0.92], 0.03);
-      d.sheet(2, d.by(3, 2, 2, 2), 0.008, at, white, white);
+      d.sheet(2, d.by(3, 2, 2, 2), 0.008, at, white, white, 'sharp');
     }
   }
   brass(d);
@@ -183,10 +185,11 @@ function lotus(d: Draft, x: number, y: number, z: number, r: number): void {
     x,
     z,
     [
-      [0.03, -1.6],
+      [0.03, -2.4],
       [0.03, base - 0.16],
       [r * 0.34, base],
       [r * 0.3, base + r * 0.16],
+      [0, base + r * 0.1],
     ],
     n,
   );

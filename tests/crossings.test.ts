@@ -381,7 +381,7 @@ describe('ways over the water', () => {
     const heavy: string[] = [];
     for (const c of plan.crossings) {
       // The ways over the river are four times as long as the others.
-      const most = c.face > 8 ? [11_000, 3500, 700, 400] : [6600, 2000, 700, 400];
+      const most = c.face > 8 ? [11_000, 3500, 700, 400] : [6600, 2050, 700, 400];
       for (const lod of [0, 1, 2, 3] as const) {
         const out = new SurfaceBuilder();
         if (lod < 2) out.plants = [];

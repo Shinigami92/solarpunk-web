@@ -199,7 +199,7 @@ describe('tower geometry', () => {
     // Three towers have a furnished hall in their foot, see `lobbies.test.ts`.
     const extra = towers.map((lot) => (lobbyOf(lot) ? 1 : 0));
     const large = zero.map((value, i) => value - small[i]!);
-    expect(Math.max(...zero.map((value, i) => value - extra[i]! * 80000))).toBeLessThanOrEqual(
+    expect(Math.max(...zero.map((value, i) => value - extra[i]! * 85000))).toBeLessThanOrEqual(
       39000,
     );
     expect(Math.max(...large.map((value, i) => value - extra[i]! * 52000))).toBeLessThanOrEqual(

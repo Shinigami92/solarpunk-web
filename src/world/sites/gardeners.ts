@@ -16,7 +16,7 @@ import {
 import { blooms, crate, pot, wateringCan } from '../street/goods.ts';
 import { grow } from '../street/green.ts';
 import { brass, glow, soil, warmLine, wood } from '../street/kinds.ts';
-import { curve, hoop, lathe, pole, TAU } from '../street/shapes.ts';
+import { curve, hoop, lathe, pole, TAU, type Boxes } from '../street/shapes.ts';
 import { LIFT } from './common.ts';
 
 /** What the gardeners of the great vine have built and left standing on their plaza. */
@@ -116,8 +116,9 @@ export function pottingBench(d: Draft, rng: Random): void {
         );
       }
     }
-    // Rope that waits for its use
-    const loop = hoop(-0.2, 1.51, 0.72, 0.115, 16, [0, 1, 0], [0, 0, 1]);
+    // Rope that waits for its use, on a peg in the upper rail
+    rod(d, [-0.255, 1.627, 0.72], [-0.15, 1.634, 0.72], 0.007, 5);
+    const loop = hoop(-0.2, 1.528, 0.72, 0.115, 16, [0, 1, 0], [0, 0, 1]);
     rope(d);
     for (const by of [0, 0.014, 0.027])
       d.tube(
@@ -314,6 +315,37 @@ function barrow(d: Draft, rng: Random): void {
   grow(d, rng, 'daisy', 0.3, 0.66, -0.08, 0.16);
 }
 
+/** Distance of a beam of a `leafGate` from the middle of the way, by the share of its height. */
+const beamSide = (size: number, t: number): number =>
+  size * 0.62 * (1 - t ** 2.6) * (1 + 0.42 * Math.sin(Math.PI * t));
+
+/** The beams of a `leafGate` for the player, in pieces that lean with them. */
+export function leafGateShape(b: Boxes, x: number, z: number, angle: number, size: number): void {
+  const c = Math.cos(angle);
+  const s = Math.sin(angle);
+  const cuts = [0, 0.1, 0.22, 0.36, 0.52];
+  for (let i = 1; i < cuts.length; i++) {
+    const [from, to] = [cuts[i - 1]!, cuts[i]!];
+    const t = (from + to) / 2;
+    // A second, thinner beam runs outside.
+    const wide = 0.36 * Math.sin(Math.PI * t) ** 0.75;
+    const out = Math.sin(Math.PI * t) * size * 0.1;
+    for (const sign of [-1, 1]) {
+      const side = sign * (beamSide(size, t) + wide / 2);
+      b.add(
+        x + c * out - s * side,
+        z + s * out + c * side,
+        0.15,
+        wide / 2 + 0.12,
+        i > 1 ? LIFT - 0.05 + size * 1.32 * from : 0,
+        LIFT - 0.05 + size * 1.32 * to,
+        false,
+        angle,
+      );
+    }
+  }
+}
+
 /** Two bent beams of layered wood that lean together above the way, with a lantern below. */
 export function leafGate(
   d: Draft,
@@ -327,10 +359,7 @@ export function leafGate(
   const s = Math.sin(angle);
   const n = d.by(14, 8, 4, 3);
   const at = (sign: number, t: number, push: number, along = 0): Vec3 => {
-    const side =
-      sign *
-      (size * 0.62 * (1 - t ** 2.6) * (1 + 0.42 * Math.sin(Math.PI * t)) +
-        push * Math.sin(Math.PI * t) ** 0.75);
+    const side = sign * (beamSide(size, t) + push * Math.sin(Math.PI * t) ** 0.75);
     const out = Math.sin(Math.PI * t) * size * 0.1 + along;
     return [x + c * out - s * side, LIFT - 0.05 + size * 1.32 * t, z + s * out + c * side];
   };
@@ -370,7 +399,7 @@ export function leafGate(
       ],
       12,
     );
-    boltRing(d, fx, LIFT + 0.043, fz, 0.275, 6, 0.022, 0.3);
+    boltRing(d, fx, LIFT + 0.066, fz, 0.275, 6, 0.022, 0.3);
     fine(d, () => {
       // Struts go to and fro between both beams.
       for (let k = 0; k < 13; k++) {
@@ -423,7 +452,7 @@ export function leafGate(
     ax,
     az,
     [
-      [0.03, ay - 0.94],
+      [0, ay - 0.945],
       [0.095, ay - 0.86],
       [0.11, ay - 0.76],
       [0.07, ay - 0.64],
@@ -438,6 +467,7 @@ export function leafGate(
       ax,
       az,
       [
+        [0.06, ay - 0.65],
         [0.15, ay - 0.655],
         [0.13, ay - 0.63],
         [0.05, ay - 0.57],

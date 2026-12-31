@@ -3,7 +3,7 @@ import type { Draft } from '../towers/draft.ts';
 import { solarTree } from '../street/centre.ts';
 import { brass, cells, coolLine, glow, shell, warmLine, wood } from '../street/kinds.ts';
 import { boltRing } from '../street/craft.ts';
-import { ball, disc, hoop, lathe, TAU } from '../street/shapes.ts';
+import { ball, disc, face, hoop, lathe, TAU, type Profile } from '../street/shapes.ts';
 import {
   band,
   bed,
@@ -15,6 +15,7 @@ import {
   lay,
   LIFT,
   PALE,
+  petalShape,
   ribbon,
   SAND,
   SEA,
@@ -122,17 +123,33 @@ function tower(d: Draft): void {
   const ring = (profile: Parameters<typeof band>[1]): void =>
     band(d, profile, n, LANDING, LANDING + AROUND, x, z);
   shell(d);
-  ring([
+  const plate: Profile = [
     [1.25, PLATFORM - 0.3],
     [4, PLATFORM - 0.2],
     [4.15, PLATFORM - 0.05],
     [4.1, PLATFORM],
-  ]);
+  ];
+  ring(plate);
   lay(d, PALE, 0.6);
   ring([
     [4.1, PLATFORM],
     [1.2, PLATFORM],
   ]);
+  // Both ends at the stairs
+  shell(d);
+  if (d.lod === 0)
+    for (const end of [0, AROUND]) {
+      const a = LANDING + end;
+      const [c, s] = [Math.cos(a), Math.sin(a)];
+      const out = end ? 1 : -1;
+      face(
+        d,
+        [...plate, [1.2, PLATFORM] as const].map(([r, y]): Vec3 => [x + c * r, y, z + s * r]),
+        -s * out,
+        0,
+        c * out,
+      );
+    }
   if (d.lod < 2) {
     brass(d);
     const rail = (r: number, y: number): Vec3[] =>
@@ -313,7 +330,7 @@ export const solar: Site = {
             for (let i = 0; i < links; i++) {
               const at = (t: number): Vec3 => [ax + (bx - ax) * t, y, az + (bz - az) * t];
               brass(d);
-              ribbon(d, [at((i + 0.1) / links), at((i + 0.9) / links)], 0.05, 0.02, side);
+              ribbon(d, [at((i + 0.1) / links), at((i + 0.9) / links)], 0.05, 0.0165, side);
             }
           });
         }
@@ -383,7 +400,7 @@ export const solar: Site = {
         d.by(24, 7, 4, 4),
       );
       if (d.lod > 0) continue;
-      boltRing(d, Math.cos(a) * 25.5, LIFT + 0.1, Math.sin(a) * 25.5, 0.69, 8, 0.028, a);
+      boltRing(d, Math.cos(a) * 25.5, LIFT + 0.166, Math.sin(a) * 25.5, 0.56, 8, 0.028, a);
       glow(d);
       ball(d, Math.cos(a) * 24.9, LIFT + 0.12, Math.sin(a) * 24.9, 0.09, 6);
     }
@@ -401,15 +418,30 @@ export const solar: Site = {
     );
   },
   shape(b) {
-    for (const a of CROWN)
-      b.add(Math.cos(a) * 25.9, Math.sin(a) * 25.9, 0.4, 0.55, 0, LIFT + 3.4, false, a);
+    for (const a of CROWN) {
+      b.add(Math.cos(a) * 25.7, Math.sin(a) * 25.7, 0.3, 0.45, 0, LIFT + 0.4, false, a);
+      petalShape(b, crownPetal(a), [0.02, 0.07, 0.14, 0.24, 0.36]);
+    }
     const [x, z] = TOWER;
     spiralShape(b, STAIRS);
     b.ring(x, z, 2.7, 1.45, LANDING, LANDING + AROUND, 9, PLATFORM - 0.25, PLATFORM, true);
     b.ring(x, z, 4.05, 0.06, LANDING, LANDING + AROUND, 9, PLATFORM, PLATFORM + 1);
     b.add(x, z, 0.8, 0.8, 0, 13);
-    // Petals of the sun, open to the east
-    b.ring(SUN[0], SUN[1], 2.6, 0.5, 0.85, TAU - 0.85, 9, 0, LIFT + 1.2);
+    // The bars of the tower stand further apart at their feet.
+    for (const [r, from, to] of [
+      [1.62, 0, LIFT + 1],
+      [1.42, LIFT + 1, LIFT + 2.2],
+      [1.2, LIFT + 2.2, LIFT + 4],
+    ] as const)
+      for (let k = 0; k < 4; k++)
+        b.add(x, z, r * 0.92, r * 0.38, from, to, false, (k * Math.PI) / 4);
+    // Petals of the sun, open to the east. They lean out.
+    for (const [r, half, from, to] of [
+      [1.75, 0.65, 0, LIFT + 0.4],
+      [2.45, 0.7, LIFT + 0.4, LIFT + 1],
+      [3.05, 0.75, LIFT + 1, LIFT + 1.8],
+    ] as const)
+      b.ring(SUN[0], SUN[1], r, half, 0.85, TAU - 0.85, 9, from, to);
     b.add(SUN[0], SUN[1], 0.5, 0.5, 0, LIFT + 1.4);
     for (const [r0, r1, from, to] of BEDS) bedShape(b, r0, r1, from, to);
     for (const [tx, tz] of TREES) {

@@ -50,7 +50,15 @@ import { rootsRay } from '../world/roots/walk.ts';
 import { FLOOR_LEVEL } from '../world/towers/hall.ts';
 import { Atmosphere } from '../rendering/atmosphere.ts';
 import { districtAt } from '../world/plan/streets.ts';
-import { CLAMP, CLAMPS, DESKS, VALVES } from '../world/sites/routes.ts';
+import {
+  CLAMP,
+  CLAMPS,
+  DESKS,
+  HEAD_CONTROL,
+  LEVERS,
+  SOLAR_NODES,
+  VALVES,
+} from '../world/sites/routes.ts';
 import { BloomTexture } from '../rendering/bloom-texture.ts';
 import { Gear } from '../rendering/gear.ts';
 import { GoalView } from '../rendering/goal-view.ts';
@@ -669,10 +677,18 @@ export async function createGame(
       radius,
     );
   };
-  solid('tram', DESKS, 0.2);
+  solid('tram', [...DESKS, ...LEVERS], 0.2);
+  solid(
+    'solar',
+    SOLAR_NODES.slice(1, 5).map(([x, z]) => ({ x, z })),
+    0.16,
+  );
   solid(
     'wind',
-    CLAMPS.map((angle) => ({ x: Math.cos(angle) * CLAMP, z: Math.sin(angle) * CLAMP })),
+    [
+      ...CLAMPS.map((angle) => ({ x: Math.cos(angle) * CLAMP, z: Math.sin(angle) * CLAMP })),
+      { x: HEAD_CONTROL[0], z: HEAD_CONTROL[1] },
+    ],
     0.3,
   );
   solid(

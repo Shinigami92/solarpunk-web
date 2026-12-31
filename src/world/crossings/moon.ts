@@ -11,6 +11,8 @@ const STONE: Vec3 = [1.02, 1, 0.96];
 /** Height and half the thickness of the parapet. */
 const HIGH = 0.72;
 const WALL = 0.13;
+/** Around the opening. Wall and ceiling have the same corners, so that no gap opens between them. */
+const STONES = 23;
 
 /** A steep bridge of stone. Its arch and the picture in the water make a full moon. */
 export function buildMoon(d: Draft, rng: Random, c: Crossing): void {
@@ -174,7 +176,7 @@ function stairs(d: Draft, c: Crossing, half: number): void {
 /** Stone between the arch and the walkway, with a ring of long stones around the opening. */
 function wall(d: Draft, c: Crossing, side: 1 | -1, out: number): void {
   const r = moonRadius(c);
-  const n = d.by(28, 14, 8, 5);
+  const n = d.by(STONES, 14, 8, 5);
   const z = side * out;
   // Columns of the wall run from the opening to the walkway.
   const flat = (from: number, to: number, count: number, low: (x: number) => number): void => {
@@ -203,7 +205,7 @@ function wall(d: Draft, c: Crossing, side: 1 | -1, out: number): void {
   flat(r, c.end, 2, () => -0.6);
   if (d.lod > 2) return;
   // Long stones around the opening, light and dark in turn
-  const stones = d.by(23, 23, 11, 5);
+  const stones = d.by(STONES, STONES, 11, 5);
   const wide = 0.34;
   for (let k = 0; k < stones; k++) {
     const key = k === stones >> 1;
@@ -217,8 +219,8 @@ function wall(d: Draft, c: Crossing, side: 1 | -1, out: number): void {
       return [x, Math.min(y, wayAt(c, x) - 0.02), z + side * o];
     };
     const [p, q, u, v] = [
-      at(a, r - 0.02, deep),
-      at(b, r - 0.02, deep),
+      at(a, r, deep),
+      at(b, r, deep),
       at(b, r + wide, deep),
       at(a, r + wide, deep),
     ];
@@ -226,12 +228,7 @@ function wall(d: Draft, c: Crossing, side: 1 | -1, out: number): void {
     else d.quad(p, q, u, v);
     if (d.lod > 0) continue;
     // Their lower and upper edges
-    const [p0, q0, u0, v0] = [
-      at(a, r - 0.02, 0),
-      at(b, r - 0.02, 0),
-      at(b, r + wide, 0),
-      at(a, r + wide, 0),
-    ];
+    const [p0, q0, u0, v0] = [at(a, r, 0), at(b, r, 0), at(b, r + wide, 0), at(a, r + wide, 0)];
     if (side < 0) {
       d.quad(p0, p, q, q0);
       d.quad(v, v0, u0, u);
@@ -245,7 +242,7 @@ function wall(d: Draft, c: Crossing, side: 1 | -1, out: number): void {
 /** The round ceiling above the water. */
 function barrel(d: Draft, c: Crossing, out: number): void {
   const r = moonRadius(c);
-  const n = d.by(24, 12, 8, 5);
+  const n = d.by(STONES, 12, 8, 5);
   d.use('limestone', [1.02, 0.98, 0.92], 0.35, c.seed, 0.72);
   d.grid(1, n + 1, false, (i, j, p) => {
     // It goes on below the water.
@@ -326,7 +323,7 @@ function ring(d: Draft, c: Crossing): void {
   const inner = RING.radius - RING.thick + 0.004;
   d.grid(n, 1, false, (i, j, p) => {
     const a = lerp(-open, open, i / n);
-    p[0] = j ? 0.022 : -0.022;
+    p[0] = j ? -0.022 : 0.022;
     p[1] = y + Math.cos(a) * inner;
     p[2] = Math.sin(a) * inner;
     p[3] = a;

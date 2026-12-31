@@ -79,6 +79,15 @@ export function buildSection(cab: boolean): WeaveMesh {
   const w = new Weave([['kind', 1]]);
   const back = -SECTION / 2 + 0.22;
   const front = cab ? SECTION / 2 - 2.1 : SECTION / 2 - 0.22;
+  // The first rows bend around the end, or one could look into the hull beside the joint.
+  const ends = [
+    [back, 0.89],
+    [back, 1],
+    [back + 0.06, 1],
+  ] as const;
+  const straight: (readonly [z: number, shrink: number])[] = cab
+    ? [...ends, [-2.6, 1], [-0.8, 1], [0.9, 1], [front, 1]]
+    : [...ends, [0, 1], [front - 0.06, 1], [front, 1], [front, 0.89]];
   const rows = cab ? 22 : 6;
   w.grid(
     rows,
@@ -86,8 +95,9 @@ export function buildSection(cab: boolean): WeaveMesh {
     (t, s) => {
       const body = cab ? 0.3 : 1;
       if (t <= body) {
-        const [x, y] = outline(s, 1);
-        return [x, y, lerp(back, front, t / body)];
+        const [z, shrink] = straight[Math.round(t * rows)]!;
+        const [x, y] = outline(s, shrink);
+        return [x, 1.7 + (y - 1.7) * shrink, z];
       }
       // The nose narrows in a long curve. It reaches farther at the bottom than at the roof.
       const a = ((t - body) / (1 - body)) * (Math.PI / 2);

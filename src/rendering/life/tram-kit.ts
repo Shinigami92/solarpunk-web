@@ -230,8 +230,16 @@ export class Kit {
     this.quad(p(1, -1, -1), p(-1, -1, -1), p(-1, 1, -1), p(1, 1, -1));
   }
 
-  /** Round bar through a line of points. The radius may change on the way. */
-  tube(points: readonly P3[], radius: number | ((t: number) => number), sides = 6): void {
+  /**
+   * Round bar through a line of points. The radius may change on the way. Its ends stay open
+   * unless `ends` asks for lids: most of them end inside something else.
+   */
+  tube(
+    points: readonly P3[],
+    radius: number | ((t: number) => number),
+    sides = 6,
+    ends = false,
+  ): void {
     const rows = points.length - 1;
     const closed = Math.hypot(...sub(points[0]!, points[rows]!)) < 1e-5;
     let side: P3 | undefined;
@@ -277,9 +285,16 @@ export class Kit {
         this.indices.push(a, b, d, a, d, c);
       }
     }
+    if (!ends) return;
+    const [first, last] = [rings[0]!, rings[rows]!];
+    for (let k = 1; k + 1 < sides; k++)
+      this.indices.push(first[0]!, first[k + 1]!, first[k]!, last[0]!, last[k]!, last[k + 1]!);
   }
 
-  /** Turned shape around an axis along x, y or z. The profile lists radius and place. */
+  /**
+   * Turned shape around an axis along x, y or z. The profile lists radius and place, and its places
+   * have to grow where the shape is seen from outside.
+   */
   turned(
     [x, y, z]: P3,
     axis: 'x' | 'y' | 'z',

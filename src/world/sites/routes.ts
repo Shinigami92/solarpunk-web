@@ -149,6 +149,10 @@ export const slotAt = (track: number, place: number): number =>
 /** Levers stand beside the tracks, close to the turntable. */
 export const LEVER = 4.15;
 export const LEVER_TURN = 0.5;
+export const LEVERS = [0, 1, 2, 3].map((i) => {
+  const angle = TRACK(i) + LEVER_TURN;
+  return { x: Math.cos(angle) * LEVER, z: Math.sin(angle) * LEVER };
+});
 /** Small desks to the right of the levers. They show the finished train too. */
 export const DESKS = [0, 1, 2, 3].map((i) => {
   const angle = TRACK(i) + LEVER_TURN;

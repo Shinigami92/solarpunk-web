@@ -52,6 +52,10 @@ const radius = (y: number): number => {
 };
 const inner = (y: number): number => Math.min(7.2, slim(y) - 1);
 const round = (r: number): Plan => plan(r, r, r - 0.4);
+/** Half the width of a strand and half its thickness. */
+const across = (y: number): number =>
+  1.9 + 1.9 * Math.exp(-Math.max(0, y) / 30) + 0.9 * Math.sin(y * 0.0586 + 0.6) ** 2;
+const thick = (y: number): number => 0.6 + 0.4 * Math.exp(-Math.max(0, y) / 40);
 const strand = (k: number, y: number): number => (k / 3) * TAU + (y / (NECK + 6)) * TURNS * TAU;
 
 export function buildLandmark(out: SurfaceBuilder, lod: 0 | 1 | 2 | 3, y: number): void {
@@ -114,10 +118,8 @@ function strands(d: Draft): void {
       const y = -2 + (top + 2) * (j / rows);
       const a = strand(k, y);
       const r = radius(y);
-      const wide =
-        (1.9 + 1.9 * Math.exp(-Math.max(0, y) / 30) + 0.9 * Math.sin(y * 0.0586 + 0.6) ** 2) *
-        d.by(1, 1, 1.05, 1.2);
-      const deep = 0.6 + 0.4 * Math.exp(-Math.max(0, y) / 40);
+      const wide = across(y) * d.by(1, 1, 1.05, 1.2);
+      const deep = thick(y);
       const b = (-i / sides) * TAU;
       const along = Math.sin(b) * wide;
       const outward = Math.cos(b) * deep - (along * along) / (2 * r);
@@ -496,8 +498,31 @@ export function landmarkVolumes(y: number, open = false): Volume[] {
       [4, 9],
       [9, 15],
     ] as const) {
+      if (open && low < 0) continue;
       const { angle, r, hx, hz } = root(k, (low + high) / 2);
       add(beam(angle, r, hx, hz), 1, low, high, false);
+    }
+    if (!open) continue;
+    // Where people walk the boxes follow the bent roots, which lean to one side.
+    for (const [low, high] of [
+      [-1, 0.6],
+      [0.6, 1.2],
+      [1.2, 1.8],
+      [1.8, 2.8],
+      [2.8, 4],
+    ] as const) {
+      const h = (low + high) / 2;
+      const [r, wide, deep] = [radius(h), across(h), thick(h)];
+      for (const [at, half] of [
+        [-0.84, 0.12],
+        [-0.52, 0.22],
+        [0, 0.3],
+        [0.52, 0.22],
+        [0.84, 0.12],
+      ] as const) {
+        const angle = strand(k, h) + (at * wide) / r;
+        add(beam(angle, r, deep * Math.sqrt(1 - at ** 2), half * wide), 1, low, high, false);
+      }
     }
   }
   return result;

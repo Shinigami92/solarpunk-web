@@ -2,7 +2,7 @@ import type { Vec3 } from '../surface.ts';
 import type { Draft } from '../towers/draft.ts';
 import { boards, brass, cells, coolLine, glow, shell, warmLine } from '../street/kinds.ts';
 import { bolt, boltRing, fine, plank, slab } from '../street/craft.ts';
-import { ball, disc, hoop, lathe, TAU, pole } from '../street/shapes.ts';
+import { ball, disc, hoop, lathe, pole, shut, TAU } from '../street/shapes.ts';
 import {
   band,
   bed,
@@ -132,7 +132,7 @@ function hall(d: Draft): void {
         [0.34, LIFT + 0.1],
         [0.3, LIFT + 0.15],
         [0.285, LIFT + 0.46],
-        [0.24, LIFT + 0.48],
+        [0.21, LIFT + 0.49],
       ],
       22,
     );
@@ -151,8 +151,10 @@ function hall(d: Draft): void {
   shell(d);
   const n = d.by(40, 16, 4, 4);
   d.tube(
-    Array.from({ length: n + 1 }, (_, i) => onHall(i / n, 1, -0.02)),
-    0.14,
+    ...shut(
+      Array.from({ length: n + 1 }, (_, i) => onHall(i / n, 1, -0.02)),
+      0.14,
+    ),
     d.by(6, 4, 3, 3),
   );
   if (d.lod > 0) return;
@@ -208,7 +210,7 @@ function platform(d: Draft): void {
       [13.86, 16.36, LIFT - 0.2, HALFWAY],
       [14.2, 16, HALFWAY, PLATFORM],
     ] as const) {
-      if (a === from) d.quad(p(r0, low), p(r1, low), p(r1, high), p(r0, high));
+      if (a === to) d.quad(p(r0, low), p(r1, low), p(r1, high), p(r0, high));
       else d.quad(p(r1, low), p(r0, low), p(r0, high), p(r1, high));
     }
   }
@@ -217,8 +219,9 @@ function platform(d: Draft): void {
   band(
     d,
     [
-      [14.19, PLATFORM - 0.1],
+      // From top to bottom, because it faces the tracks
       [14.19, PLATFORM - 0.07],
+      [14.19, PLATFORM - 0.1],
     ].map(([r, y]) => [r!, y!] as const),
     n,
     from,
@@ -243,12 +246,13 @@ function buffer(d: Draft): void {
     d.use('iron', [0.5, 0.55, 0.55], 0.3, 0.4);
     d.tube(
       [
+        [-0.329, 0.6, z],
         [-0.33, 0.6, z],
         [-0.36, 0.6, z],
         [-0.375, 0.6, z],
         [-0.378, 0.6, z],
       ],
-      (t) => (t === 1 ? 0 : t > 0.8 ? 0.12 : 0.15),
+      (t) => (t === 1 ? 0 : t === 0 ? 0.045 : t > 0.8 ? 0.12 : 0.15),
       16,
     );
     slab(d, 0, 0, z, 0.3, 0.03, 0.14, 0, { bevel: 0.006 });
@@ -292,7 +296,7 @@ function footOf(d: Draft, x: number, z: number, turn: number): void {
     ],
     d.by(20, 7, 4, 4),
   );
-  if (d.lod === 0) boltRing(d, x, LIFT + 0.075, z, 0.28, 6, 0.022, turn);
+  if (d.lod === 0) boltRing(d, x, LIFT + 0.09, z, 0.28, 6, 0.022, turn);
 }
 
 /** Shade above a lantern. It is closed from below. */
@@ -322,14 +326,16 @@ function mast(d: Draft, i: number): void {
   shell(d);
   const n = d.by(14, 6, 3, 2);
   d.tube(
-    Array.from({ length: n + 1 }, (_, k) => {
-      const t = k / n;
-      return at(
-        foot + 0.25 * Math.sin(Math.PI * t) - (foot - tip) * t ** 2.6,
-        (YARD.wire + 0.62) * Math.sin((Math.PI / 2) * t) ** 0.85,
-      );
-    }),
-    (t) => 0.13 - 0.085 * t,
+    ...shut(
+      Array.from({ length: n + 1 }, (_, k) => {
+        const t = k / n;
+        return at(
+          foot + 0.25 * Math.sin(Math.PI * t) - (foot - tip) * t ** 2.6,
+          (YARD.wire + 0.62) * Math.sin((Math.PI / 2) * t) ** 0.85,
+        );
+      }),
+      (t) => 0.13 - 0.085 * t,
+    ),
     d.by(8, 4, 3, 3),
   );
   footOf(d, c * foot, s * foot, a);
@@ -396,7 +402,7 @@ function places(d: Draft, i: number): void {
   const s = Math.sin(a);
   d.use('ceramic', [1.05, 1, 0.9], 0.1, 0.35);
   const strip = (r: number, side: number, along: number, wide: number): void =>
-    d.block(c * r - s * side, LIFT, s * r + c * side, along, LIFT + 0.014, wide, a);
+    d.block(c * r - s * side, LIFT, s * r + c * side, along, LIFT + 0.0175, wide, a);
   for (let k = 0; k < PLACES[i]!; k++) {
     const middle = slotAt(i, k);
     for (const e of [-1, 1]) {
@@ -434,7 +440,7 @@ function planBoard(d: Draft): void {
         ],
         18,
       );
-      boltRing(d, 0.16, 0.052, z, 0.19, 5, 0.018);
+      boltRing(d, 0.16, 0.064, z, 0.19, 5, 0.018);
     }
   }
   // Round tubes at the edge, with small balls on the corners
@@ -566,6 +572,16 @@ export const tram: Site = {
       glow(d);
       const [x, y, z] = onPetal(petal, 0, 0.98);
       ball(d, x, y, z, 0.12, 8);
+      // The last lantern hangs between both tips.
+      brass(d);
+      d.tube(
+        [
+          [x, y, z],
+          [c * LANTERNS[3]!, LIFT + YARD.wire + 0.58, s * LANTERNS[3]!],
+        ],
+        0.016,
+        5,
+      );
     }
     for (const [r0, r1, from, to] of BEDS) bed(stage, r0, r1, from, to, 'cherry', 0.66);
     if (d.lod > 1) return;

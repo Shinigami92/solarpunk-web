@@ -441,8 +441,10 @@ describe('volumes', () => {
       const item = items.find((other) => other.kind === kind)!;
       expect(walk(item)).toBeGreaterThan(0.4);
     }
-    // A post has no volume, so the player passes.
-    expect(walk(items.find(({ kind }) => kind === 'spinner')!)).toBeLessThan(0);
+    // Thin things don't take the place of a sun drop, but their pole stops the player.
+    const spinner = items.find(({ kind }) => kind === 'spinner')!;
+    expect(furnitureVolumes(spinner)).toEqual([]);
+    expect(walk(spinner)).toBeGreaterThan(0.3);
     physics.dispose();
   });
 });

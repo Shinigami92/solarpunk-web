@@ -22,8 +22,8 @@ import {
   type Site,
   type Spiral,
 } from './common.ts';
-import { roundBench } from './details.ts';
-import { leafGate, pottingBench, wheelbarrow } from './gardeners.ts';
+import { benchShape, roundBench } from './details.ts';
+import { leafGate, leafGateShape, pottingBench, wheelbarrow } from './gardeners.ts';
 import {
   blossomPetal,
   calyx,
@@ -375,7 +375,7 @@ function bridgeParts(d: Draft, climb: Climb): void {
     for (const i of [3, 6, 9])
       postLamp(
         d,
-        onBridge(climb, 3.6 + (free - 3.8) * (i / posts), side * 1.245, deck + 1.12),
+        onBridge(climb, 3.6 + (free - 3.8) * (i / posts), side * 1.245, deck + 1.1),
         0.062,
       );
   }
@@ -451,7 +451,8 @@ export const garden = (growth: Growth): Site => {
               const a = turn + 1.7 * t;
               return [
                 stairs.x * (1 - t) + Math.cos(a) * r,
-                LIFT + 0.005,
+                // They overlap in the middle.
+                LIFT + 0.004 + (k % 3) * 0.0015,
                 stairs.z * (1 - t) + Math.sin(a) * r,
               ];
             }),
@@ -663,8 +664,7 @@ export const garden = (growth: Growth): Site => {
       spiralShape(b, stairs);
       b.add(stairs.x, stairs.z, 0.95, 0.95, 0, deck + 4);
       b.ring(stairs.x, stairs.z, 1.28, 0.1, 0, TAU, 10, 0, LIFT + 0.34, true);
-      for (const a of BENCHES)
-        b.ring(0, 0, SEAT, 0.3, a - 1.7 / SEAT, a + 1.7 / SEAT, 3, 0, LIFT + 0.44, true);
+      for (const a of BENCHES) benchShape(b, SEAT, a, 1.7, LIFT);
       b.add(WORK[0], WORK[1], 0.34, 1.02, 0, LIFT + 0.88, false, WORK[2]);
       b.add(BARROW[0], BARROW[1], 0.62, 0.3, 0, LIFT + 0.6, false, BARROW[2]);
       const at = (along: number, side: number): readonly [number, number] => {
@@ -683,18 +683,7 @@ export const garden = (growth: Growth): Site => {
           false,
           angle,
         );
-      for (const { x, z, angle: turn, size } of gates)
-        for (const sign of [-1, 1])
-          b.add(
-            x - Math.sin(turn) * sign * (size * 0.66 + 0.1),
-            z + Math.cos(turn) * sign * (size * 0.66 + 0.1),
-            0.16,
-            0.28,
-            0,
-            2.4,
-            false,
-            turn,
-          );
+      for (const { x, z, angle: turn, size } of gates) leafGateShape(b, x, z, turn, size);
       for (let k = 0; k < 3; k++)
         b.add(
           house.x,

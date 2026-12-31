@@ -979,6 +979,21 @@ export function pavilion(
   // Crown
   brass(d);
   d.tube(hoop(0, 4.3, 0, wide * 0.31, d.by(24, 8, 4, 4)), 0.06, d.by(6, 3, 3, 3));
+  // A cross in the ring carries the leaves and the finial.
+  if (d.lod === 0)
+    for (const [x, z] of [
+      [wide * 0.31, 0],
+      [0, wide * 0.31],
+    ] as const)
+      d.tube(
+        [
+          [-x, 4.3, -z],
+          [0, 4.37, 0],
+          [x, 4.3, z],
+        ],
+        0.03,
+        5,
+      );
   const petals = d.by(9, 5, 3, 3);
   for (let k = 0; k < petals; k++) {
     drawLeaf(

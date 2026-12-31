@@ -133,6 +133,7 @@ function solarStem(
     (t) => 0.26 * (1 - t) + 0.06,
     d.by(6, 4, 3, 3),
   );
+  d.barrier(x, z, 0, 0.27, 0.27, y, y + height * 0.24, false);
   if (d.lod > 2) return;
   const count = Math.round(clamp(height * 0.75, 6, 14) * d.by(1, 1, 0.5, 0));
   const [across, rows] = [d.by(2, 1, 1, 1), d.by(4, 2, 1, 1)];
@@ -238,6 +239,8 @@ function pergola(d: Draft, design: Design, roof: Plan, y: number, share: number)
     }
     d.use('beam', [1, 0.95, 0.86], 0.2, 0.3);
     d.tube(line, d.by(0.2, 0.2, 0.32, 0.5), d.by(5, 4, 3, 3), 1.5);
+    for (const side of [-1, 1])
+      d.barrier(line[0]![0], roof.z + side * (half - 0.08), 0, 0.2, 0.26, y, y + 2.4, false);
   }
   const slats = d.by(9, 7, 4, 1);
   const wide = d.by(0.62, 0.62, 0.7, 0.9);
@@ -288,6 +291,7 @@ export function turbine(
     (t) => 0.2 - t * 0.1,
     d.by(6, 4, 3, 3),
   );
+  d.barrier(x, z, 0, 0.18, 0.18, y, y + height * 0.3, false);
   const rows = d.by(9, 5, 3, 1);
   const count = d.lod === 3 ? 2 : 3;
   for (let k = 0; k < count; k++) {
@@ -410,8 +414,35 @@ export function petals(
       () => d.use('ceramic', shell, 0.1, 0.5),
       () => d.use('solar', [1, 1.08, 1.05], 0.08, 0.5),
     );
-    if (d.lod > 1 && line === undefined) continue;
     const p = new Float64Array(6);
+    if (d.lod === 0)
+      // Around the roof garden the petals are walls. They lean out, so each has three rows.
+      for (const [low, high] of [
+        [0, 0.7],
+        [0.7, 1.5],
+        [1.5, 2.6],
+      ] as const) {
+        const at = (w: number, h: number): readonly [x: number, z: number] => {
+          let [from, to] = [0, rows];
+          for (let i = 0; i < 12; i++) {
+            sheet(((w + 1) / 2) * across, (from + to) / 2, p);
+            if (p[1]! < y + h) from = (from + to) / 2;
+            else to = (from + to) / 2;
+          }
+          return [p[0]!, p[2]!];
+        };
+        const [near, far] = [at(0, low), at(0, high)];
+        const lean = Math.hypot(far[0] - near[0], far[1] - near[1]);
+        for (const w of [-1, -1 / 3, 1 / 3]) {
+          const [ax, az] = at(w, (low + high) / 2);
+          const [bx, bz] = at(w + 2 / 3, (low + high) / 2);
+          const long = Math.hypot(bx - ax, bz - az) / 2;
+          const turn = Math.atan2(bz - az, bx - ax);
+          const deep = 0.11 + lean * 0.35;
+          d.barrier((ax + bx) / 2, (az + bz) / 2, turn, long, deep, y + low, y + high, false);
+        }
+      }
+    if (d.lod > 1 && line === undefined) continue;
     const rim: Vec3[] = [];
     for (let j = 1; j <= rows; j++) {
       sheet(0, j, p);

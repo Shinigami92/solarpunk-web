@@ -1,10 +1,10 @@
 import { terracePlaces } from '../../gameplay/towers.ts';
 import type { Lot } from '../plan/buildings.ts';
 import { Random } from '../random.ts';
-import { SurfaceBuilder } from '../surface.ts';
 import { describeTower, type Design } from './design.ts';
-import { Draft } from './draft.ts';
+import type { Draft } from './draft.ts';
 import { garden } from './garden.ts';
+import { solidsOf } from './ghost.ts';
 import { heartOf, type Heart, type HeartKind } from './hearts.ts';
 import { planOf } from './skins.ts';
 import type { Volume } from './volumes.ts';
@@ -59,85 +59,6 @@ export function gardens(d: Draft, design: Design, lot: Lot): void {
   });
 }
 
-/** Takes no geometry. */
-class NoSurface extends SurfaceBuilder {
-  override vertex(): number {
-    return 0;
-  }
-  override triangle(): void {}
-  /** Small things never stop anybody. */
-  override detail(): void {}
-}
-
-/**
- * Runs through a drawing without a result and only notes where things stand. So the walls for the
- * player always agree with the picture.
- */
-class GhostDraft extends Draft {
-  private readonly found: Volume[];
-  private readonly place: readonly [x: number, y: number, z: number, angle: number];
-
-  constructor(
-    out: SurfaceBuilder,
-    found: Volume[],
-    place: readonly [x: number, y: number, z: number, angle: number],
-  ) {
-    super(out, 0, ...place);
-    this.found = found;
-    this.place = place;
-  }
-
-  override at(x: number, y: number, z: number, turn: number): Draft {
-    const [px, py, pz, angle] = this.place;
-    const [c, s] = [Math.cos(angle), Math.sin(angle)];
-    return new GhostDraft(this.out, this.found, [
-      px + x * c - z * s,
-      py + y,
-      pz + x * s + z * c,
-      angle + turn,
-    ]);
-  }
-
-  override barrier(
-    x: number,
-    z: number,
-    turn: number,
-    hx: number,
-    hz: number,
-    bottom: number,
-    top: number,
-    walkable: boolean,
-  ): void {
-    const [px, py, pz, angle] = this.place;
-    const [c, s] = [Math.cos(angle), Math.sin(angle)];
-    this.found.push({
-      x: px + x * c - z * s,
-      z: pz + x * s + z * c,
-      angle: angle + turn,
-      depth: hx * 2,
-      width: hz * 2,
-      bottom: py + bottom,
-      top: py + top,
-      walkable,
-    });
-  }
-
-  override plant(): boolean {
-    return true;
-  }
-  override grid(): void {}
-  override quad(): void {}
-  override cap(): void {}
-  override ledge(): void {}
-  override tube(): void {}
-  override sheet(): void {}
-}
-
 /** Furniture, trees and hearts of the sky gardens as walls, only for the player. */
-export function gardenVolumes(lot: Lot): Volume[] {
-  const found: Volume[] = [];
-  const out = new NoSurface();
-  out.plants = [];
-  gardens(new GhostDraft(out, found, [lot.x, lot.y, lot.z, lot.facing]), describeTower(lot), lot);
-  return found;
-}
+export const gardenVolumes = (lot: Lot): Volume[] =>
+  solidsOf([lot.x, lot.y, lot.z, lot.facing], (d) => gardens(d, describeTower(lot), lot));

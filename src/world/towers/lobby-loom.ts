@@ -268,8 +268,8 @@ function yarnShelves(x: number, z: number): Piece {
         const tint = tints[Math.floor(((at + half) / (half * 2)) * tints.length)]!;
         const light = 0.8 + 0.4 * rng.next();
         d.use('fabric', [tint[0] * light, tint[1] * light, tint[2] * light], 0.1, PLAIN);
-        ball(d, 0.27, level + r * 0.95, at, r, 8);
-        if (rng.chance(0.55)) ball(d, 0.25, level + r * 2.7, at + 0.02, r * 0.95, 8);
+        ball(d, 0.27, level + r * 0.95, at, r, 11);
+        if (rng.chance(0.55)) ball(d, 0.25, level + r * 2.7, at + 0.02, r * 0.95, 11);
       }
     },
   });

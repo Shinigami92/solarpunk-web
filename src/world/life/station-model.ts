@@ -48,6 +48,9 @@ const ribAt = (steps: number): Vec3[] =>
     steps,
   );
 
+/** How far from the back a rib is at a height. */
+const ribX = (y: number): number => ribAt(60).find(([, high]) => high >= y)![0];
+
 /** The glass wing. u runs along the platform from -1 to 1, v from the back to the front. */
 function wing(s: Station, u: number, v: number, lift = 0): Vec3 {
   const b = u * ROOF;
@@ -238,7 +241,7 @@ function ribs(d: Draft, s: Station): void {
     // Two arms open sideways below the glass, like the veins of a leaf.
     for (const side of [-1, 1]) {
       const reach = Math.abs(b + side * 1.5) > ROOF - 0.4 ? 1.1 : 1.5;
-      const end = wing(s, (b + side * reach) / ROOF, 0.62, -0.05);
+      const end = wing(s, (b + side * reach) / ROOF, 0.62, -0.025);
       const middle = at(s, POST + 0.5, 2.72, b + side * reach * 0.42);
       pole(
         d,
@@ -356,14 +359,16 @@ function screen(d: Draft, s: Station): void {
     const middle = k === 1;
     shade(d);
     const n = d.by(12, 4, 3, 3);
-    const bar = (y: number, arch: number, r: number): void =>
-      d.tube(
-        Array.from({ length: n + 1 }, (_, i) =>
-          at(s, x, y + arch * Math.sin((Math.PI * i) / n), from + ((to - from) * i) / n),
-        ),
-        r,
-        d.by(6, 4, 3, 3),
+    const bar = (y: number, arch: number, r: number): void => {
+      // Up here the ribs bend away from the wall, and short arms reach out to them.
+      const arm = y > 2.2 ? 0.1 : 0;
+      const [a, b] = [from + arm, to - arm];
+      const way = Array.from({ length: n + 1 }, (_, i) =>
+        at(s, x, y + arch * Math.sin((Math.PI * i) / n), a + ((b - a) * i) / n),
       );
+      const ends = [from, to].map((e) => at(s, ribX(y), y, e));
+      d.tube(arm ? [ends[0]!, ...way, ends[1]!] : way, r, d.by(6, 4, 3, 3));
+    };
     bar(middle ? 2.56 : 2.12, 0, 0.022);
     bar(2.74, 0, 0.022);
     bar(0.16, 0, 0.028);
@@ -419,7 +424,8 @@ function lamp(d: Draft, s: Station, b: number): void {
   d.tube(
     [
       [x, y, b],
-      [x, y - 0.3, b],
+      // Into the bulb
+      [x, y - 0.38, b],
     ],
     0.012,
     4,
@@ -442,6 +448,20 @@ function lamp(d: Draft, s: Station, b: number): void {
       shape: (a, t) => (d.lod > 0 ? 1 : 1 + 0.1 * (1 - t) ** 2 * Math.cos(a * 6)),
     },
   );
+  // Its inside, for whoever sits below
+  if (d.lod === 0)
+    lathe(
+      d,
+      x,
+      b,
+      [
+        [0.02, y - 0.3],
+        [0.078, y - 0.35],
+        [0.15, y - 0.5],
+      ],
+      18,
+      { plain: true, shape: (a, t) => 1 + 0.1 * t ** 2 * Math.cos(a * 6) },
+    );
   glow(d);
   if (d.lod > 0) bulb(d, x, y - 0.44, b, 0.09);
   else ball(d, x, y - 0.45, b, 0.075, 12);
@@ -622,7 +642,9 @@ function charger(d: Draft, s: Station): void {
   }
   if (d.lod > 0) return;
   coolLine(d, s.seed);
-  d.tube([at(s, over, high + 0.075, -1.2), at(s, over, high + 0.075, 1.2)], 0.011, 4);
+  // It lies on the bars that hold both rails.
+  const ends = [RIBS[1], RIBS[2]].map((b) => at(s, over, high + 0.055, b * 0.86));
+  d.tube(ends, 0.011, 4);
 }
 
 /** A tram stop: platform, glass roof on ribs, bench, lamps, name, line map and flowers. */

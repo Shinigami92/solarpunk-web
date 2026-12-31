@@ -342,7 +342,8 @@ describe('ways on the sites', () => {
               Math.hypot(a[0] - control.x, a[1] - control.z) -
               Math.hypot(b[0] - control.x, b[1] - control.z),
           )
-          .slice(0, 6);
+          // The closest ones may be on a bridge, where a railing is in the way.
+          .slice(0, 12);
         const arrives = starts.some((start) => {
           stand(...start);
           return walk(control.x, control.z, 1.2) < 1.2;

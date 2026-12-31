@@ -9,6 +9,7 @@ import { SurfaceBuilder } from '../src/world/surface.ts';
 import { BASE, describeTower, PLINTH } from '../src/world/towers/design.ts';
 import { buildLobby, lobbyPeople, planLobby } from '../src/world/towers/lobby-build.ts';
 import { lobbyOf, OPEN_LOBBIES } from '../src/world/towers/lobby-list.ts';
+import { NICHE } from '../src/world/towers/lobby-shell.ts';
 import { GATE, LANE, sideAt, type Hall } from '../src/world/towers/lobby.ts';
 import { towerVolumes, type Volume } from '../src/world/towers/volumes.ts';
 
@@ -117,7 +118,7 @@ describe('open halls of skyscrapers', () => {
     buildLobby(out, describeTower(lot), lot);
     const { position, index } = out.build();
     expect(position.every(Number.isFinite)).toBe(true);
-    expect(index.length / 3).toBeLessThan(80_000);
+    expect(index.length / 3).toBeLessThan(85_000);
   });
 });
 
@@ -159,7 +160,8 @@ describe('walking into the hall of a skyscraper', () => {
     expect(player.position.y).toBeCloseTo(lot.y + PLINTH, 1);
     expect(lift.foot.y).toBeCloseTo(lot.y + PLINTH, 5);
     // The core, the glass and the doors beside the gate are solid.
-    expect(go(toCity(lot, hall.x0 - 2, 0), 4)).toBeGreaterThan(1.8);
+    // Straight on is the niche of the lifts, where the back wall stops the player.
+    expect(go(toCity(lot, hall.x0 - 2, 0), 4)).toBeGreaterThan(2 - NICHE.deep + 0.3);
     expect(go(toCity(lot, hall.x1 - 1.4, 0))).toBe(0);
     expect(go(toCity(lot, hall.x1 - 1.4, GATE.half + 1))).toBe(0);
     expect(go(toCity(lot, hall.x1 + 1.5, GATE.half + 1), 4)).toBeGreaterThan(1.2);

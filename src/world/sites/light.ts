@@ -13,6 +13,7 @@ import {
   LIFT,
   onPetal,
   PALE,
+  petalShape,
   ribbon,
   SAND,
   SEA,
@@ -21,7 +22,7 @@ import {
   type Site,
   type Stage,
 } from './common.ts';
-import { roundBench } from './details.ts';
+import { benchShape, roundBench } from './details.ts';
 
 /** Metres between two cells of a light garden. */
 export const SPACING = 3;
@@ -134,7 +135,7 @@ function gateParts(d: Draft, petal: Petal): void {
     ],
     20,
   );
-  boltRing(d, petal.x, LIFT + 0.043, petal.z, 0.275, 6, 0.024, 0.3);
+  boltRing(d, petal.x, LIFT + 0.056, petal.z, 0.275, 6, 0.024, 0.3);
   const side: Vec3 = [-Math.sin(petal.angle), 0, Math.cos(petal.angle)];
   const back = (s: number, t: number): Vec3 => onPetal(petal, s, t, 0.062);
   fine(d, () => {
@@ -243,10 +244,9 @@ export const light: Site = {
     for (const [r0, r1, from, to] of BEDS) bedShape(b, r0, r1, from, to);
     for (let k = 0; k < 4; k++) {
       const a = ((k + 0.5) / 4) * TAU;
-      b.ring(0, 0, 15.26, 0.3, a - 0.15, a + 0.15, 3, 0, LIFT + 0.44, true);
+      benchShape(b, 15.26, a, 2.1, LIFT);
       for (const sign of [-1, 1]) {
-        const { x, z } = petalAt((k / 4) * TAU, sign);
-        b.add(x, z, 0.45, 0.45, 0, 4, false, (k / 4) * TAU);
+        petalShape(b, petalAt((k / 4) * TAU, sign), [0, 0.1, 0.2, 0.35, 0.55]);
       }
     }
   },

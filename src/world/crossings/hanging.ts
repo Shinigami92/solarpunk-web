@@ -147,14 +147,19 @@ function mast(d: Draft, c: Crossing, x: number): void {
     fine(d, () => {
       warmLine(d);
       const inner = at.slice(3).map((t) => place(t, side));
-      d.grid(1, inner.length - 1, false, (i, j, p) => {
+      const last = inner.length - 1;
+      d.grid(1, last, false, (i, j, p) => {
         const [px, py, pz] = inner[j]!;
+        const [, by, bz] = inner[Math.max(0, j - 1)]!;
+        const [, ay, az] = inner[Math.min(last, j + 1)]!;
+        const l = Math.hypot(ay - by, az - bz) || 1;
         const r = lerp(MAST.half, 0.085, at[j + 3]!) * 1.03;
         // Two short cords on the inner side, turned to the walkway
         const turn = (i ? -1 : 1) * side * 0.16;
         p[0] = px + Math.sin(turn) * r;
-        p[1] = py;
-        p[2] = pz - side * Math.cos(turn) * r;
+        // The inner side turns down where the mast bends to the middle.
+        p[1] = py + ((side * (az - bz)) / l) * Math.cos(turn) * r;
+        p[2] = pz - ((side * (ay - by)) / l) * Math.cos(turn) * r;
       });
     });
   }
@@ -179,6 +184,7 @@ function mast(d: Draft, c: Crossing, x: number): void {
     px,
     0,
     [
+      [0.05, py - 0.1],
       [0.12, py - 0.1],
       [0.16, py + 0.06],
       [0.1, py + 0.12],

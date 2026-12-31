@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Physics } from '../src/player/physics.ts';
 import type { Intent } from '../src/player/input.ts';
 import { Player } from '../src/player/player.ts';
+import { wallTest } from '../src/gameplay/goals.ts';
 import { buildBuilding } from '../src/world/architecture/building.ts';
 import { createPlan } from '../src/world/plan/plan.ts';
 import { INDOORS } from '../src/world/rooms/bake.ts';
@@ -183,6 +184,8 @@ describe('what is drawn of open houses', () => {
 });
 
 describe('walking into open houses', () => {
+  const climbable = wallTest(plan.lots);
+
   it.each(names)(
     '%s at %d, %d can be entered from the street and left again',
     async (_kind, _x, _z, lot) => {
@@ -203,6 +206,9 @@ describe('walking into open houses', () => {
         return Math.hypot(to[0] - player.position.x, to[2] - player.position.z);
       };
       for (let i = 0; i < 20; i++) player.step(STEP, still, 0, 0);
+      // Once vines cover the walls, everybody can climb them, but not at the open door.
+      const { ladder } = player;
+      player.ladder = (x, y, z, yaw) => climbable(x, y, z, yaw) !== undefined;
       expect(go(inside)).toBeLessThan(0.3);
       expect(player.position.y).toBeCloseTo(lot.y + 0.05, 1);
       // The walls are as solid as before.
@@ -210,6 +216,7 @@ describe('walking into open houses', () => {
       const pane = toWorld(room, [x1 + 2, 0, window.z]);
       go(toWorld(room, [x1 - 1.1, 0, door.z]));
       expect(go(outside)).toBeLessThan(0.3);
+      player.ladder = ladder;
       expect(go(pane)).toBeLessThan(1.2);
       expect(go(toWorld(room, [x1 - 1, 0, window.z]))).toBeGreaterThan(0.6);
     },

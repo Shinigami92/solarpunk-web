@@ -162,16 +162,19 @@ export function crossingStrips(c: Crossing): Strip[] {
     z: number,
     width: number,
     deep: number,
+    /** How much further from the middle line the far end lies. */
+    aside = 0,
   ): void => {
     const [x, cz] = toCity(c, (x0 + x1) / 2, z);
+    const run = Math.hypot(x1 - x0, aside);
     result.push({
       x,
       y: (y0 + y1) / 2,
       z: cz,
-      angle: c.angle,
-      slope: (y1 - y0) / (x1 - x0),
+      angle: c.angle + Math.atan2(aside, x1 - x0),
+      slope: (y1 - y0) / run,
       width,
-      length: x1 - x0 + 0.06,
+      length: run + 0.06,
       deep,
     });
   };
@@ -180,7 +183,8 @@ export function crossingStrips(c: Crossing): Strip[] {
   for (let i = 1; i < at.length; i++) {
     const [x0, x1] = [at[i - 1]!, at[i]!];
     const [y0, y1] = [wayAt(c, x0), wayAt(c, x1)];
-    const half = Math.min(halfAt(c, x0), halfAt(c, x1));
+    const [h0, h1] = [halfAt(c, x0), halfAt(c, x1)];
+    const half = Math.min(h0, h1);
     add(x0, x1, y0, y1, 0, half * 2, 0.3);
     if (c.kind === 'isle' && Math.min(Math.abs(x0), Math.abs(x1)) < PLAZA - 0.3) continue;
     // Beds with flowers can be stepped on, the rails are only as thick as they look.
@@ -190,7 +194,9 @@ export function crossingStrips(c: Crossing): Strip[] {
       if (c.kind === 'arch') {
         add(x0, x1, y0 + 0.32, y1 + 0.32, side * (half + bed / 2), bed, 0.5);
       }
-      add(x0, x1, y0 + tall, y1 + tall, side * (half + 0.06), 0.1, tall + 0.1);
+      // Where a walkway gets wider, its rails run at an angle.
+      const [edge, aside] = [(h0 + h1) / 2 + 0.06, side * (h1 - h0)];
+      add(x0, x1, y0 + tall, y1 + tall, side * edge, 0.1, tall + 0.1, aside);
     }
   }
   if (c.kind !== 'isle') return result;

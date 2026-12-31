@@ -102,8 +102,8 @@ export function buildArch(d: Draft, rng: Random, c: Crossing): void {
     // One line of light below the lip and one along the feet.
     (style ? warmLine : coolLine)(d);
     draw((w) => [
-      [w + BED + 0.034, 0.075],
-      [w + BED + 0.008, 0.035],
+      [w + BED + 0.038, 0.075],
+      [w + BED + 0.016, 0.035],
     ]);
     if (d.lod === 0) {
       warmLine(d);

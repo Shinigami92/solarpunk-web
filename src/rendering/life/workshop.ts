@@ -59,13 +59,19 @@ export class Workshop extends Kit {
     return sides <= least ? sides : Math.max(least, Math.round(sides * this.round));
   }
 
-  override tube(points: readonly P3[], radius: number | ((t: number) => number), sides = 6): void {
+  override tube(
+    points: readonly P3[],
+    radius: number | ((t: number) => number),
+    sides = 6,
+    ends = false,
+  ): void {
     const last = points.length - 1;
     const thin = this.round < 1 && last > 7;
     super.tube(
       thin ? points.filter((_, i) => i % 2 === 0 || i === last) : points,
       radius,
       this.few(sides, 4),
+      ends,
     );
   }
 

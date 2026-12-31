@@ -127,8 +127,12 @@ function stair(d: Draft, r: number, top: number, inner: number): void {
       p[4] = k * 0.4 + j * Math.max(0.05, Math.abs(profile[k]![0] - profile[k + 1]![0]));
     });
   }
-  d.quad(at(0, inner, -1.2), at(0, r, -1.2), at(0, r, top - 0.03), at(0, inner, top));
-  d.quad(at(n, r, -1.2), at(n, inner, -1.2), at(n, inner, top), at(n, r, top - 0.03));
+  // Two parts, so that they follow the rounded edge
+  const edge = r - 0.05;
+  d.quad(at(0, inner, -1.2), at(0, edge, -1.2), at(0, edge, top), at(0, inner, top));
+  d.quad(at(0, edge, -1.2), at(0, r + 0.02, -1.2), at(0, r, top - 0.05), at(0, edge, top));
+  d.quad(at(n, edge, -1.2), at(n, inner, -1.2), at(n, inner, top), at(n, edge, top));
+  d.quad(at(n, r + 0.02, -1.2), at(n, edge, -1.2), at(n, edge, top), at(n, r, top - 0.05));
 }
 
 /** The terrace at the foot, with round stairs, a band of light and lines of brass. */
@@ -171,8 +175,8 @@ function terrace(d: Draft): void {
       0,
       0,
       [
-        [r + 0.03, FOOT + 0.006],
-        [r - 0.03, FOOT + 0.006],
+        [r + 0.03, FOOT + 0.008],
+        [r - 0.03, FOOT + 0.008],
       ],
       sides,
     );
@@ -361,7 +365,19 @@ function deck(d: Draft): void {
   plate(HIGH, true, 0, 1, -0.42);
   if (d.lod < 2) {
     d.use('timber', [0.8, 0.64, 0.5], 0.2, 0.6);
-    plate(HIGH - THICK, false, 0, 1, -0.1);
+    // A little above the edge of the calyx, which ends here
+    plate(HIGH - THICK + 0.015, false, 0, 1, -0.1);
+    // Edge of the hole for the lift
+    lathe(
+      d,
+      0,
+      0,
+      [
+        [inside, HIGH],
+        [inside, HIGH - THICK],
+      ],
+      n / 2,
+    );
   }
   // A frame of pale stone, a nose of ceramic and a line of light below it
   d.use('limestone', [1.08, 1.05, 0.98], 0.08, 0.7);
@@ -527,10 +543,11 @@ function kiosk(d: Draft, y: number, door: number): void {
     },
     () => shell(d),
     () => wood(d),
+    'rim',
   );
   if (d.lod > 1) return;
   glow(d);
-  d.tube(hoop(0, y + 2.74, 0, r + 0.1, d.by(48, 24, 8, 8)), 0.035, 6);
+  d.tube(hoop(0, y + 2.74, 0, r + 0.16, d.by(48, 24, 8, 8)), 0.035, 6);
   brass(d);
   d.tube(
     hoop(0, y + 1.02, 0, r, d.by(48, 24, 8, 8)).filter(([x]) => x * door < r * 0.9),
@@ -587,6 +604,8 @@ function lamp(d: Draft, x: number, z: number, y: number, tall: number): void {
     x + lean * 1.25,
     z,
     [
+      // Closed around the bulb
+      [0.04, y + tall * 0.9],
       [0.2, y + tall * 0.88],
       [0.16, y + tall * 0.91],
       [0.05, y + tall * 0.935],
@@ -723,7 +742,7 @@ function jetty(d: Draft): void {
   boards(d, 0.8);
   d.grid(1, rows, false, (i, j, p) => {
     const x = at(j);
-    [p[0], p[1], p[2]] = [x, HIGH + 0.015, z + (i ? 1 : -1) * wide(x)];
+    [p[0], p[1], p[2]] = [x, HIGH + 0.015, z + (i ? -1 : 1) * wide(x)];
     [p[3], p[4]] = [p[0]!, p[2]!];
   });
   wood(d, 0.3);
@@ -731,7 +750,7 @@ function jetty(d: Draft): void {
   const low = (x: number): number => HIGH - 0.1 - 0.34 * (1 - (from - x) / (from - to));
   d.grid(1, rows, false, (i, j, p) => {
     const x = at(j);
-    [p[0], p[1], p[2]] = [x, low(x), z + (i ? -1 : 1) * wide(x)];
+    [p[0], p[1], p[2]] = [x, low(x), z + (i ? 1 : -1) * wide(x)];
     [p[3], p[4]] = [p[2]!, p[0]!];
   });
   shell(d);
@@ -955,6 +974,8 @@ function island(d: Draft, x: number, z: number, seed: number): void {
       [r - 0.36, HIGH + 0.06],
       [r - 0.2, HIGH + 0.34],
       [r - 0.06, HIGH + 0.41],
+      // One sees it between the slats.
+      [r - 0.52, HIGH + 0.405],
     ],
     sides,
   );
@@ -984,9 +1005,10 @@ function island(d: Draft, x: number, z: number, seed: number): void {
     x,
     z,
     [
-      [r - 0.55, HIGH + 0.4],
-      [r - 0.55, HIGH + 0.6],
-      [r - 0.58, HIGH + 0.63],
+      // Close to the last board of the seat
+      [r - 0.515, HIGH + 0.4],
+      [r - 0.53, HIGH + 0.6],
+      [r - 0.57, HIGH + 0.63],
       [r - 0.63, HIGH + 0.62],
       [r - 0.64, HIGH + 0.54],
     ],
@@ -1026,7 +1048,7 @@ function telescope(d: Draft): void {
       [0.06, HIGH + 0.16],
       [0.045, HIGH + 0.8],
       [0.07, HIGH + 1.18],
-      [0.05, HIGH + 1.24],
+      [0.045, HIGH + 1.32],
     ],
     d.by(20, 10, 4, 4),
     { plain: true },
@@ -1169,8 +1191,8 @@ function gardens(d: Draft): void {
         px,
         pz,
         [
-          [0.55, FOOT + 0.16],
-          [0.01, FOOT + 0.19],
+          [0.555, FOOT + 0.186],
+          [0.01, FOOT + 0.2],
         ],
         d.by(18, 8, 5, 5),
       );

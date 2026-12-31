@@ -3,7 +3,7 @@ import type { Draft } from '../towers/draft.ts';
 import { grow } from '../street/green.ts';
 import { brass, coolLine, glow, shell, wood } from '../street/kinds.ts';
 import { fine, plank } from '../street/craft.ts';
-import { ball, disc, hoop, lathe, TAU } from '../street/shapes.ts';
+import { ball, disc, face, hoop, lathe, shut, TAU } from '../street/shapes.ts';
 import {
   band,
   bed,
@@ -71,7 +71,7 @@ function gauge(d: Draft, x: number, z: number, k: number): void {
     x,
     z,
     [
-      [0.95, LIFT + 0.34],
+      [0.97, LIFT - 0.01],
       [0.92, LIFT + 0.46],
       [0.76, LIFT + 0.6],
       [radius + 0.1, foot - 0.02],
@@ -159,7 +159,8 @@ function aqueduct(d: Draft, i: 0 | 1): void {
           [-0.5, 0],
         ]
       : [
-          [0.36, -0.06],
+          // Down to the bed of the channel
+          [0.37, -0.09],
           [0.4, 0.04],
           [0.52, 0.04],
           [0.54, -0.1],
@@ -169,7 +170,7 @@ function aqueduct(d: Draft, i: 0 | 1): void {
           [-0.54, -0.1],
           [-0.52, 0.04],
           [-0.4, 0.04],
-          [-0.36, -0.06],
+          [-0.37, -0.09],
         ];
   shell(d, 0.3);
   d.grid(cut.length - 1, n, false, (k, j, p) => {
@@ -178,6 +179,15 @@ function aqueduct(d: Draft, i: 0 | 1): void {
     p[3] = k * 0.2;
     p[4] = (l * j) / n;
   });
+  if (d.lod < 2)
+    for (const end of [0, 1])
+      face(
+        d,
+        cut.map(([side, y]) => put(l * end, side, top + y)),
+        c * (end * 2 - 1),
+        0,
+        s * (end * 2 - 1),
+      );
   d.use('ceramic', DARK, 0, 0.3);
   ribbon(
     d,
@@ -192,19 +202,19 @@ function aqueduct(d: Draft, i: 0 | 1): void {
     if (d.lod > 2) continue;
     for (const side of [-0.42, 0.42]) {
       shell(d);
-      d.tube(
-        Array.from({ length: steps + 1 }, (_, j) => {
-          const t = j / steps;
-          const high = Math.sin(Math.PI * t) ** 0.55;
-          return put(
-            from + (to - from) * t,
-            side * (1.5 - 0.5 * high),
-            LIFT + 1 + (top - LIFT - 1.4) * high,
-          );
-        }),
-        (t) => 0.1 + 0.06 * Math.abs(t * 2 - 1),
-        d.by(6, 4, 3, 3),
-      );
+      const arch = Array.from({ length: steps + 1 }, (_, j) => {
+        const t = j / steps;
+        const high = Math.sin(Math.PI * t) ** 0.55;
+        return put(
+          from + (to - from) * t,
+          side * (1.5 - 0.5 * high),
+          LIFT + 1 + (top - LIFT - 1.4) * high,
+        );
+      });
+      const thick = (t: number): number => 0.1 + 0.06 * Math.abs(t * 2 - 1);
+      // One sees their ends from below.
+      const [points, radius] = d.lod ? [arch, thick] : shut(arch, thick);
+      d.tube(points, radius, d.by(6, 4, 3, 3));
     }
   }
   for (let k = 0; k <= SPANS; k++) {
@@ -542,15 +552,13 @@ export const water: Site = {
       const [a, e] = DUCT_ENDS[i];
       const l = Math.hypot(e[0] - a[0], e[1] - a[1]);
       const angle = Math.atan2(e[1] - a[1], e[0] - a[0]);
-      for (let k = 0; k <= SPANS; k++)
-        b.add(
-          a[0] + ((e[0] - a[0]) * k) / SPANS,
-          a[1] + ((e[1] - a[1]) * k) / SPANS,
-          0.24,
-          0.24,
-          0,
-          DUCTS[i],
-        );
+      for (let k = 0; k <= SPANS; k++) {
+        const x = a[0] + ((e[0] - a[0]) * k) / SPANS;
+        const z = a[1] + ((e[1] - a[1]) * k) / SPANS;
+        b.add(x, z, 0.24, 0.24, 0, DUCTS[i]);
+        // Here the arches begin on both sides.
+        b.add(x, z, 0.24, 0.76, LIFT + 0.9, DUCTS[i], false, angle);
+      }
       b.add(
         (a[0] + e[0]) / 2,
         (a[1] + e[1]) / 2,
@@ -562,7 +570,11 @@ export const water: Site = {
         angle,
       );
     }
-    b.add(SPRING[0], SPRING[1], 0.95, 0.95, 0, LIFT + 1, false, 0.86);
+    for (let k = 0; k < 4; k++)
+      b.add(SPRING[0], SPRING[1], 1.14, 0.47, 0, LIFT + 0.4, false, 0.86 + (k * Math.PI) / 4);
+    // Petals around the back of the spring
+    b.ring(SPRING[0], SPRING[1], 1.28, 0.16, 0.86 - 2.2, 0.86 + 2.2, 7, 0, LIFT + 1.1);
+    b.ring(SPRING[0], SPRING[1], 1.55, 0.14, 0.86 - 2.2, 0.86 + 2.2, 7, LIFT + 1.1, LIFT + 1.7);
     for (const { x, z, angle } of WHEELS) b.add(x, z, 1.5, 0.75, 0, LIFT + 3.4, false, angle);
     for (const [r0, r1, from, to] of BEDS) bedShape(b, r0, r1, from, to);
     for (const [a, r] of SEATS)

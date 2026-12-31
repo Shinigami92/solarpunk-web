@@ -923,18 +923,21 @@ export class Player {
     const top = y + walk.climb + 0.3;
     if (this.physics.ray(x, y + 1, z, 0, 1, 0, top - y - 1 + 0.4) !== null) return;
     if (this.physics.ray(x, top, z, dx, 0, dz, ahead + BODY.radius) !== null) return;
-    const down = this.physics.ray(x + dx * ahead, top, z + dz * ahead, 0, -1, 0, walk.climb);
+    const [climbX, climbZ] = [x + dx * ahead, z + dz * ahead];
+    const down = this.physics.ray(climbX, top, climbZ, 0, -1, 0, walk.climb);
     if (down === null) return;
     const ledge = top - down;
     if (ledge - y < 0.5 || ledge - y > walk.climb) return;
+    // Indoors the body wouldn't fit between a cupboard and the ceiling, and be stuck there.
+    if (this.physics.ray(climbX, ledge + 0.1, climbZ, 0, 1, 0, BODY.height) !== null) return;
     this.climb = {
       time: 0,
       duration: walk.climbTime,
       backX: 0,
       backZ: 0,
-      x: x + dx * ahead,
+      x: climbX,
       y: ledge + 0.04,
-      z: z + dz * ahead,
+      z: climbZ,
       fromX: x,
       fromY: y,
       fromZ: z,

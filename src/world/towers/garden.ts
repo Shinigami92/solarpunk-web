@@ -283,6 +283,21 @@ export function garden(
         p[4] = at.z;
       });
       if (d.lod === 0) curb(d, outline, y, lip, q0, q1, parts, palette.accent);
+      const solid = (a: number, b: number): void => {
+        const { x: ax, z: az } = locate(outline, a, lip - 1.04, s);
+        const { x: bx, z: bz } = locate(outline, b, lip - 1.04, s);
+        const long = Math.hypot(bx - ax, bz - az) / 2;
+        if (long > 2.8) {
+          solid(a, (a + b) / 2);
+          solid((a + b) / 2, b);
+          return;
+        }
+        const turn = Math.atan2(bz - az, bx - ax);
+        d.barrier((ax + bx) / 2, (az + bz) / 2, turn, long, 0.71, y, y + 0.34, true);
+      };
+      const pieces = Math.ceil((q1 - q0) * 2.5);
+      for (let i = 0; i < pieces; i++)
+        solid(q0 + ((q1 - q0) * i) / pieces, q0 + ((q1 - q0) * (i + 1)) / pieces);
     }
   // A soft hedge spills over the edge.
   if (d.lod === 3) fringe(d, rng, outline, 0, 8, y + 0.2, () => lip - 0.4, 1.7, 2.2, 1.4);

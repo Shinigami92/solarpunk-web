@@ -254,6 +254,22 @@ export function pole(
   });
 }
 
+/** Points and radius of a bar whose ends are closed, for `pole` and `Draft.tube`. */
+export function shut(
+  points: readonly Vec3[],
+  radius: number | ((t: number) => number),
+): [points: Vec3[], radius: (t: number) => number] {
+  const last = points.length - 1;
+  return [
+    [points[0]!, ...points, points[last]!],
+    (t) => {
+      const at = Math.round(t * (last + 2)) - 1;
+      if (at < 0 || at > last) return 0;
+      return typeof radius === 'number' ? radius : radius(at / last);
+    },
+  ];
+}
+
 /** Flat round plate, seen from above. */
 export function disc(d: Draft, x: number, y: number, z: number, r: number, sides: number): void {
   const points: Vec3[] = [];

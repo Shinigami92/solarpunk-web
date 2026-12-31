@@ -161,6 +161,7 @@ export function calyx(d: Draft, x: number, y: number, z: number): void {
     x,
     z,
     [
+      [0.3, y - 2.2],
       [0.95, y - 2.1],
       [1.12, y - 1.5],
       [1.05, y - 1.1],
@@ -208,7 +209,8 @@ export function calyx(d: Draft, x: number, y: number, z: number): void {
     skin(d, [1.05, 0.86, 0.5]);
     d.tube(
       [
-        [x + Math.cos(a) * 0.4, y + 0.4, z + Math.sin(a) * 0.4],
+        // From the bottom of the cup
+        [x + Math.cos(a) * 0.4, y - 2.17, z + Math.sin(a) * 0.4],
         [x + Math.cos(a) * far * 0.8, y + 2, z + Math.sin(a) * far * 0.8],
         tip,
       ],

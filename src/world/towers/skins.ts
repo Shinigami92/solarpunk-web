@@ -69,6 +69,9 @@ const openings = ({ height, terraces }: Design): [from: number, to: number][] =>
   [height, Infinity],
 ];
 
+/** Two of these are as high as a person who jumps. */
+const REACH = 1.3;
+
 /** Bars that follow the facade from bottom to top. */
 export function ribs(d: Draft, r: Ribs): void {
   const points = r.points ?? d.by(4, 3, 2, 2);
@@ -110,6 +113,15 @@ export function ribs(d: Draft, r: Ribs): void {
       const end = r.heights.findIndex((y) => y >= high);
       const count = (end < 0 ? rows : end) - first;
       if (count > 0) d.grid(1, count, false, (k, j, p) => at(k ? 0 : points - 1, first + j, p));
+      // People walk between the ribs here. Two boxes follow one that leans.
+      for (const up of [0, REACH]) {
+        const y = low + up;
+        const middle = y + REACH / 2;
+        const out = r.proud(i, middle);
+        const { x, z, nx, nz } = locate(r.plan(middle), r.along(i, middle), out / 2 - 0.075, s);
+        const wide = r.width(i, middle) * 0.45;
+        d.barrier(x, z, Math.atan2(nz, nx), out / 2 + 0.075, wide, y, y + REACH, false);
+      }
     }
   }
 }
@@ -468,11 +480,13 @@ function blade(d: Draft, design: Design, body: Body): void {
   }
 }
 
+/** Ivy covers the short cores of open gardens. */
+export const isOvergrown = ({ skin, y0, y1 }: Body): boolean => skin === 'core' && y1 - y0 <= 14;
+
 /** Planted service core between two parts of a tower. */
 function core(d: Draft, design: Design, body: Body): void {
   const shape = body.at(body.y0);
-  const tall = body.y1 - body.y0 > 14;
-  if (!tall) {
+  if (isOvergrown(body)) {
     // Ivy covers the core like the trunk of an old tree: wide at the root and under the ceiling.
     const rng = seeded(design, body.y0);
     const base: Tint = [1, 1.16, 0.72];

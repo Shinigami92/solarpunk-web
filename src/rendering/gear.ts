@@ -104,7 +104,7 @@ export class Gear {
     const rib = metal(0xe6ded0);
     // An open frame that leaves the view free: two struts and a bar to hold on to.
     const strut = (side: number): BufferGeometry => {
-      const top = new Vector3(side * 0.04, 0.22, 0.05);
+      const top = new Vector3(side * 0.01, 0.31, 0.05);
       const foot = new Vector3(side * 0.74, -1.24, 0.22);
       const centre = top.clone().lerp(foot, 0.5);
       return new CylinderGeometry(0.009, 0.012, top.distanceTo(foot), 10)
@@ -121,7 +121,7 @@ export class Gear {
         strut(-1),
         strut(1),
         new CylinderGeometry(0.011, 0.011, 1.5, 12).rotateZ(Math.PI / 2).translate(0, -1.24, 0.22),
-        new CylinderGeometry(0.012, 0.012, 1.9, 8).rotateX(Math.PI / 2).translate(0, 0.27, -0.45),
+        new CylinderGeometry(0.012, 0.012, 1.9, 8).rotateX(Math.PI / 2).translate(0, 0.31, -0.45),
       ),
       rib,
     );

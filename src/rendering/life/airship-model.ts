@@ -741,6 +741,17 @@ function flowers(k: Kit, near: boolean): void {
           k.use(SHIP.brass);
           k.tube(box(0.2, 0.121), 0.008, 4);
           k.tube(box(0.36, 0.15), 0.008, 4);
+          // Arms from the edge of the floor carry it.
+          for (const z of [lerp(a, b, 0.2), lerp(a, b, 0.8)])
+            k.tube(
+              [
+                [x(z) - side * 0.24, FLOOR - 0.03, z],
+                [x(z) - side * 0.04, FLOOR + 0.05, z],
+                [x(z) + side * 0.08, FLOOR + 0.13, z],
+              ],
+              0.016,
+              5,
+            );
           k.use(SHIP.garden, [0.05, 0.5, 0]);
           k.net([box(0.415, 0.145), box(0.43, 0.001)], [0, 1, 0]);
         }
@@ -850,7 +861,7 @@ function benches(k: Kit, near: boolean): void {
     for (let i = 0; i < 9; i++) {
       const r = rng.range(0.1, 0.14);
       const z = from + 0.2 + i * ((to - from - 0.4) / 8);
-      bush(k, rng, [0, FLOOR + 0.95 + r * 0.4, z], [r * 0.7, r, r * 1.5], 36, from / 11);
+      bush(k, rng, [0, FLOOR + 0.9 + r * 0.4, z], [r * 0.7, r, r * 1.5], 36, from / 11);
     }
   }
 }

@@ -53,7 +53,7 @@ export class Draft {
 
   /**
    * Marks a box that the player cannot walk through: its middle, its turn, half its size and its
-   * lower and upper end. A drawing ignores it, see `GhostDraft`.
+   * lower and upper end. A drawing ignores it, see `solidsOf`.
    */
   barrier(
     _x: number,

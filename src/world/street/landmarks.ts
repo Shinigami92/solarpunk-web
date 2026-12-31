@@ -505,8 +505,9 @@ export function glassHouseParts(
         d,
         curve(
           [
-            [x + 0.06, 1.9, s * 1.02],
-            [x + 0.16, 2.12, s * 1.06],
+            // It begins at the frame of the door.
+            [x + 0.08, 1.86, s * 0.74],
+            [x + 0.18, 2.12, s * 0.94],
             [x + 0.3, 2.16, s * 1.08],
             [x + 0.34, 2.04, s * 1.08],
           ],
@@ -522,6 +523,7 @@ export function glassHouseParts(
         x + 0.34,
         s * 1.08,
         [
+          [0.02, 1.95],
           [0.085, 1.955],
           [0.07, 1.975],
           [0.02, 2.03],

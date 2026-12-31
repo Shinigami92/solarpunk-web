@@ -17,7 +17,6 @@ import {
   type Heart,
   type HeartKind,
 } from '../src/world/towers/hearts.ts';
-import { buildTower } from '../src/world/towers/tower.ts';
 import { trunksOf } from '../src/world/vegetation/kinds.ts';
 import type { Volume } from '../src/world/towers/volumes.ts';
 
@@ -159,7 +158,7 @@ describe('walls of the garden furniture', () => {
       const out = new SurfaceBuilder();
       out.plants = [];
       seen.length = 0;
-      buildTower(out, lot, 0, () => lot.y);
+      gardens(new Draft(out, 0, lot.x, lot.y, lot.z, lot.facing), describeTower(lot), lot);
       const walls = gardenVolumes(lot);
       expect(walls.length).toBe(seen.length);
       walls.forEach((v, i) => {

@@ -88,10 +88,10 @@ export function rib(
     run.push(run[j - 1]! + Math.hypot(b[0] - a[0], b[1] - a[1]));
   }
   for (const [x0, o0, x1, o1] of [
-    [half, 1, -half, 1],
-    [-half, 1, -half, -1],
-    [-half, -1, half, -1],
-    [half, -1, half, 1],
+    [-half, 1, half, 1],
+    [half, 1, half, -1],
+    [half, -1, -half, -1],
+    [-half, -1, -half, 1],
   ] as const) {
     d.grid(1, last, false, (i, j, p) => {
       const [z, y] = side(j, i ? o1 : o0);

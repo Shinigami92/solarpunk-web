@@ -144,12 +144,14 @@ export class WindRingsView {
   private createRing(index: number): Group {
     const { r, y, sails, color, light } = RINGS[index]!;
     const ring = new Group();
-    const gap = GATE / r;
-    const arc = (radius: number, tube: number, up: number): BufferGeometry =>
-      new TorusGeometry(radius, tube, 8, 90, TAU - gap * 2)
+    // The gate is round, so an arc that lies further from its middle comes closer.
+    const arc = (radius: number, tube: number, up: number): BufferGeometry => {
+      const gap = Math.asin(Math.sqrt(GATE ** 2 - up ** 2) / r);
+      return new TorusGeometry(radius, tube, 8, 90, TAU - gap * 2)
         .rotateZ(gap)
         .rotateX(Math.PI / 2)
         .translate(0, up, 0);
+    };
     const leaves: BufferGeometry[] = [];
     const posts: BufferGeometry[] = [];
     for (let k = 1; k < sails; k++) {
@@ -204,7 +206,7 @@ export class WindRingsView {
           hoop(GATE - 0.17, 0.05),
           arc(r + 0.1, 0.035, -0.95),
           // The arrow on top shows from below where the gate looks to.
-          new ConeGeometry(0.34, 1.1, 20).rotateZ(-Math.PI / 2).translate(r + 0.3, GATE + 0.55, 0),
+          new ConeGeometry(0.34, 1.1, 20).rotateZ(-Math.PI / 2).translate(r + 0.3, GATE + 0.43, 0),
         ),
         lit,
       ),

@@ -16,7 +16,7 @@ import {
   unit,
 } from '../street/craft.ts';
 import { brass, glow, wood } from '../street/kinds.ts';
-import { curve, disc, hoop, lathe, pole, TAU } from '../street/shapes.ts';
+import { curve, disc, hoop, lathe, pole, TAU, type Boxes } from '../street/shapes.ts';
 
 type Point = [number, number];
 
@@ -121,7 +121,12 @@ export function gauge(d: Draft, o: Vec3, n: Vec3, r: number, value: number): voi
   const { front, right, up, at } = facing(o, n);
   const sides = 18;
   iron(d);
-  d.tube([at(0, 0, -r * 0.82), at(0, 0, -r * 0.8), at(0, 0, 0)], (t) => (t ? r * 0.95 : 0), sides);
+  // The case opens up to the frame.
+  d.tube(
+    [at(0, 0, -r * 0.82), at(0, 0, -r * 0.8), at(0, 0, -r * 0.1)],
+    (t) => (t === 0 ? 0 : t === 1 ? r * 1.06 : r * 0.93),
+    sides,
+  );
   brass(d);
   // Frame: up the outside, over the edge and down to the dial
   const cut = [
@@ -397,13 +402,20 @@ export function machinery(d: Draft, { wall, floor }: House, seed: number): void 
     p[4] = j * 0.09;
   });
   fine(d, () => {
-    // Rivets along the copper
+    // Rivets along the copper, which has 24 flat sides
     d.use('copper', [1.1, 0.95, 0.85], 0.1, seed);
+    const sheet = (a: number, h: number): Vec3 => {
+      const side = (a / TAU) * 24;
+      const t = side - Math.floor(side);
+      const [p, q] = [0, 1].map((i) =>
+        wall(((Math.floor(side) + i) / 24) * TAU, 1.04 + h * 0.041, y(h)),
+      ) as [Vec3, Vec3];
+      return [p[0] + (q[0] - p[0]) * t, p[1], p[2] + (q[2] - p[2]) * t];
+    };
     for (let k = 0; k < 44; k++) {
       const a = (k / 44) * TAU;
       if (Math.abs(a - Math.PI) < 0.42) continue;
-      for (const h of [0.15, 0.44])
-        bolt(d, wall(a, 1.04 + h * 0.041, y(h)), outward(a, 1, h), 0.014);
+      for (const h of [0.15, 0.44]) bolt(d, sheet(a, h), outward(a, 1, h), 0.014);
     }
     for (const sign of [-1, 1]) {
       // Louvres let the heat of the winch out.
@@ -598,6 +610,13 @@ export function mastFeet(d: Draft, count: number, r: number, floor: number): voi
           );
     });
   }
+}
+
+/** Seat and outer back of a `roundBench` for the player. */
+export function benchShape(b: Boxes, r: number, angle: number, half: number, floor: number): void {
+  const wide = half / r;
+  b.ring(0, 0, r, 0.27, angle - wide, angle + wide, 3, 0, floor + 0.45, true);
+  b.ring(0, 0, r + 0.33, 0.06, angle - wide, angle + wide, 3, floor + 0.45, floor + 0.94);
 }
 
 /**

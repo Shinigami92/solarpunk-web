@@ -3,7 +3,7 @@ import type { SurfaceName, Vec3 } from '../surface.ts';
 import type { Draft } from '../towers/draft.ts';
 import { grow, mixture } from '../street/green.ts';
 import { brass, shell, soil, warmLine } from '../street/kinds.ts';
-import { arc, bar, Boxes, pillow, sweep, TAU, type Profile } from '../street/shapes.ts';
+import { arc, bar, Boxes, face, pillow, sweep, TAU, type Profile } from '../street/shapes.ts';
 import { PLANT_SIZE, type PlantKind } from '../vegetation/kinds.ts';
 
 /** Height of the terraces above the lawn. Everything of a puzzle stands on this level. */
@@ -162,6 +162,8 @@ export function terrace(d: Draft, reach: Reach, tones: readonly Tone[], rings: r
   const edges: (number | Reach)[] = [inset(1.32), ...rings, 0.01];
   for (let k = 0; k + 1 < edges.length; k++) {
     const parts = d.by(3, 1, 1, 1);
+    // Rings with a different number of corners overlap a little.
+    const high = LIFT + (k % 2) * 0.001;
     for (let part = 0; part < parts; part++) {
       lay(d, tones[k % tones.length]!, 0.13 + ((k * 5 + part) % 7) * 0.11, 1 - part * 0.025);
       const from = (part / parts) * TAU + k * 0.7;
@@ -169,8 +171,8 @@ export function terrace(d: Draft, reach: Reach, tones: readonly Tone[], rings: r
       band(
         d,
         [
-          [edges[k]!, LIFT],
-          [edges[k + 1]!, LIFT],
+          [edges[k]!, high],
+          [edges[k + 1]!, high],
         ],
         steps,
         from,
@@ -279,6 +281,24 @@ export function onPetal(petal: Petal, s: number, t: number, push = 0): Vec3 {
   const c = Math.cos(angle);
   const n = Math.sin(angle);
   return [x + c * out - n * s * half, y, z + n * out + c * s * half];
+}
+
+/** Three boxes side by side for each part of a petal between two shares of its height. */
+export function petalShape(b: Boxes, petal: Petal, cuts: readonly number[]): void {
+  for (let i = 1; i < cuts.length; i++) {
+    const [from, to] = [cuts[i - 1]!, cuts[i]!];
+    const t = (from + to) / 2;
+    const [low, high] = [petal.spine(from)[1], petal.spine(to)[1]];
+    // It leans, so its foot and its upper edge are not at the same place.
+    const lean = Math.abs(petal.spine(to)[0] - petal.spine(from)[0]) / 2;
+    for (const k of [-1, 0, 1]) {
+      const [ax, , az] = onPetal(petal, (k * 2 - 1) / 3, t);
+      const [bx, , bz] = onPetal(petal, (k * 2 + 1) / 3, t);
+      const long = Math.hypot(bx - ax, bz - az) / 2;
+      const turn = Math.atan2(bz - az, bx - ax);
+      b.add((ax + bx) / 2, (az + bz) / 2, long, 0.07 + lean * 0.7, low, high, false, turn);
+    }
+  }
 }
 
 /** Upright petal. The front looks to the axis. */
@@ -390,16 +410,27 @@ export function drawSpiral(d: Draft, s: Spiral, paint: () => void, rib: () => vo
         [s.inner, low],
       ];
       band(d, d.lod ? cut.slice(2, 5) : cut, parts, a, b, s.x, s.z);
-      // Riser
-      const face = [edge(k, s.inner, 0), edge(k, s.outer, 0)] as const;
-      const [p, q] = sign < 0 ? face : [face[1], face[0]];
-      d.quad([p[0], low, p[2]], [q[0], low, q[2]], [q[0], top, q[2]], [p[0], top, p[2]]);
-      if (d.lod > 0) continue;
-      // Other end of the step
-      const e = edge(k + 1.12, s.inner, 0);
-      const f = edge(k + 1.12, s.outer, 0);
-      const [u, v] = sign < 0 ? [f, e] : [e, f];
-      d.quad([u[0], low, u[2]], [v[0], low, v[2]], [v[0], top, v[2]], [u[0], top, u[2]]);
+      if (d.lod > 0) {
+        // Riser
+        const ends = [edge(k, s.inner, 0), edge(k, s.outer, 0)] as const;
+        const [p, q] = sign < 0 ? ends : [ends[1], ends[0]];
+        d.quad([p[0], low, p[2]], [q[0], low, q[2]], [q[0], top, q[2]], [p[0], top, p[2]]);
+        continue;
+      }
+      // Both ends of the step with its round edge
+      for (const [way, back] of [
+        [k, -sign],
+        [k + 1.12, sign],
+      ] as const) {
+        const turn = s.from + s.step * way;
+        face(
+          d,
+          cut.slice(0, 5).map(([r, y]) => edge(way, r, y)),
+          -Math.sin(turn) * back,
+          0,
+          Math.cos(turn) * back,
+        );
+      }
     }
   }
   rib();

@@ -101,6 +101,27 @@ function loopOf({ z0, z1, y0, y1, top, bottom }: Opening): [z: number, y: number
   return points;
 }
 
+/** Heights at which the bent wall has corners. */
+const WALL = [0.17, 0.24, 0.8, 1.6, 2.1, 2.62];
+const LEAF = [1.4, 1.9];
+/** The same outline with a point wherever the wall bends, or the frame would leave gaps to it. */
+function frameOf(
+  hole: Opening,
+  bends: readonly number[] = [...WALL, 0.56, 1.12],
+): [number, number][] {
+  const points: [number, number][] = [];
+  loopOf(hole).forEach((point, i, all) => {
+    points.push(point);
+    const next = all[i + 1];
+    if (!next || Math.abs(next[0] - point[0]) > 1e-6) return;
+    const [low, high] = [Math.min(point[1], next[1]), Math.max(point[1], next[1])];
+    const up = Math.sign(next[1] - point[1]);
+    for (const y of bends.toSorted((a, b) => (a - b) * up))
+      if (y > low + 0.01 && y < high - 0.01) points.push([point[0], y]);
+  });
+  return points;
+}
+
 const inside = ({ z0, z1, y0, y1 }: Opening, z: number, y: number): boolean =>
   z > z0 && z < z1 && y > y0 && y < y1;
 
@@ -135,6 +156,7 @@ function wall(
       if ((k < 2 ? hole.top : hole.bottom) === 0) continue;
       const z = k === 0 || k === 3 ? hole.z1 : hole.z0;
       const y = k < 2 ? hole.y1 : hole.y0;
+      if (y < range.y0 || y > range.y1) continue;
       const put = (a: number, b: number): number => {
         const n = normalOf(at, a, b);
         return kit.vertex(at(a, b), flip ? [-n[0], -n[1], -n[2]] : n, a, b);
@@ -159,8 +181,9 @@ function reveal(
   hole: Opening,
   outer: (y: number) => number,
   inner: (y: number) => number,
+  bends?: readonly number[],
 ): void {
-  const loop = loopOf(hole);
+  const loop = frameOf(hole, bends);
   const cz = (hole.z0 + hole.z1) / 2;
   const cy = (hole.y0 + hole.y1) / 2;
   kit.net(
@@ -171,9 +194,16 @@ function reveal(
 }
 
 /** Bead around a hole. */
-function bead(kit: Kit, side: number, hole: Opening, wide: (y: number) => number, r: number): void {
+function bead(
+  kit: Kit,
+  side: number,
+  hole: Opening,
+  wide: (y: number) => number,
+  r: number,
+  bends?: readonly number[],
+): void {
   kit.tube(
-    loopOf(hole).map(([z, y]): P3 => [side * wide(y), y, z]),
+    frameOf(hole, bends).map(([z, y]): P3 => [side * wide(y), y, z]),
     r,
     4,
   );
@@ -263,11 +293,13 @@ function buildNose(kit: Kit, shell: Kit): void {
     .net(noseRows(0.05), (p) => [-p[0], 1.5 - p[1], 2 - p[2]], { skip: isScreen });
   // Brass runs around the windscreen, and dark rubber on both sides of it.
   const last = OUTLINE.length - 1;
-  const edge = [
-    ...Array.from({ length: NOSE_ROWS - HOOD }, (_, i) => rows[NOSE_ROWS - i]![SILL]!),
-    ...OUTLINE.slice(SILL, last - SILL + 1).map((_, j) => rows[HOOD]![SILL + j]!),
-    ...Array.from({ length: NOSE_ROWS - HOOD }, (_, i) => rows[HOOD + 1 + i]![last - SILL]!),
+  const edgeOf = (all: P3[][]): P3[] => [
+    ...Array.from({ length: NOSE_ROWS - HOOD }, (_, i) => all[NOSE_ROWS - i]![SILL]!),
+    ...OUTLINE.slice(SILL, last - SILL + 1).map((_, j) => all[HOOD]![SILL + j]!),
+    ...Array.from({ length: NOSE_ROWS - HOOD }, (_, i) => all[HOOD + 1 + i]![last - SILL]!),
   ];
+  const edge = edgeOf(rows);
+  kit.use(PART.rubber, INK, 0.8).net([edge, edgeOf(noseRows(0.05))], (p) => [-p[0], 2 - p[1], 1]);
   kit.use(PART.metal, BRASS).tube(edge, 0.026, 5);
   // A seam between the body and the nose
   kit.use(PART.metal, BRASS).tube(rows[0]!.slice(3, last - 2), 0.012, 4);
@@ -278,6 +310,8 @@ function buildNose(kit: Kit, shell: Kit): void {
     [0, ty, tz - 0.02],
     'z',
     [
+      // Closed at the back: the driver sees it through the windscreen.
+      [0, 0],
       [0.17, 0],
       [0.165, 0.055],
       [0.12, 0.07],
@@ -356,6 +390,7 @@ function buildNose(kit: Kit, shell: Kit): void {
 /** What the driver has: a desk with screens, a lever and a seat. */
 function buildCab(kit: Kit): void {
   const desk = [
+    [3.04, 0.35],
     [2.98, 0.72],
     [3.18, 1.02],
     [3.32, 1.12],
@@ -366,7 +401,7 @@ function buildCab(kit: Kit): void {
     desk.map(([z, y], i) =>
       Array.from({ length: 9 }, (_, j): P3 => {
         const x = (j / 4 - 1) * 0.86;
-        return [x, y, z + (i === 0 ? 0 : 0.18 * (x / 0.86) ** 2)];
+        return [x, y, z + (i < 2 ? 0 : 0.18 * (x / 0.86) ** 2)];
       }),
     ),
     [0, 1, -1],
@@ -480,12 +515,14 @@ function buildSeat(kit: Kit, x: number, z: number, way: number, up = 0): void {
       ],
       0.012,
       5,
+      true,
     );
 }
 
 /** Cross-section of the ceiling from wall to wall. */
 const CEILING: readonly (readonly [x: number, y: number])[] = [
-  [1.17, 2.46],
+  // Above the windows, or it would show in them from outside
+  [1.17, 2.505],
   [1.1, 2.535],
   [1.05, 2.61],
   [0.96, 2.67],
@@ -501,7 +538,8 @@ function buildInside(kit: Kit, index: number, holes: readonly Opening[]): void {
   for (const side of [-1, 1]) {
     // Wood below the windows, ivory between them
     kit.use(PART.wood, OAK, 0.72);
-    wall(kit, side, lining, { ...range, y1: 1.06 }, [], [doorway(index)], false);
+    const low = [doorway(index), ...bogiesOf(index).map(archOf)];
+    wall(kit, side, lining, { ...range, y1: 1.06 }, [], low, false);
     kit.use(PART.plain, IVORY, 0.78);
     wall(kit, side, lining, { ...range, y0: 1.06 }, [1.6, 2.1], holes, false);
     // A rail runs from door to door, and lines bend out of it around the windows.
@@ -538,16 +576,28 @@ function buildInside(kit: Kit, index: number, holes: readonly Opening[]): void {
     [BACK, end].map((z) => across.map(([x, y]): P3 => [x, y, z])),
     [0, -1, 0],
   );
+  if (cab) {
+    // Closes the space above the ceiling, which shows through the windscreen.
+    const roof = (x: number): number => {
+      let y = TOP;
+      while (girth(y) - 0.04 < Math.abs(x)) y -= 0.02;
+      return y;
+    };
+    kit.use(PART.plain, [0.1, 0.12, 0.12], 0.5).net(
+      [0, 1].map((k) => across.map(([x, y]): P3 => [x, k ? Math.max(y, roof(x)) : y, end])),
+      [0, 0, 1],
+    );
+  }
   // Ribs under the ceiling, and lamps between them
   const stop = cab ? CABIN.partition : end;
   for (const x of [-0.62, 0.62]) {
     kit
       .use(PART.light, CREAM, 0.9)
       .quad(
-        [x + 0.07, 2.712, BACK + 0.2],
         [x - 0.07, 2.712, BACK + 0.2],
-        [x - 0.07, 2.712, stop - 0.2],
+        [x + 0.07, 2.712, BACK + 0.2],
         [x + 0.07, 2.712, stop - 0.2],
+        [x - 0.07, 2.712, stop - 0.2],
       );
   }
   const count = cab ? 5 : 6;
@@ -651,18 +701,13 @@ function buildRails(kit: Kit, index: number, stop: number): void {
         0.017,
         7,
       );
-      for (const y of [CABIN.floor, 2.68]) {
-        kit.turned(
-          [x, y, z],
-          'y',
-          [
-            [0.045, 0],
-            [0.04, 0.025],
-            [0.018, 0.04],
-          ],
-          10,
-        );
-      }
+      const foot = [
+        [0.045, 0],
+        [0.04, 0.025],
+        [0.018, 0.04],
+      ] as const;
+      kit.turned([x, CABIN.floor, z], 'y', foot, 10);
+      kit.turned([x, 2.72, z], 'y', foot.map(([r, h]) => [r, -h] as const).toReversed(), 10);
     }
     // Screens between the seats and the doors, with a curved upper edge
     for (const [x0, x1] of pair
@@ -691,6 +736,15 @@ function buildRails(kit: Kit, index: number, stop: number): void {
             { uv: (p) => [p[0], p[1]] },
           );
       }
+      // The end at the window
+      const [x, y] = top[x0! > 0 ? 6 : 0]!;
+      kit.use(PART.wood, OAK, 0.7).net(
+        [-0.012, 0.012].map((dz): P3[] => [
+          [x, 0.42, z + dz],
+          [x, y, z + dz],
+        ]),
+        [x, 0, 0],
+      );
       kit.use(PART.metal, BRASS, 0.8).tube(top, 0.014, 5);
     }
   }
@@ -722,9 +776,11 @@ function buildJoint(kit: Kit, way: number): void {
   const z = way * -BACK;
   const folds = 8;
   const row = (i: number, inner: boolean): P3[] => {
-    const at = z + way * (-0.02 + (i / folds) * 0.36);
+    // It begins at the edge of the way through, so that no gap opens there.
+    // The folds of both sections lie in each other as long as the tram goes straight on.
+    const at = z + (way * i * (SECTION + 2 * BACK)) / 10;
     const wave = i % 2 === 0 ? 0 : 0.045;
-    if (inner) return portal(0.93 + wave, 2.42 + wave, 0.28, at);
+    if (inner) return portal(0.92 + wave, 2.4 + wave, 0.28, at);
     return portal(1.12 - wave, 3.04 - wave, 0.36, at).map(([x, y, q]): P3 => [
       x,
       0.2 + ((y - CABIN.floor) * (3.04 - 0.2)) / (3.04 - CABIN.floor),
@@ -766,10 +822,10 @@ function buildJoint(kit: Kit, way: number): void {
   kit
     .use(PART.metal, STEEL, 0.6)
     .quad(
-      [-0.9, CABIN.floor + 0.004, way > 0 ? z + 0.36 : z + 0.1],
-      [0.9, CABIN.floor + 0.004, way > 0 ? z + 0.36 : z + 0.1],
-      [0.9, CABIN.floor + 0.004, way > 0 ? z - 0.1 : z - 0.36],
-      [-0.9, CABIN.floor + 0.004, way > 0 ? z - 0.1 : z - 0.36],
+      [-0.9, CABIN.floor + 0.008, way > 0 ? z + 0.36 : z + 0.1],
+      [0.9, CABIN.floor + 0.008, way > 0 ? z + 0.36 : z + 0.1],
+      [0.9, CABIN.floor + 0.008, way > 0 ? z - 0.1 : z - 0.36],
+      [-0.9, CABIN.floor + 0.008, way > 0 ? z - 0.1 : z - 0.36],
     );
 }
 
@@ -783,7 +839,6 @@ function buildPartition(kit: Kit): void {
   const z = CABIN.partition;
   const loop = loopOf(LOOKOUT).map(([x, y]): P3 => [x, y, z]);
   const cy = (LOOKOUT.y0 + LOOKOUT.y1) / 2;
-  const count = loop.length;
   // The outer edge gets as many points as the window, in the same directions.
   const outer = loop.map(([x, y]): P3 => {
     const dx = x / 0.62;
@@ -801,8 +856,13 @@ function buildPartition(kit: Kit): void {
         uv: (p) => [p[1], p[0]],
       });
   }
+  kit.use(PART.wood, OAK, 0.6).net(
+    [-0.02, 0.02].map((dz) => loop.map(([x, y]): P3 => [x, y, z + dz])),
+    (p) => [-p[0], cy - p[1], 0],
+    { closed: true },
+  );
   kit.use(PART.metal, BRASS, 0.78).tube(
-    loop.slice(0, count).map(([x, y]): P3 => [x, y, z - 0.02]),
+    loop.map(([x, y]): P3 => [x, y, z - 0.02]),
     0.02,
     5,
   );
@@ -843,11 +903,11 @@ function buildDoors(kit: Kit, shell: Kit, index: number): void {
       const range = { z0: a, z1: b, y0: y0 + 0.02, y1: y1 - 0.012 };
       const glass = pane(a + 0.1, b - 0.1, 0.82, 2.28, 0.18);
       shell.use(PART.shell, CREAM);
-      wall(shell, side, outer, range, [1.4, 1.9], [glass], true);
+      wall(shell, side, outer, range, LEAF, [glass], true);
       kit.use(PART.plain, IVORY, 0.78);
-      wall(kit, side, inner, range, [1.4, 1.9], [glass], false);
+      wall(kit, side, inner, range, LEAF, [glass], false);
       kit.use(PART.metal, BRASS);
-      reveal(kit, side, glass, outer, inner);
+      reveal(kit, side, glass, outer, inner, LEAF);
       kit.use(PART.plain, [0.34, 0.35, 0.34], 0.85);
       leafEdge(kit, side, range, outer, inner);
       // Handle
@@ -877,7 +937,8 @@ function leafEdge(
   outer: (y: number) => number,
   inner: (y: number) => number,
 ): void {
-  const heights = [y0, 0.9, 1.5, 2.1, y1];
+  // The same heights as the skins, or the edge would stick out between them.
+  const heights = [y0, 0.82, ...LEAF, 2.28, y1];
   for (const [z, front] of [
     [z0, -1],
     [z1, 1],
@@ -923,12 +984,10 @@ function buildBogies(kit: Kit, index: number): void {
           [0.09, 0.1],
           [0, 0.105],
         ] as const;
-        kit.use(PART.metal, STEEL, 0.7).turned(
-          [side * 0.985, 0.28, z + dz],
-          'x',
-          wheel.map(([r, out]): [number, number] => [r, side * out]),
-          22,
-        );
+        const profile = wheel.map(([r, out]) => [r, side * out] as const);
+        kit
+          .use(PART.metal, STEEL, 0.7)
+          .turned([side * 0.985, 0.28, z + dz], 'x', side > 0 ? profile : profile.toReversed(), 22);
         kit.use(PART.metal, BRASS, 0.8);
         for (let k = 0; k < 5; k++) {
           const a = (k / 5) * Math.PI * 2;
@@ -1020,7 +1079,7 @@ function garden(kit: Kit, index: number, from: number, to: number): void {
       uv: (p) => [p[1], p[2] + p[0]],
     });
   kit.use(PART.metal, BRASS).tube(ring(0.05, 0.19), 0.016, 5);
-  kit.use(PART.plain, [0.05, 0.034, 0.02]).net([ring(0.03, 0.16), ring(-1, 0.17)], [0, 1, 0], {
+  kit.use(PART.plain, [0.05, 0.034, 0.02]).net([ring(0.045, 0.18), ring(-1, 0.17)], [0, 1, 0], {
     closed: true,
   });
   // Tufts of leaves. Each leaf is two triangles that fall outwards.
@@ -1061,15 +1120,20 @@ function garden(kit: Kit, index: number, from: number, to: number): void {
       // Blossoms above the leaves
       const tint =
         kind > 0.86 ? [0.95, 0.72, 0.2] : kind > 0.73 ? [0.9, 0.4, 0.5] : [0.9, 0.87, 0.78];
-      kit.use(PART.plain, tint as [number, number, number]);
       for (let k = 0; k < 3; k++) {
         const a = k * 2.1 + h(6) * 6;
-        kit.blob(
-          [x + Math.cos(a) * 0.09, y + 0.2 + high * (0.75 + 0.14 * k), z + Math.sin(a) * 0.09],
-          [0.032, 0.022, 0.032],
-          2,
-          1,
+        const [c, s] = [Math.cos(a), Math.sin(a)];
+        const head: P3 = [x + c * 0.09, y + 0.2 + high * (0.75 + 0.14 * k), z + s * 0.09];
+        kit
+          .use(PART.plain, tint as [number, number, number])
+          .blob(head, [0.032, 0.022, 0.032], 2, 1);
+        // A thin stem that shows from both sides
+        const p = [-0.007, 0.007].map((w): P3 => [x - s * w, y + 0.15, z + c * w]);
+        const [l, r, tip] = [p[0]!, p[1]!, head].map((q) =>
+          kit.use(PART.garden, [0.12 * g, 0.24 * g, 0.045 * g], 0.8).vertex(q, [c, 0.4, s], 0, 0),
         );
+        kit.triangle(l!, r!, tip!);
+        kit.triangle(l!, tip!, r!);
       }
     }
   }
@@ -1126,6 +1190,16 @@ function collector(kit: Kit): void {
       0.02,
       6,
     );
+    // It carries both shoes.
+    kit.tube(
+      [
+        [x * 0.3, head[1] - 0.01, head[2] - 0.16],
+        [x * 0.3, head[1] - 0.055, head[2]],
+        [x * 0.3, head[1] - 0.01, head[2] + 0.16],
+      ],
+      0.014,
+      4,
+    );
   }
   for (const dz of [-0.16, 0.16]) {
     const shoe = [-0.86, -0.72, -0.5, 0, 0.5, 0.72, 0.86].map((x): P3 => [
@@ -1168,7 +1242,7 @@ export function buildDetailed(index: number): {
       side,
       girth,
       { z0: BACK, z1: end, y0: BOTTOM, y1: EAVES },
-      [0.17, 0.24, 0.8, 1.6, 2.1, 2.62],
+      WALL,
       [...holes, ...arches],
       true,
     );
@@ -1178,7 +1252,7 @@ export function buildDetailed(index: number): {
       kit.use(PART.metal, BRASS);
       bead(kit, side, hole, (y) => girth(y) + 0.003, 0.013);
       kit.use(PART.wood, OAK, 0.8);
-      bead(kit, side, hole, (y) => lining(y) - 0.004, 0.018);
+      bead(kit, side, hole, (y) => lining(y) - 0.004, 0.018, []);
     }
     kit.use(PART.metal, STEEL, 0.85);
     reveal(kit, side, door, girth, lining);

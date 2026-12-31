@@ -1,8 +1,10 @@
+import { designBuilding } from '../world/architecture/styles.ts';
 import { lotHeight } from '../world/greybox.ts';
 import { lotsOverlap, type Lot } from '../world/plan/buildings.ts';
 import { DISTRICTS, HALF, SITES, START, type DistrictId } from '../world/plan/layout.ts';
 import { beforePaths } from '../world/plan/paths.ts';
 import type { CityPlan } from '../world/plan/plan.ts';
+import { measureRoom, type Room } from '../world/rooms/room.ts';
 import { SpatialHash } from '../world/plan/raster.ts';
 import { CLEARINGS, districtAt } from '../world/plan/streets.ts';
 import { Random } from '../world/random.ts';
@@ -317,12 +319,20 @@ export function ladderTest(
 /** Reach of the hands in front of a wall. */
 const WALL_REACH = 0.85;
 
+/** Up to this height nobody climbs beside an open door, but walks in. */
+const OPEN_DOOR = 2.9;
+
 /** Creates the lookup for walls that can be climbed anywhere, when the player faces them. */
 export function wallTest(
   lots: readonly Lot[],
 ): (x: number, y: number, z: number, yaw: number) => Lot | undefined {
   const cells = new SpatialHash<Lot>(32);
-  for (const lot of lots) if (lot.floors > 0 && lot.roof !== 'tower') cells.add(lot.x, lot.z, lot);
+  const doors = new Map<Lot, Room['door']>();
+  for (const lot of lots) {
+    if (lot.floors === 0 || lot.roof === 'tower') continue;
+    cells.add(lot.x, lot.z, lot);
+    if (lot.room) doors.set(lot, measureRoom(designBuilding(lot)).door);
+  }
   return (x, y, z, yaw) => {
     let found: Lot | undefined;
     cells.some(x, z, 40, (lot) => {
@@ -335,6 +345,9 @@ export function wallTest(
       const flank = Math.abs(side) - lot.width / 2;
       const gap = Math.max(front, flank);
       if (gap < -0.3 || gap > WALL_REACH) return false;
+      const door = doors.get(lot);
+      if (door && along > 0 && y < lot.y + OPEN_DOOR && Math.abs(side - door.z) < door.half + 0.35)
+        return false;
       const lookX = -Math.sin(yaw);
       const lookZ = -Math.cos(yaw);
       const inward =

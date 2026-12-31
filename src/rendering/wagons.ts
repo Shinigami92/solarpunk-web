@@ -152,8 +152,20 @@ const plus = (p: P3, d: P3, by: number): P3 => [
 ];
 const Y: P3 = [0, 1, 0];
 
-/** Enamel plate with the sign of a wagon in a ring of brass. `n` is where it looks to. */
-function plate(kit: Kit, sign: number, o: P3, n: P3, r: number, up: P3 = Y, ring = true): void {
+/**
+ * Enamel plate with the sign of a wagon in a ring of brass. `n` is where it looks to. With `free`
+ * it stands out from the wall, so it has a back.
+ */
+function plate(
+  kit: Kit,
+  sign: number,
+  o: P3,
+  n: P3,
+  r: number,
+  up: P3 = Y,
+  ring = true,
+  free = false,
+): void {
   const right = cross(up, n);
   const scaled = (points: readonly Point[], by: number): Point[] =>
     points.map(([x, y]) => [x * by, y * by]);
@@ -165,6 +177,10 @@ function plate(kit: Kit, sign: number, o: P3, n: P3, r: number, up: P3 = Y, ring
   if (sign === 3) {
     kit.use(PART.shell, CREAM);
     flat(kit, circle(0, 0, r * 0.2, 14), plus(o, n, 0.02), right, up);
+  }
+  if (free) {
+    kit.use(PART.shell, CREAM, 0.7);
+    flat(kit, circle(0, 0, r, 14), plus(o, n, 0.006), [-right[0], -right[1], -right[2]], up);
   }
   if (!ring) return;
   kit.use(PART.metal, BRASS);
@@ -228,7 +244,8 @@ function round(
   });
 }
 
-const bar = (kit: Kit, a: P3, b: P3, r: number, sides = 6): void => kit.tube([a, b], r, sides);
+const bar = (kit: Kit, a: P3, b: P3, r: number, sides = 6): void =>
+  kit.tube([a, b], r, sides, sides > 7);
 
 /** Half of a cross-section, mirrored to the other side. From the bottom to the top. */
 const mirrored = (half: readonly Point[]): Point[] => [
@@ -301,6 +318,7 @@ function chassis(kit: Kit, fine: boolean, beam: Tint): void {
       }),
       0.017,
       6,
+      true,
     );
     // Steps at the corners
     kit.use(PART.metal, IRON);
@@ -321,7 +339,8 @@ function chassis(kit: Kit, fine: boolean, beam: Tint): void {
   }
   for (const z of [-0.69, 0.69]) {
     kit.use(PART.plain, IRON);
-    kit.box([0, 0.33, z], [0.52, 0.045, 0.07]);
+    // It reaches up to the frame.
+    kit.box([0, 0.39, z], [0.52, 0.075, 0.07]);
     for (const side of [-1, 1]) {
       const x = side * 0.57;
       // Side frame of the bogie, arched over both axles
@@ -333,6 +352,7 @@ function chassis(kit: Kit, fine: boolean, beam: Tint): void {
         ]),
         0.026,
         6,
+        true,
       );
       // Leaf spring above the middle
       kit.use(PART.metal, STEEL);
@@ -359,6 +379,7 @@ function chassis(kit: Kit, fine: boolean, beam: Tint): void {
     }
   }
   // Tank for the brakes with two straps
+  for (const z of [-0.12, 0.12]) kit.box([0.12, 0.545, z], [0.05, 0.065, 0.012]);
   kit.use(PART.plain, tint(0x55625f));
   round(
     kit,
@@ -380,7 +401,7 @@ function chassis(kit: Kit, fine: boolean, beam: Tint): void {
 function deck(kit: Kit, fine: boolean, half = 0.66): void {
   kit.use(PART.wood, OAK);
   if (!fine) {
-    kit.box([0, 0.625, 0], [half, 0.022, 1.2]);
+    kit.box([0, 0.625, 0], [half, 0.022, 1.19]);
     return;
   }
   for (let k = 0; k < 12; k++) {
@@ -409,7 +430,7 @@ function gable(kit: Kit, sign: number, fine: boolean): void {
     kit.use(PART.metal, BRASS);
     kit.tube(
       [...outline.slice(1), outline[0]!].map(([x, y]): P3 => [x, y, end * 1.175]),
-      0.03,
+      0.034,
       fine ? 6 : 4,
     );
     plate(kit, sign, [0, 1.17, end * 1.2], [0, 0, end], 0.36);
@@ -436,6 +457,15 @@ function sidewalls(kit: Kit, color: Tint, fine: boolean): void {
       (p) => [p[0] - cx, p[1] - 0.82, 0],
       { closed: true },
     );
+    // Its ends stick out beside the wall at the end.
+    for (const end of [-1, 1])
+      flat(
+        kit,
+        wall.map(([x, y]): Point => [x * side * end, y]),
+        [0, 0, end * 1.17],
+        [end, 0, 0],
+        Y,
+      );
     kit.use(PART.metal, BRASS);
     bar(kit, [side * 0.655, 1.01, -1.17], [side * 0.655, 1.01, 1.17], 0.028, fine ? 8 : 4);
     if (!fine) continue;
@@ -486,6 +516,7 @@ function sunCoach(kit: Kit, fine: boolean): void {
     kit.net([line(-1.26, 0), line(1.26, 0)], Y);
     kit.use(PART.fabric, k % 2 ? CREAM : paint, 0.55);
     kit.net([line(-1.26, 0.03), line(1.26, 0.03)], [0, -1, 0]);
+    if (!fine) for (const z of [-1.26, 1.26]) kit.net([line(z, 0), line(z, 0.03)], [0, 0, z]);
     // Rounded valance at both ends
     if (!fine) continue;
     kit.use(PART.fabric, k % 2 ? CREAM : paint, 0.9);
@@ -504,6 +535,12 @@ function sunCoach(kit: Kit, fine: boolean): void {
           Y,
         );
   }
+  kit.use(PART.fabric, paint, 0.9);
+  for (const side of [-1, 1])
+    kit.net(
+      [1.8, 1.77].map((y) => [-1.26, 1.26].map((z): P3 => [side * 0.78, y, z])),
+      [side, 0, 0],
+    );
   if (fine)
     for (const side of [-1, 1])
       for (let k = 0; k < 14; k++) {
@@ -519,11 +556,12 @@ function sunCoach(kit: Kit, fine: boolean): void {
       }
   kit.use(PART.cells, [0.03, 0.06, 0.14]);
   kit.net(
-    [-0.95, 0.95].map((z) => [-0.3, -0.1, 0.1, 0.3].map((x): P3 => [x, lift(x) + 0.025, z])),
+    [-0.95, 0.95].map((z) => [-0.3, -0.1, 0.1, 0.3].map((x): P3 => [x, lift(x) + 0.009, z])),
     Y,
   );
   if (!fine) {
-    for (const side of [-1, 1]) plate(kit, 0, [side * 0.71, 0.98, 0], [side, 0, 0], 0.33);
+    for (const side of [-1, 1])
+      plate(kit, 0, [side * 0.71, 0.98, 0], [side, 0, 0], 0.33, Y, true, true);
     return;
   }
   // Benches of slats
@@ -551,7 +589,8 @@ function sunCoach(kit: Kit, fine: boolean): void {
     kit.use(PART.light, WARM);
     kit.blob([0, 1.79, z], [0.05, 0.06, 0.05], 3, 0.9);
   }
-  for (const side of [-1, 1]) plate(kit, 0, [side * 0.71, 0.98, 0], [side, 0, 0], 0.33);
+  for (const side of [-1, 1])
+    plate(kit, 0, [side * 0.71, 0.98, 0], [side, 0, 0], 0.33, Y, true, true);
 }
 
 /** Barrel for water with hoops of brass, a filler cap and a wavy line. */
@@ -604,6 +643,15 @@ function waterTank(kit: Kit, fine: boolean): void {
         [-1, 0, 0],
         Y,
       );
+      // Its outer and its inner side
+      for (const [edge, out] of [
+        [outline.slice(1, 4), side],
+        [[outline[0]!, outline.at(-1)!], -side],
+      ] as const)
+        kit.net(
+          [-0.06, 0.06].map((d) => edge.map(([x, y]): P3 => [x, y, z + d])),
+          [out, 0, 0],
+        );
     }
   kit.use(PART.shell, paint);
   round(
@@ -708,8 +756,9 @@ function waterTank(kit: Kit, fine: boolean): void {
     );
     kit.box([0.56, 0.78, -0.1], [0.012, 0.03, 0.06]);
   }
-  for (const side of [-1, 1]) plate(kit, 1, [side * (r + 0.02), cy, 0], [side, 0, 0], 0.36);
-  for (const end of [-1, 1]) plate(kit, 1, [0, cy, end * 1.175], [0, 0, end], 0.36);
+  for (const side of [-1, 1])
+    plate(kit, 1, [side * (r + 0.02), cy, 0], [side, 0, 0], 0.36, Y, true, true);
+  for (const end of [-1, 1]) plate(kit, 1, [0, cy, end * 1.175], [0, 0, end], 0.36, Y, true, true);
 }
 
 /** Garden on wheels: beds below hoops that vines climb. */
@@ -753,12 +802,14 @@ function gardenWagon(kit: Kit, fine: boolean): void {
     flat(kit, outline, o, [-side[0], -side[1], -side[2]], up);
   };
   const bushes = fine ? 16 : 8;
+  const hearts: { heart: P3; size: number; tall: number }[] = [];
   for (let k = 0; k < bushes; k++) {
     const z = -0.98 + (k / (bushes - 1)) * 1.96;
     const x = (k % 2 ? 0.26 : -0.26) + (chance(k, 11) - 0.5) * 0.24;
     const size = (fine ? 0.15 : 0.24) + chance(k, 12) * 0.07;
     const tall = size * (0.9 + chance(k, 13) * 0.6);
     const heart: P3 = [x, 0.95 + tall * 0.6, z];
+    hearts.push({ heart, size, tall });
     kit.use(PART.garden, greens[k % 4]!, fine ? 0.45 : 0.8);
     kit.blob(heart, [size * 0.85, tall * 0.85, size * 0.85], fine ? 2 : 1, 0.95);
     if (!fine) continue;
@@ -800,18 +851,23 @@ function gardenWagon(kit: Kit, fine: boolean): void {
       }
     }
   }
-  // Blossoms and small oranges
+  // Blossoms and small oranges on the bushes
   for (let k = 0; k < (fine ? 34 : 6); k++) {
     const hues = [0xffd34d, 0xf58fb0, 0xffffff, 0xff8a3a].map(tint);
     kit.use(PART.plain, hues[k % 4]!);
+    const { heart, size, tall } = hearts[(k * 5) % bushes]!;
+    const rise = 0.35 + chance(k, 42) * 0.6;
+    const a = chance(k, 41) * TAU;
+    const out = Math.sqrt(1 - rise * rise) * size;
     const o: P3 = [
-      (chance(k, 41) - 0.5) * 1.05,
-      1.16 + chance(k, 42) * 0.2,
-      (chance(k, 43) - 0.5) * 2.05,
+      heart[0] + Math.cos(a) * out,
+      heart[1] + rise * tall,
+      heart[2] + Math.sin(a) * out,
     ];
     kit.blob(o, fine ? [0.034, 0.028, 0.034] : [0.07, 0.06, 0.07], fine ? 2 : 1, 0.9);
   }
-  for (const side of [-1, 1]) plate(kit, 2, [side * 0.71, 0.98, 0], [side, 0, 0], 0.33);
+  for (const side of [-1, 1])
+    plate(kit, 2, [side * 0.71, 0.98, 0], [side, 0, 0], 0.33, Y, true, true);
 }
 
 /** Window of dark glass in a rounded frame on a wall that looks to the side. */
@@ -828,7 +884,7 @@ function pane(kit: Kit, o: P3, n: P3, wide: number, high: number, fine: boolean)
   flat(kit, outline, plus(o, n, 0.006), right, Y);
   if (!fine) return;
   // Curtains and a lamp in the dark behind it
-  const behind = plus(o, n, 0.008);
+  const behind = (k: number): P3 => plus(o, n, 0.008 + k * 0.001);
   for (const side of [-1, 1])
     for (let k = 0; k < 3; k++) {
       const at = (t: number): number => side * (wide - 0.022 - t * wide * 0.3);
@@ -841,13 +897,14 @@ function pane(kit: Kit, o: P3, n: P3, wide: number, high: number, fine: boolean)
           [at((k + 1) / 3 - 0.18 * (k + 1)), -high * 0.35 + k * high * 0.28],
           [at(k / 3 - 0.18 * k), -high * 0.5 + k * high * 0.28],
         ],
-        behind,
+        // Each fold lies in front of the last one.
+        behind(k),
         right,
         Y,
       );
     }
   kit.use(PART.light, WARM, 0.5);
-  flat(kit, circle(0, high * 0.42, 0.032, 10), behind, right, Y);
+  flat(kit, circle(0, high * 0.42, 0.032, 10), behind(3), right, Y);
   kit.use(PART.shell, CREAM);
   kit.tube(
     [...outline, outline[0]!].map(([x, y]) => plus(plus(plus(o, right, x), Y, y), n, 0.006)),
@@ -942,7 +999,7 @@ function saloon(kit: Kit, fine: boolean): void {
         10,
       );
       kit.use(PART.light, WARM);
-      flat(kit, circle(0, 0, 0.046, 10), [x, 1.55, end * 1.235], [end, 0, 0], Y);
+      flat(kit, circle(0, 0, 0.0495, 10), [x, 1.55, end * 1.235], [end, 0, 0], Y);
     }
   }
   if (!fine) return;
@@ -1057,7 +1114,7 @@ function engine(kit: Kit, fine: boolean, wire: number): void {
         fine ? 18 : 8,
       );
       kit.use(PART.lamp, [1, 0.84, 0.58]);
-      flat(kit, circle(0, 0, r * 0.98, fine ? 18 : 8), [x, y, end * (z + 0.012)], [end, 0, 0], Y);
+      flat(kit, circle(0, 0, r * 1.045, fine ? 18 : 8), [x, y, end * (z + 0.012)], [end, 0, 0], Y);
     }
     kit.use(PART.shell, CREAM);
     kit.box([0, 0.54, end * 1.228], [0.2, 0.05, 0.004]);
@@ -1082,6 +1139,7 @@ function engine(kit: Kit, fine: boolean, wire: number): void {
       [0.3, 1.88, 0.42],
       'y',
       [
+        [0, 0.012],
         [0.075, 0],
         [0.055, 0.03],
         [0.045, 0.08],
@@ -1097,6 +1155,7 @@ function engine(kit: Kit, fine: boolean, wire: number): void {
         [0.012, 0.3],
         [0.016, 0.5],
         [0.05, 0.62],
+        [0, 0.54],
       ],
       10,
     );
@@ -1158,7 +1217,7 @@ export function wagonGeometry(which: number, fine: boolean, wire: number): Buffe
 export function wheelGeometry(): BufferGeometry {
   const kit = new Kit();
   kit.use(PART.metal, STEEL);
-  bar(kit, [-0.52, 0, 0], [0.52, 0, 0], 0.028, 7);
+  bar(kit, [-0.5, 0, 0], [0.5, 0, 0], 0.028, 7);
   for (const side of [-1, 1]) {
     const x = side * 0.45;
     const rim = (r: number, dx: number): P3[] =>
@@ -1174,9 +1233,11 @@ export function wheelGeometry(): BufferGeometry {
       (p) => [0, p[1], p[2]],
       { closed: true },
     );
-    kit.net([rim(WHEEL, 0.035), rim(WHEEL - 0.035, 0.035), rim(WHEEL - 0.04, 0.01)], [side, 0, 0], {
-      closed: true,
-    });
+    kit.net(
+      [rim(WHEEL, 0.035), rim(WHEEL - 0.035, 0.035), rim(WHEEL - 0.04, -0.03)],
+      [side, 0, 0],
+      { closed: true },
+    );
     kit.net([rim(WHEEL + 0.022, -0.035), rim(WHEEL - 0.04, -0.03)], [-side, 0, 0], {
       closed: true,
     });
@@ -1409,6 +1470,21 @@ export function boardGeometry(
   const kit = new Kit();
   const night = tint(0x123a40);
   const step = (half * 2 - 0.12) / 5;
+  // Whoever stands below the board sees its edge.
+  if (sides.length > 1)
+    kit.use(PART.shell, night).net(
+      [-0.02, 0.02].map((x) =>
+        [
+          [-half, 0],
+          [half, 0],
+          [half, high],
+          [-half, high],
+          [-half, 0],
+        ].map(([z, y]): P3 => [x, y!, z!]),
+      ),
+      (p) => [0, p[1] - high / 2, p[2]],
+      { closed: true },
+    );
   for (const side of sides) {
     const n: P3 = [side, 0, 0];
     const right = cross(Y, n);

@@ -170,6 +170,8 @@ function arcade(d: Draft, design: Design): void {
       );
       continue;
     }
+    // Both halves of a column stand side by side and part only above the player.
+    d.barrier(fx, fz, Math.atan2(f.nz, f.nx), 0.33, 0.48, 0, 4, false);
     const before = places[(i + count - 1) % count]!;
     const after = places[(i + 1) % count]!;
     for (const way of [-1, 1]) {
@@ -211,8 +213,10 @@ function entrance(d: Draft, design: Design, rng: Random): void {
   }
   d.use('brass', [1, 0.95, 0.85], 0.2, 0.4);
   d.tube(arch, 0.17, d.by(6, 4, 3, 3));
+  for (const side of [-1, 1]) d.barrier(front + 0.32, side * 2.05, 0, 0.32, 0.18, 0, 4, false);
   // An open hall has a real gate behind the arch.
   if (!design.open || d.lod > 0) {
+    d.barrier(front + 0.18, 0, 0, 0.2, half, 0, top - 0.9, false);
     d.use('window', [1.3, 1.1, 0.85], 0.05, 0.12);
     d.quad(
       [front + 0.35, PLINTH, half - 0.15],
@@ -321,6 +325,8 @@ function yard(
             [0.01, 0.1],
           ],
     );
+    d.barrier(bed.x, bed.z, 0, bed.hx, bed.hz - 0.4, PLINTH, PLINTH + 0.45, true);
+    d.barrier(bed.x, bed.z, 0, bed.hx - 0.4, bed.hz, PLINTH, PLINTH + 0.45, true);
     const longX = bed.hx > bed.hz;
     const long = longX ? bed.hx : bed.hz;
     const count = Math.max(2, Math.round(long * d.by(1.05, 0.7, 1, 1)));
@@ -350,6 +356,8 @@ function yard(
     const bz = side * Math.min(hz * 0.4, 4.6);
     // Where the bed comes close to the glass, nobody could sit down.
     if (hx - 3.1 - (bx + 0.25) < 0.45 && ground(x, z) < PLINTH + 0.3) continue;
+    d.barrier(bx, bz, 0, 0.22, 1, PLINTH, PLINTH + 0.45, true);
+    d.barrier(bx - 0.28, bz, 0, 0.06, 1, PLINTH, PLINTH + 0.86, false);
     if (d.lod === 0) {
       viewBench(d, (a, up, b) => [bx - a, PLINTH + up, bz - b], 0, 1, palette.accent, fork(rng));
       continue;
@@ -363,5 +371,6 @@ function yard(
     if (Math.abs(at.z) < 2.6 && at.x > 0) continue;
     if (distanceTo(hall, at.x, at.z) > 1.5 || ground(at.x, at.z) > PLINTH + 0.3) continue;
     lantern(d, at.x, PLINTH, at.z, palette.light);
+    d.barrier(at.x, at.z, 0, 0.07, 0.07, PLINTH, PLINTH + 1.02, false);
   }
 }

@@ -19,15 +19,16 @@ import {
 } from '../world/chunks.ts';
 import { crossingStrips, crossingVolumes } from '../world/crossings/shape.ts';
 import { toCity } from '../world/plan/crossings.ts';
-import { furnitureVolumes } from '../world/street/furniture.ts';
+import { furnitureWalls } from '../world/street/walls.ts';
+import { closed, measureBridge, type Bridge } from '../world/architecture/bridge.ts';
 import type { Quay } from '../world/architecture/quay.ts';
 import { forEachDeck, lotHeight } from '../world/greybox.ts';
 import { isStation, platformSlabs } from '../world/life/stations.ts';
 import { roomVolumes } from '../world/rooms/index.ts';
 import { landmarkVolumes } from '../world/towers/landmark.ts';
-import { sailVolumes } from '../world/towers/sails.ts';
 import { skybridgeVolumes } from '../world/towers/skybridge.ts';
-import { towerVolumes, type Volume } from '../world/towers/volumes.ts';
+import type { Volume } from '../world/towers/volumes.ts';
+import { towerHulls, towerProps } from '../world/towers/walls.ts';
 import type { CityPlan } from '../world/plan/plan.ts';
 import { SIDE } from '../world/plan/raster.ts';
 
@@ -44,6 +45,8 @@ const SLIM = 0.03;
 const UPRIGHT = { x: 0, y: 0, z: 0, w: 1 };
 
 const LOAD_RADIUS = 110;
+/** Chunks this close exist at once. Others follow one per step, because towers take some time. */
+const NEAR_RADIUS = 48;
 const KEEP_RADIUS = 170;
 
 const yaw = (angle: number) => ({ x: 0, y: Math.sin(angle / 2), z: 0, w: Math.cos(angle / 2) });
@@ -91,6 +94,40 @@ export const quaySlabs = ({ samples }: Quay): Slab[] =>
       length: run + 0.3,
     };
   });
+
+/** Height of a railing above the deck of a bridge. */
+const RAIL = 1.1;
+
+/** The railings on both sides of a bridge, by their upper edge. They leave side streets open. */
+export const bridgeRails = (bridge: Bridge): Slab[] => {
+  const { points, width, gaps } = bridge;
+  const { run, length } = measureBridge(points);
+  const result: Slab[] = [];
+  for (const [i, b] of points.slice(1).entries()) {
+    const a = points[i]!;
+    const [dx, dz] = [b[0] - a[0], b[2] - a[2]];
+    const long = Math.hypot(dx, dz) || 1;
+    const [from, to] = [run[i]! / length, run[i + 1]! / length];
+    gaps.forEach((open, hand) => {
+      const side = hand === 0 ? 1 : -1;
+      for (const [start, end] of closed(open)) {
+        const [t0, t1] = [Math.max(from, start), Math.min(to, end)];
+        if (t1 - t0 < 1e-6) continue;
+        const t = ((t0 + t1) / 2 - from) / (to - from);
+        result.push({
+          x: a[0] + dx * t - (dz / long) * side * (width / 2),
+          y: a[1] + (b[1] - a[1]) * t + RAIL,
+          z: a[2] + dz * t + (dx / long) * side * (width / 2),
+          angle: Math.atan2(dz, dx),
+          slope: (b[1] - a[1]) / long,
+          width: 0.14,
+          length: (t1 - t0) * length + 0.1,
+        });
+      }
+    });
+  }
+  return result;
+};
 
 const cuboid = ({ x, z, angle, width, depth, bottom, top }: Volume): ColliderDesc =>
   ColliderDesc.cuboid(depth / 2, (top - bottom) / 2, width / 2)
@@ -159,6 +196,7 @@ export class Physics {
   /** Loads and removes collision around a position. */
   surround(x: number, z: number): void {
     let changed = false;
+    let built = false;
     for (const [key, colliders] of this.chunks) {
       const distance = chunkDistance(key % CHUNK_COUNT, Math.floor(key / CHUNK_COUNT), x, z);
       if (distance < KEEP_RADIUS) continue;
@@ -173,13 +211,14 @@ export class Physics {
     for (let cz = Math.max(0, chunkIndex(z - LOAD_RADIUS)); cz <= z1; cz++) {
       for (let cx = Math.max(0, chunkIndex(x - LOAD_RADIUS)); cx <= x1; cx++) {
         const key = chunkKey(cx, cz);
-        if (this.chunks.has(key) || chunkDistance(cx, cz, x, z) > LOAD_RADIUS) continue;
+        const far = chunkDistance(cx, cz, x, z);
+        if (this.chunks.has(key) || far > (built ? NEAR_RADIUS : LOAD_RADIUS)) continue;
         this.chunks.set(
           key,
           this.describe(cx, cz).map((desc) => this.world.createCollider(desc)),
         );
         this.plant(key);
-        changed = true;
+        changed = built = true;
       }
     }
     if (changed) this.world.step();
@@ -215,13 +254,19 @@ export class Physics {
     }
     for (const item of plan.furniture) {
       if (chunkIndex(item.x) !== cx || chunkIndex(item.z) !== cz) continue;
-      result.push(...furnitureVolumes(item).map(cuboid));
+      result.push(...furnitureWalls(item).map(cuboid));
       if (isStation(item)) result.push(...platformSlabs(item).map((strip) => slab(strip, 0.45)));
+    }
+    for (const { x, y, z, height } of plan.lamps) {
+      if (chunkIndex(x) !== cx || chunkIndex(z) !== cz) continue;
+      result.push(ColliderDesc.cylinder(height / 4, 0.1).setTranslation(x, y + height / 4, z));
     }
     for (const lot of plan.lots) {
       if (lot.floors === 0 || chunkIndex(lot.x) !== cx || chunkIndex(lot.z) !== cz) continue;
       if (lot.roof === 'tower') {
-        result.push(...towerVolumes(lot).map(cuboid), ...sailVolumes(lot).map(cuboid));
+        const ground = (x: number, z: number): number => plan.height.sample(x, z);
+        for (const hull of towerHulls(lot)) result.push(ColliderDesc.convexHull(hull)!);
+        result.push(...towerProps(lot, ground).map(cuboid));
         continue;
       }
       if (lot.room) {
@@ -236,6 +281,10 @@ export class Physics {
       );
     }
     forEachDeck(plan, cx, cz, (deck) => result.push(slab(deck)));
+    for (const bridge of plan.bridges) {
+      if (chunkIndex(bridge.x) !== cx || chunkIndex(bridge.z) !== cz) continue;
+      result.push(...bridgeRails(bridge).map((strip) => slab(strip, RAIL / 2 + 0.05)));
+    }
     for (const crossing of plan.crossings) {
       if (chunkIndex(crossing.x) !== cx || chunkIndex(crossing.z) !== cz) continue;
       result.push(...crossingStrips(crossing).map((strip) => slab(strip, strip.deep / 2)));
@@ -359,12 +408,14 @@ export class Physics {
     if (wish < 1e-4 || lost < wish * 0.12) return;
     dx /= lost;
     dz /= lost;
-    const rise = this.sweep(target.x, target.y, target.z, 0, 1, 0, STEP_HEIGHT + SLIM) - SLIM;
+    const free = this.sweep(target.x, target.y, target.z, 0, 1, 0, STEP_HEIGHT + 0.1) - SLIM;
+    const rise = Math.min(free, STEP_HEIGHT);
     if (rise < 0.05) return;
     const reach = BODY.radius + STEP_DEPTH;
     if (this.sweep(target.x, target.y + rise, target.z, dx, 0, dz, reach) < reach) return;
     const height = this.edge(dx * reach, dz * reach, rise);
-    if (height < 0.03) return;
+    // A head inside of a ceiling could never move again.
+    if (height < 0.03 || height + 0.04 > free) return;
     // Slopes slow the body down as well, but they keep rising.
     const before = this.edge(dx * (reach - 0.08), dz * (reach - 0.08), rise);
     if (movement.y > wish * 0.3 && Math.abs(height - before) > 0.012) return;

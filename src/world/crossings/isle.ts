@@ -18,8 +18,7 @@ export function buildIsle(d: Draft, rng: Random, c: Crossing): void {
   garden(d);
   plaza(d, c, top);
   for (const side of [-1, 1] as const) {
-    const [from, to] = side < 0 ? [c.start, -PLAZA + 0.1] : [PLAZA - 0.1, c.end];
-    walkway(d, rng, c, from, to);
+    walkway(d, rng, c, side);
     for (const x of [6.35, 11.5]) pier(d, c, side * x);
   }
   drawDoorsteps(d, c, [0.62, 1, 0.72]);
@@ -84,10 +83,11 @@ function garden(d: Draft): void {
         ],
   );
   if (d.lod < 2) {
+    // Below the lip, so that it shines on the wall and the water
     warmLine(d);
     band([
-      [0.075, GARDEN - 0.16],
-      [0.045, GARDEN - 0.12],
+      [0.04, GARDEN - 0.112],
+      [0.08, GARDEN - 0.082],
     ]);
   }
   // Grass, a little higher in the middle
@@ -159,9 +159,11 @@ function plaza(d: Draft, c: Crossing, top: number): void {
     const deep = (to - first) / count;
     for (let k = 0; k < count; k++) {
       const y = top - (k + 1) * high;
-      const z = side * (first + (k + 0.5) * deep);
+      // The first one reaches below the round place, but not into the next one.
+      const more = k ? 0 : 0.2;
+      const z = side * (first + (k + 0.5) * deep - more);
       d.use('paving', k % 2 ? STONE : [0.95, 0.92, 0.87], 0.2, (k * 0.37) % 1);
-      d.block(0, GARDEN - 0.1, z, half, y, deep / 2 + (k ? 0 : 0.4));
+      d.block(0, GARDEN - 0.1, z, half, y, deep / 2 + more);
     }
     shell(d);
     for (const way of [-1, 1]) {
@@ -201,10 +203,14 @@ function plaza(d: Draft, c: Crossing, top: number): void {
 }
 
 /** Boards on slim beams, with rails that look like reeds in the wind. */
-function walkway(d: Draft, rng: Random, c: Crossing, from: number, to: number): void {
+function walkway(d: Draft, rng: Random, c: Crossing, way: 1 | -1): void {
   const level = (x: number): number => wayAt(c, x);
   const half = (x: number): number => halfAt(c, x);
-  const xs = steps(from, to, d.by(18, 10, 6, 4));
+  const [from, to] = way < 0 ? [c.start, -PLAZA + 0.1] : [PLAZA - 0.1, c.end];
+  // It reaches so far over the round place that no corner stays open.
+  const inner = way * (PLAZA - 0.37);
+  const xs =
+    way < 0 ? steps(from, inner, d.by(18, 10, 6, 4)) : steps(inner, to, d.by(18, 10, 6, 4));
   boards(d, c.seed);
   loft(
     d,
@@ -217,6 +223,12 @@ function walkway(d: Draft, rng: Random, c: Crossing, from: number, to: number): 
     { turn: true },
   );
   shell(d, c.seed);
+  if (d.lod < 2) {
+    const w = way * (half(inner) + 0.12);
+    const y = level(inner);
+    // The low edge on the round place
+    d.quad([inner, y - 0.04, -w], [inner, y - 0.04, w], [inner, y, w], [inner, y, -w]);
+  }
   loft(
     d,
     xs,
@@ -279,7 +291,8 @@ function walkway(d: Draft, rng: Random, c: Crossing, from: number, to: number): 
       const line = [0, 1].map((t): Vec3 => [
         x + sway * t,
         level(x) - 0.03 + tall * t,
-        z(x) + side * (0.05 + 0.08 * t),
+        // Behind the rail, close enough to carry it
+        z(x) + side * (0.058 - 0.016 * t),
       ]);
       shell(d);
       d.tube(line, (t) => 0.014 - 0.006 * t, 3);
@@ -317,23 +330,28 @@ function stemsOf(from: number, to: number, stem: (k: number) => void, d: Draft):
 function pier(d: Draft, c: Crossing, x: number): void {
   const y = wayAt(c, x) - 0.16;
   const n = d.by(6, 4, 2, 1);
+  const leg = (t: number): number => lerp(0.28, 1.02, t ** 2.4);
+  const thick = (t: number): number => 0.15 - 0.06 * Math.sin(t * Math.PI);
   for (const side of [-1, 1]) {
     shell(d);
     d.tube(
-      steps(0, 1, n).map((t): Vec3 => [x, lerp(-2.4, y, t), side * lerp(0.28, 1.02, t ** 2.4)]),
-      (t) => 0.15 - 0.06 * Math.sin(t * Math.PI),
+      steps(0, 1, n).map((t): Vec3 => [x, lerp(-2.4, y, t), side * leg(t)]),
+      thick,
       d.by(6, 5, 3, 3),
     );
     if (d.lod > 1) continue;
     brass(d);
+    // A ring around the leg, just above the water
+    const t = (0.18 + 2.4) / (y + 2.4);
+    const r = thick(t);
     lathe(
       d,
       x,
-      side * 0.3,
+      side * leg(t),
       [
-        [0.17, 0.12],
-        [0.2, 0.18],
-        [0.17, 0.24],
+        [r - 0.02, 0.12],
+        [r + 0.05, 0.18],
+        [r - 0.02, 0.24],
       ],
       d.by(8, 6, 4, 4),
     );

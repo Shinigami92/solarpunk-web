@@ -2,7 +2,7 @@ import type { Vec3 } from '../surface.ts';
 import type { Draft } from '../towers/draft.ts';
 import { boards, brass, cells, coolLine, glow, shell, warmLine, wood } from '../street/kinds.ts';
 import { boltRing } from '../street/craft.ts';
-import { ball, curve, disc, face, hoop, lathe, TAU } from '../street/shapes.ts';
+import { ball, curve, disc, face, hoop, lathe, shut, TAU } from '../street/shapes.ts';
 import {
   band,
   bed,
@@ -89,7 +89,7 @@ function harp(d: Draft, { angle, span, height, gate }: (typeof HARPS)[number]): 
       ],
       d.by(24, 8, 4, 4),
     );
-    if (d.lod === 0) boltRing(d, fx, LIFT + 0.115, fz, 0.6, 8, 0.03);
+    if (d.lod === 0) boltRing(d, fx, LIFT + 0.17, fz, 0.6, 8, 0.03);
   }
   if (d.lod > 1) return;
   // Strings hang from the bow to a low beam. The gate stays open below 3.4 m.
@@ -123,7 +123,12 @@ function harp(d: Draft, { angle, span, height, gate }: (typeof HARPS)[number]): 
   if (gate || d.lod > 0) return;
   // A bench below the strings
   boards(d);
-  d.tube([put(-2.4, LIFT + 0.42, -0.4), put(2.4, LIFT + 0.42, -0.4)], 0.2, 6, 0.3);
+  d.tube(...shut([put(-2.4, LIFT + 0.42, -0.4), put(2.4, LIFT + 0.42, -0.4)], 0.2), 6, 0.3);
+  shell(d);
+  for (const side of [-1.7, 1.7]) {
+    const [x, , z] = put(side, 0, -0.4);
+    d.block(x, LIFT, z, 0.13, LIFT + 0.39, 0.05, angle);
+  }
 }
 
 /** Pod with a winch that pulls one of the cables. */
@@ -249,7 +254,8 @@ export const wind: Site = {
         const root = main ? 4.6 : 6.2;
         const c = Math.cos(a);
         const s = Math.sin(a);
-        const y = LIFT + (main ? 0.012 : 0.006);
+        // Neighbours touch, so each has its own height.
+        const y = LIFT + (from ? 0.014 : main ? 0.01 + (k % 4) * 0.001 : 0.006);
         const tip: Vec3 = [c * far, y, s * far];
         const base: Vec3 = [c * 3.4, y, s * 3.4];
         for (const sign of [-1, 1]) {
@@ -398,18 +404,46 @@ export const wind: Site = {
     for (let k = 0; k < 3; k++) b.add(0, 0, 2.5, 1.45, 0, 6, false, (k * Math.PI) / 3);
     b.add(0, 0, 1.3, 1.3, 6, MAST);
     for (const a of CLAMPS)
-      b.add(Math.cos(a) * HOUSE, Math.sin(a) * HOUSE, 1.65, 2.3, 0, LIFT + 2.9, false, a);
-    for (const { angle, span, gate } of HARPS) {
+      // An oval from three boxes
+      for (const [hx, hz] of [
+        [0.7, 2.42],
+        [1.25, 1.8],
+        [1.66, 1.05],
+      ] as const)
+        b.add(Math.cos(a) * HOUSE, Math.sin(a) * HOUSE, hx, hz, 0, LIFT + 2.9, false, a);
+    for (const { angle, span, height, gate } of HARPS) {
       const c = Math.cos(angle);
       const s = Math.sin(angle);
-      for (const side of [-span, span])
-        b.add(c * R - s * side, s * R + c * side, 0.4, 0.4, 0, 4, false, angle);
+      // The masts lean out before they meet.
+      for (const sign of [-1, 1])
+        for (const [from, to] of MASTS) {
+          const t = (from + to) / 2;
+          const side = sign * span * (1 + 0.28 * Math.sin(Math.PI * t));
+          const out = R + 1.6 * Math.sin(Math.PI * t * 0.9) - 1.2 * t;
+          b.add(
+            c * out - s * side,
+            s * out + c * side,
+            0.3,
+            0.36,
+            from && LIFT - 0.1 + height * from,
+            LIFT - 0.1 + height * to,
+            false,
+            angle,
+          );
+        }
       if (!gate) b.add(c * (R + 0.1), s * (R + 0.1), 0.55, 4.4, 0, LIFT + 1.4, false, angle);
     }
     for (const [x, z] of PENNANTS) b.add(x, z, 0.12, 0.12, 0, PENNANT_TOP);
     for (const [r0, r1, from, to] of BEDS) bedShape(b, r0, r1, from, to);
   },
 };
+
+/** Parts of the masts of a harp for the player, as shares of its height. */
+const MASTS = [
+  [0, 0.06],
+  [0.06, 0.13],
+  [0.13, 0.22],
+] as const;
 
 const BEDS = [
   [26.4, 28.6, 0.78 + 0.2, 1.26],

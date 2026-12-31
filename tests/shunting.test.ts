@@ -76,6 +76,6 @@ describe('models of the little train', () => {
     }
     expect(near).toBeLessThan(45_000);
     expect(far).toBeLessThan(12_000);
-    expect(triangles(models.wheels!) * 20).toBeLessThan(14_000);
+    expect(triangles(models.wheels!) * 20).toBeLessThan(15_000);
   });
 });

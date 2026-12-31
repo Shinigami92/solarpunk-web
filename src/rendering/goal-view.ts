@@ -259,7 +259,6 @@ export class GoalView {
     return { pads: new NearInstances(pads, 170, [attributes[0]!]), lines, power };
   }
 
-  /** Round glass cabin around the player during the ride. */
   /** Glass cabins with an open side. The glass is only a few bright edges and a breath of light. */
   private createWaiting(): InstancedMesh[] {
     const { length } = this.director.towers;
@@ -333,10 +332,20 @@ export class GoalView {
     }
   }
 
+  /** Round cabin around the player during the ride. */
   private createCabin(): Group {
     const cabin = new Group();
     const frame = this.solid(
       merged(
+        ...[0, 1, 2, 3, 4].map((i) => {
+          // Without posts, both rings would float.
+          const angle = ((i + 0.5) / 5) * Math.PI * 2;
+          return new CylinderGeometry(0.02, 0.02, 2.5, 6, 1, true).translate(
+            Math.sin(angle) * 1.1,
+            1.25,
+            Math.cos(angle) * 1.1,
+          );
+        }),
         new CylinderGeometry(1.1, 1.1, 0.06, 48).translate(0, -0.03, 0),
         new TorusGeometry(1.1, 0.03, 8, 64).rotateX(Math.PI / 2).translate(0, 1.02, 0),
         new TorusGeometry(1.1, 0.045, 8, 64).rotateX(Math.PI / 2).translate(0, 2.5, 0),

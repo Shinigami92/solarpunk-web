@@ -119,7 +119,7 @@ export function buildBicycle(shape: BikeShape, fine: boolean): WeaveMesh {
       w.ring(at, 'x', 0.062, 0.016, 8, 3);
       return;
     }
-    // Rim with a bright line of paint on both sides
+    // Rim. It looks to the hub, so its places run backwards.
     brass().turned(
       at,
       'x',
@@ -129,7 +129,7 @@ export function buildBicycle(shape: BikeShape, fine: boolean): WeaveMesh {
         [rim - 0.02, 0],
         [rim - 0.012, 0.012],
         [wheel - 0.036, 0.014],
-      ],
+      ].toReversed() as [number, number][],
       56,
     );
     // Petals of bent tube between thin spokes that cross each other
@@ -191,14 +191,14 @@ export function buildBicycle(shape: BikeShape, fine: boolean): WeaveMesh {
         'x',
         side > 0
           ? [
-              [0.03, 0],
+              [0.0315, 0],
               [0.024, 0.008],
               [0.001, 0.011],
             ]
           : [
               [0.001, -0.011],
               [0.024, -0.008],
-              [0.03, 0],
+              [0.0315, 0],
             ],
         16,
       );
@@ -234,12 +234,21 @@ export function buildBicycle(shape: BikeShape, fine: boolean): WeaveMesh {
       });
     const out = (p: P3): P3 => [0, p[1] - axle, p[2] - z];
     const uv = (p: P3, i: number): [number, number] => [p[0], (i / steps) * (to - from) * r];
-    w.use(STUFF.wood, TIMBER).net(strip(0.002), out, { uv });
-    w.use(STUFF.wood, [0.6, 0.6, 0.6], 0.6).net(strip(-0.002), (p) => {
+    // Far away nobody sees how thick it is, only gaps.
+    const [upper, lower] = fine ? [strip(0.002), strip(-0.002)] : [strip(0), strip(0)];
+    w.use(STUFF.wood, TIMBER).net(upper, out, { uv });
+    w.use(STUFF.wood, [0.6, 0.6, 0.6], 0.6).net(lower, (p) => {
       const [x, y, q] = out(p);
       return [-x, -y, -q];
     });
     if (!fine) return;
+    for (const [i, next] of [
+      [0, 1],
+      [steps, steps - 1],
+    ] as const) {
+      const [a, b] = [upper[i]![2]!, upper[next]![2]!];
+      w.net([upper[i]!, lower[i]!], [0, a[1] - b[1], a[2] - b[2]]);
+    }
     // Both edges are bound in brass.
     brass();
     for (const k of [0, across.length - 1])
@@ -272,7 +281,7 @@ export function buildBicycle(shape: BikeShape, fine: boolean): WeaveMesh {
       [side * 0.05, axle, front],
     ];
     if (fine) paint().tube(bend(legs, 12), (t) => 0.0145 - 0.005 * t, 8);
-    else paint().tube([legs[1]!, legs[3]!], 0.013, 3);
+    else paint().tube([legs[1]!, legs[3]!], 0.013, 3, true);
     if (fine) {
       steel().turned(
         [side * 0.05, axle, front],
@@ -335,15 +344,16 @@ export function buildBicycle(shape: BikeShape, fine: boolean): WeaveMesh {
       Array.from({ length: steps + 1 }, (_, i) => along(side, -long + (2 * long * i) / steps)),
       profile,
       fine ? 14 : 4,
+      !fine,
     );
     if (!fine) continue;
     brass();
-    w.tube([along(side, long), along(side, long + 0.008)], 0.0205, 14);
-    w.tube([along(side, -long - 0.008), along(side, -long)], 0.0195, 14);
+    w.tube([along(side, long), along(side, long + 0.008)], 0.0205, 14, true);
+    w.tube([along(side, -long - 0.008), along(side, -long)], 0.0195, 14, true);
     w.blob(along(side, -long - 0.008), [0.017, 0.017, 0.005], 3, 1);
     // Clamp and lever of the brake
     const clamp = along(side, long + 0.035);
-    steel().tube([along(side, long + 0.022), along(side, long + 0.048)], 0.0175, 12);
+    steel().tube([along(side, long + 0.022), along(side, long + 0.048)], 0.0175, 12, true);
     w.blob([clamp[0] + side * 0.02, clamp[1] - 0.004, clamp[2]], [0.012, 0.011, 0.014], 3, 0.6);
     w.tube(
       bend(
@@ -357,6 +367,7 @@ export function buildBicycle(shape: BikeShape, fine: boolean): WeaveMesh {
       ),
       (t) => 0.0052 + 0.0026 * t ** 3,
       7,
+      true,
     );
   }
   if (fine) buildCockpit(w, shape, onHead, along, bar);
@@ -389,10 +400,10 @@ export function buildBicycle(shape: BikeShape, fine: boolean): WeaveMesh {
       ];
   const line = bend(spine, fine ? 46 : 9);
   paint().tube(line, fine ? (t) => 0.029 - 0.008 * t : 0.027, fine ? 14 : 4);
-  paint(0.9).tube([onHead(shape.neck[0]), onHead(shape.neck[1])], 0.0265, sides);
+  paint(0.9).tube([onHead(shape.neck[0]), onHead(shape.neck[1])], 0.0265, sides, !fine);
   if (fine) {
     brass();
-    for (const y of shape.neck) w.tube([onHead(y - 0.007), onHead(y + 0.007)], 0.0315, 14);
+    for (const y of shape.neck) w.tube([onHead(y - 0.007), onHead(y + 0.007)], 0.034, 14, true);
     // A thread of light runs along the frame.
     w.use(STUFF.glow, TEAL);
     for (const side of own ? [0] : [-1, 1])
@@ -419,6 +430,7 @@ export function buildBicycle(shape: BikeShape, fine: boolean): WeaveMesh {
       ],
       0.025,
       12,
+      true,
     );
   } else steel().bar(line.at(-1)!, [0, seat - 0.02, saddle[1]], 0.013, 3);
   for (const side of [-1, 1]) {
@@ -437,7 +449,7 @@ export function buildBicycle(shape: BikeShape, fine: boolean): WeaveMesh {
       [stay, 0.0115],
       [upper, 0.0095],
     ] as const) {
-      if (fine) w.tube(bend(points, 12), r, 8);
+      if (fine) w.tube(bend(points, 12), r, 8, true);
       else w.bar(points[1]!, points[2]!, r, 3);
     }
   }
@@ -495,8 +507,8 @@ function buildCockpit(
   // Clamp of the stem
   const middle = near(0);
   w.use(STUFF.metal, BRASS);
-  w.tube([near(-0.028), middle, near(0.028)], 0.019, 14);
-  w.tube([onHead(-0.006), onHead(0.03)], 0.021, 14);
+  w.tube([near(-0.028), middle, near(0.028)], 0.019, 14, true);
+  w.tube([onHead(-0.006), onHead(0.03)], 0.021, 14, true);
   w.blob([0, middle[1], (middle[2] + onHead(0)[2]) / 2], [0.015, 0.014, 0.024], 3, 0.6);
   for (const x of [-0.016, 0.016])
     w.use(STUFF.metal, STEEL).blob([x, middle[1] + 0.017, middle[2]], [0.004, 0.004, 0.004], 1, 1);
@@ -522,7 +534,7 @@ function buildCockpit(
       'y',
       [
         [0.011, -0.02],
-        [0.024, -0.005],
+        [0.0285, -0.004],
       ],
       14,
     );
@@ -629,7 +641,7 @@ function buildCockpit(
       18,
     );
     w.use(STUFF.plain, side > 0 ? DARK : [0.06, 0.2, 0.19]).tube(swing, 0.0031, 6);
-    w.use(STUFF.metal, BRASS).tube(swing.slice(0, 2), 0.005, 6);
+    w.use(STUFF.metal, BRASS).tube(swing.slice(0, 2), 0.0062, 6, true);
   }
 }
 
@@ -895,6 +907,7 @@ function fillBasket(w: Workshop, base: number, cz: number, rng: Random): void {
         Array.from({ length: 13 }, (_, i): P3 => [0, -0.11 + (0.22 * i) / 12, 0]),
         (t) => 0.026 * Math.sin(Math.PI * Math.min(0.98, Math.max(0.02, t))) ** 0.35,
         12,
+        true,
       );
       w.use(STUFF.plain, [0.8, 0.62, 0.38]);
       for (let k = 0; k < 4; k++)
@@ -946,7 +959,7 @@ function buildSaddle(w: Workshop, shape: BikeShape, fine: boolean): void {
     const t = Math.min(0.997, Math.max(0.003, i / rows));
     // From the tail to the nose
     const wide = 0.024 + 0.064 * (1 - Math.min(1, Math.max(0, (t - 0.1) / 0.6))) ** 1.3;
-    const end = Math.sin(Math.PI * t) ** 0.34;
+    const end = i % rows === 0 ? 0 : Math.sin(Math.PI * t) ** 0.34;
     const at = z - 0.13 + 0.27 * t;
     const lift = 0.012 * (1 - t) ** 2 + 0.006 * t ** 3;
     return Array.from({ length: columns + 1 }, (__, j): P3 => {
@@ -1025,6 +1038,7 @@ function buildDrive(
         ],
         (t) => 0.0125 - 0.003 * t,
         8,
+        true,
       );
       w.blob([side * 0.056, cy, cz], [0.012, 0.016, 0.016], 3, 0.8);
       w.bar([side * 0.07, y, cz], [side * 0.15, y, cz], 0.0055, 6);
@@ -1092,16 +1106,27 @@ function buildDrive(
   };
   const strip = [0.02, 0.25, 0.5, 0.75, 1].map(top);
   w.use(STUFF.paint, [0.9, 1, 1]);
-  for (const side of [1, -1])
+  const skin = (side: number): P3[][] =>
+    [0.014, 0.004, -0.014, -0.03].map((d) =>
+      strip.map(([px, py, pz], i): P3 => [
+        px + 0.016 + side * 0.0022 - (d > 0.01 ? 0.016 : 0),
+        py + d * (1 - i * 0.09),
+        pz,
+      ]),
+    );
+  const [outer, inner] = [skin(1), skin(-1)];
+  w.net(outer, [1, 0.1, 0]);
+  w.net(inner, [-1, 0.1, 0]);
+  // Its edges, which the rider sees from above
+  w.net([outer[0]!, inner[0]!], [0, 1, 0]);
+  w.net([outer[3]!, inner[3]!], [0, -1, 0]);
+  for (const [i, front] of [
+    [0, 1],
+    [4, -1],
+  ] as const)
     w.net(
-      [0.014, 0.004, -0.014, -0.03].map((d) =>
-        strip.map(([px, py, pz], i): P3 => [
-          px + 0.016 + side * 0.0022 - (d > 0.01 ? 0.016 : 0),
-          py + d * (1 - i * 0.09),
-          pz,
-        ]),
-      ),
-      [side, 0.1, 0],
+      [outer, inner].map((side) => side.map((row) => row[i]!)),
+      [0, 0, front],
     );
 }
 
@@ -1210,6 +1235,7 @@ function buildCarrier(
           ],
           (t) => 0.0135 * (1 - t * 0.85),
           7,
+          true,
         );
         w.tuft([x, y + 0.146, z], 0.07, 4, rng, [0.12, 0.28, 0.05], 2);
       }
@@ -1228,6 +1254,7 @@ function buildCarrier(
       ],
       0.05,
       fine ? 16 : 5,
+      true,
     );
     if (fine)
       for (const x of [-0.16, 0.16])

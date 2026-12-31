@@ -168,7 +168,7 @@ function buildStem(w: Workshop, lines: Lines, way: number, high: number, fine: b
     points.push([0, centre[1] + Math.sin(a) * r, centre[2] + way * Math.cos(a) * r]);
   }
   const line = fine ? bend(points, 44) : points;
-  w.use(STUFF.wood, TIMBER).tube(line, (t) => 0.043 * (1 - t * 0.62), fine ? 9 : 4);
+  w.use(STUFF.wood, TIMBER).tube(line, (t) => 0.043 * (1 - t * 0.62), fine ? 9 : 4, true);
   if (fine) {
     w.use(STUFF.metal, BRASS);
     for (const at of [12, 15]) w.tube([line[at]!, line[at + 1]!], 0.046 - at * 0.0006, 10);
@@ -203,8 +203,10 @@ function lantern(w: Workshop, [x, y, z]: P3, size: number, fine: boolean): void 
       [x, y + side * size * 1.07, z],
       'y',
       [
+        [0, -0.008],
         [size * 0.46, -0.008],
         [size * 0.46, 0.008],
+        [0, 0.008],
       ],
       16,
     );
@@ -251,7 +253,7 @@ function coil(w: Workshop, [x, y, z]: P3, radius: number): void {
     const r = radius * (1 - 0.13 * ((t * 5) % 2.5));
     points.push([x + Math.cos(a) * r, y + 0.014 + t * 0.055, z + Math.sin(a) * r]);
   }
-  w.use(STUFF.rope, HEMP).tube(points, 0.0135, 6);
+  w.use(STUFF.rope, HEMP).tube(points, 0.0135, 6, true);
 }
 
 /** Rope in arcs along the hull, and cushions that keep it off the quay. */
@@ -270,6 +272,7 @@ function buildFenders(w: Workshop, lines: Lines, places: readonly number[], fine
         Array.from({ length: 9 }, (_, i): P3 => [at[0], at[1] + (i / 8 - 0.5) * long, z]),
         (t) => r * Math.sin(Math.PI * Math.min(0.97, Math.max(0.03, t))) ** 0.3,
         12,
+        true,
       );
       w.use(STUFF.rope, HEMP).tube(
         bend(
@@ -334,6 +337,12 @@ function freight(
       );
       w.use(STUFF.rope, [0.62, 0.38, 0.17]).tube(ring(0.98, 0.85), size * 0.055, 7);
     }
+    // What lies below the vegetables
+    w.use(STUFF.wicker, [0.5, 0.5, 0.5], 0.4).net(
+      [ring(fine ? 0.9 : 1, fine ? 0.4 : 0.85), ring(0.01, fine ? 0.42 : 0.8)],
+      [0, 1, 0],
+      { closed: true, uv: (p) => [p[0], p[2]] },
+    );
     for (let i = 0; i < (fine ? 9 : 4); i++) {
       const a = i * 2.4;
       const r = size * 0.66 * Math.sqrt((i + 0.4) / (fine ? 9 : 4));
@@ -373,6 +382,7 @@ function freight(
           [r * 1.06, r * 1.3],
           [r * 1.06, r * 1.55],
           [r * 0.85, r * 1.55],
+          [0, r * 1.45],
         ],
         fine ? 20 : 6,
       );
@@ -381,12 +391,13 @@ function freight(
         w.tuft(top, r * 1.9, 13, rng, LEAF, 3);
         for (let i = 0; i < 5; i++) {
           const a = i * 1.35 + k * 9;
+          const head: P3 = [
+            top[0] + Math.cos(a) * r * 0.8,
+            top[1] + r * rng.range(1, 1.8),
+            top[2] + Math.sin(a) * r * 0.8,
+          ];
           w.blossom(
-            [
-              top[0] + Math.cos(a) * r * 0.8,
-              top[1] + r * rng.range(1, 1.8),
-              top[2] + Math.sin(a) * r * 0.8,
-            ],
+            head,
             r * 0.3,
             6,
             FLOWERS[(i + Math.round(k * 7)) % 4]!,
@@ -394,6 +405,7 @@ function freight(
             Math.sin(a) * 0.5,
             a,
           );
+          w.use(STUFF.leaf, LEAF).tube([top, head], 0.003, 4);
         }
       } else
         w.use(STUFF.leaf, LEAF).blob(
@@ -444,6 +456,7 @@ function freight(
     ],
     size * 0.24,
     fine ? 14 : 5,
+    true,
   );
   if (fine)
     for (const side of [-1, 1])
@@ -593,7 +606,7 @@ export function buildCanoe(fine: boolean): WeaveMesh {
         part(d, () =>
           w
             .use(STUFF.paint, [d > 0.44 ? 1 : 0, 1, 1])
-            .tube([point(d), point(d + 0.025)], 0.0162, 10),
+            .tube([point(d), point(d + 0.025)], 0.0178, 10, true),
         );
     w.slide = 0;
   }
@@ -636,6 +649,15 @@ export function buildFerry(fine: boolean): WeaveMesh {
   w.use(STUFF.cloth, [0.8, 0.68, 0.46], 0.6).net(sheet(0), [0, -1, 0], {
     uv: (p) => [p[2] * 0.09, p[0] * 0.09],
   });
+  for (const t of [0, 1]) {
+    // The leaf is cut off at bow and stern.
+    const cut = fine ? [0, 0.15, 0.32, 0.5, 0.68, 0.85, 1] : [0, 0.5, 1];
+    w.use(STUFF.wood, TIMBER).tube(
+      cut.map((s) => roof(0.018)(even(t), s)),
+      0.034,
+      fine ? 8 : 4,
+    );
+  }
   for (const side of [0, 1]) {
     const rim = Array.from({ length: rows + 1 }, (_, i) => roof(0.018)(even(i / rows), side));
     w.use(STUFF.wood, TIMBER).tube(rim, 0.034, fine ? 8 : 4);
@@ -756,6 +778,7 @@ export function buildFerry(fine: boolean): WeaveMesh {
         ],
         0.047,
         10,
+        true,
       );
       w.use(STUFF.wood, TIMBER);
       for (const [dz, to] of [
@@ -823,11 +846,9 @@ export function buildFerry(fine: boolean): WeaveMesh {
       [1.0, 0.5],
     ] as const)
       w.tube(ring(r, y), 0.013, 6);
-  w.use(STUFF.plain, [0.07, 0.045, 0.03], 0.8).net(
-    [ring(0.98, 0.52), ring(0.01, 0.56)],
-    [0, 1, 0],
-    { closed: true },
-  );
+  w.use(STUFF.plain, [0.07, 0.045, 0.03], 0.8).net([ring(1, 0.545), ring(0.01, 0.56)], [0, 1, 0], {
+    closed: true,
+  });
   for (let i = 0; i < (fine ? 17 : 6); i++) {
     const a = i * 2.4;
     const r = Math.sqrt((i + 0.5) / (fine ? 17 : 6)) * 0.88;
@@ -852,7 +873,7 @@ export function buildFerry(fine: boolean): WeaveMesh {
   w.use(STUFF.wood, TIMBER).tube(
     bend(
       [
-        [0, 0.3, -3.9],
+        [0, 0.04, -3.92],
         [0, 0.95, -3.75],
         [-0.19, 0.97, -3.42],
         [-0.31, 0.9, -2.9],
@@ -893,7 +914,7 @@ export function buildFerry(fine: boolean): WeaveMesh {
     w.use(STUFF.plain, CREAM);
     for (let k = 0; k < 4; k++) w.tube(life.slice(k * 6, k * 6 + 3), 0.0525, 10);
     // Staff with a pennant
-    const staff: P3 = [0.62, 0.55, -3.55];
+    const staff: P3 = [0.69, 0.5, -3.55];
     w.use(STUFF.metal, STEEL).bar(staff, [staff[0] + 0.02, 1.9, staff[2] - 0.2], 0.011, 6);
     for (const face of [-1, 1])
       w.use(STUFF.cloth, [0.13, 0.4, 0.37]).net(

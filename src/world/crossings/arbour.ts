@@ -2,7 +2,7 @@ import type { Crossing } from '../plan/crossings.ts';
 import { lerp, type Random } from '../random.ts';
 import { grow } from '../street/green.ts';
 import { boards, brass, glow, shell, soil, wood } from '../street/kinds.ts';
-import { ball, bulb, curve, lathe, line, pole } from '../street/shapes.ts';
+import { ball, bulb, curve, lathe, line, pole, shut } from '../street/shapes.ts';
 import { slats } from '../street/small.ts';
 import type { Vec3 } from '../surface.ts';
 import type { Draft } from '../towers/draft.ts';
@@ -45,6 +45,18 @@ export function buildArbour(d: Draft, rng: Random, c: Crossing): void {
       [half - 0.14, -0.1],
     ];
     loft(d, xs, () => (side > 0 ? cuts : mirror(cuts)), level, { sharp: d.lod === 0, turn: true });
+  }
+  if (d.lod < 2) {
+    // The beams end behind a board.
+    const wide = half + 0.12;
+    for (const [x, way] of [
+      [c.start, -1],
+      [c.end, 1],
+    ] as const) {
+      const y = level(x);
+      const z = way * wide;
+      d.quad([x, y - 0.4, z], [x, y - 0.4, -z], [x, y, -z], [x, y, z]);
+    }
   }
   if (d.lod < 3) {
     d.use('timber', [0.7, 0.58, 0.46], 0.2, c.seed, 0.45);
@@ -92,10 +104,12 @@ export function buildArbour(d: Draft, rng: Random, c: Crossing): void {
       x,
       0,
       [
+        // Closed below, and long enough to hang from the ridge
+        [0.08, y + 0.115],
         [0.1, y + 0.11],
         [0.07, y + 0.16],
         [0.008, y + 0.2],
-        [0.006, y + 0.62],
+        [0.006, level(x) + lift(c, x) + RIDGE - 0.05],
       ],
       d.by(8, 4, 3, 3),
     );
@@ -187,22 +201,14 @@ function roof(d: Draft, c: Crossing, copper: boolean): void {
   const sides = d.by(6, 4, 3, 3);
   shell(d);
   const eave = RIDGE - drop(1) - 0.03;
+  // Nobody sees from afar that they are hollow.
+  const rod = (points: Vec3[]): ReturnType<typeof shut> =>
+    d.lod ? [points, () => 0.05] : shut(points, 0.05);
   for (const z of [-EAVES, EAVES]) {
-    pole(
-      d,
-      xs.map((x): Vec3 => [x, level(x) + eave, z]),
-      0.05,
-      sides,
-      [0, 0, 1],
-    );
+    pole(d, ...rod(xs.map((x): Vec3 => [x, level(x) + eave, z])), sides, [0, 0, 1]);
   }
   for (const x of [-end, end]) {
-    pole(
-      d,
-      cut(-0.03, rows)().map(([z, y]): Vec3 => [x, level(x) + y, z]),
-      0.05,
-      sides,
-    );
+    pole(d, ...rod(cut(-0.03, rows)().map(([z, y]): Vec3 => [x, level(x) + y, z])), sides);
   }
   const curl = d.lod > 1 ? [] : steps(0, 1, d.by(15, 5, 1, 1)).slice(1);
   const horn = (side: 1 | -1): Vec3[] =>
@@ -218,7 +224,8 @@ function roof(d: Draft, c: Crossing, copper: boolean): void {
   pole(
     d,
     [...horn(-1).toReversed(), ...xs.map((x): Vec3 => [x, level(x) + RIDGE + 0.03, 0]), ...horn(1)],
-    (t) => lerp(0.085, 0.045, Math.abs(t * 2 - 1) ** 6),
+    // Both horns end in a tip.
+    (t) => (t % 1 === 0 && curl.length > 0 ? 0 : lerp(0.085, 0.045, Math.abs(t * 2 - 1) ** 6)),
     d.by(8, 5, 3, 3),
     [0, 0, 1],
   );
@@ -275,6 +282,7 @@ function balustrade(d: Draft, c: Crossing, side: 1 | -1, frames: readonly number
       x,
       z,
       [
+        [0.06, y + 1.15],
         [0.09, y + 1.15],
         [0.095, y + 1.19],
         [0.03, y + 1.22],
@@ -315,7 +323,8 @@ function balustrade(d: Draft, c: Crossing, side: 1 | -1, frames: readonly number
 
 /** Boxes with flowers outside of the rails, vines at the corners and shoots along the eaves. */
 function flowers(d: Draft, rng: Random, c: Crossing, frames: readonly number[]): void {
-  const z0 = c.width / 2 + 0.24;
+  // They hang on the rods of the rail.
+  const z0 = c.width / 2 + 0.105;
   const deep = 0.34;
   for (const side of [1, -1] as const) {
     for (let i = 1; i < frames.length; i++) {
@@ -333,7 +342,8 @@ function flowers(d: Draft, rng: Random, c: Crossing, frames: readonly number[]):
       loft(
         d,
         [a, b],
-        () => ring(box.slice(1)),
+        // All sides but the top, where the soil is
+        () => ring([...box.slice(1), box[0]!]),
         () => 0,
         { sharp: true },
       );
@@ -343,8 +353,9 @@ function flowers(d: Draft, rng: Random, c: Crossing, frames: readonly number[]):
         [a, b],
         () =>
           ring([
-            [z0, y + 0.4],
-            [z0 + deep, y + 0.4],
+            // Almost up to the edge, or the open inner sides would show
+            [z0, y + 0.417],
+            [z0 + deep, y + 0.417],
           ]),
         () => 0,
       );

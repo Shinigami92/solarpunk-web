@@ -1,7 +1,7 @@
 import { Random } from '../random.ts';
 import { PLANT_SIZE, type PlantKind } from '../vegetation/kinds.ts';
 import type { CityPlan } from '../plan/plan.ts';
-import { lerp } from '../random.ts';
+import { clamp, lerp } from '../random.ts';
 import type { SurfaceBuilder } from '../surface.ts';
 import { drawPost, LIGHT, paint, use, type Paint } from './elements.ts';
 import { Path, Pen, type Spot } from './pen.ts';
@@ -14,13 +14,104 @@ export interface Bridge {
   /** Centre line with the height of the street at each point. */
   points: readonly (readonly [x: number, y: number, z: number])[];
   width: number;
+  /**
+   * Where other streets meet the bridge, on its left and on its right side seen along the points.
+   * The railings and the plants leave these parts open. Shares of the length, in order.
+   */
+  gaps: readonly [readonly Span[], readonly Span[]];
   /** Wide bridges hang from arches. Small ones are arches themselves. */
   grand: boolean;
   timber: boolean;
 }
 
+/** A part of a bridge, from 0 to 1. */
+export type Span = readonly [from: number, to: number];
+type Point = Bridge['points'][number];
+
 /** Height of the deck above the street profile, as in `forEachDeck`. */
 const DECK = 0.06;
+
+/** Metres from the start to every point, and to the end. */
+export function measureBridge(points: Bridge['points']): { run: number[]; length: number } {
+  const run: number[] = [0];
+  for (let i = 1; i < points.length; i++) {
+    const [ax, , az] = points[i - 1]!;
+    const [bx, , bz] = points[i]!;
+    run.push(run[i - 1]! + Math.hypot(bx - ax, bz - az));
+  }
+  return { run, length: run.at(-1)! };
+}
+
+/** What is left between the gaps. */
+export function closed(gaps: readonly Span[]): Span[] {
+  const result: Span[] = [];
+  let at = 0;
+  for (const [from, to] of [...gaps, [1, 1] as const]) {
+    if (from > at) result.push([at, from]);
+    at = to;
+  }
+  return result;
+}
+
+/** One column of the finest railing for every metre. */
+const columnsOf = (length: number, metres = 1): number => Math.max(3, Math.ceil(length / metres));
+
+/** Highest step between a bridge and a street that meets it. */
+const LEVEL = 0.46;
+
+/** Finds the places where streets run through a railing at the height of the deck. */
+function findGaps(
+  points: Bridge['points'],
+  width: number,
+  streets: CityPlan['streets'],
+): Bridge['gaps'] {
+  const [bx, , bz] = points[Math.floor(points.length / 2)]!;
+  const reach = Math.max(...points.map(([x, , z]) => Math.hypot(x - bx, z - bz))) + 24;
+  // Only the few pieces around the bridge, because there are thousands of them.
+  const pieces: { half: number; a: Point; b: Point }[] = [];
+  for (const street of streets) {
+    const { x, z } = street.line;
+    for (let i = 1; i < x.length; i++) {
+      if (Math.abs(x[i]! - bx) > reach || Math.abs(z[i]! - bz) > reach) continue;
+      pieces.push({
+        // The own street of the bridge ends right at its railing.
+        half: street.width / 2 - 0.3,
+        a: [x[i - 1]!, street.y[i - 1]!, z[i - 1]!],
+        b: [x[i]!, street.y[i]!, z[i]!],
+      });
+    }
+  }
+  const isOpen = (x: number, y: number, z: number): boolean =>
+    pieces.some(({ half, a, b }) => {
+      const [dx, dz] = [b[0] - a[0], b[2] - a[2]];
+      const share = ((x - a[0]) * dx + (z - a[2]) * dz) / (dx * dx + dz * dz || 1);
+      const t = clamp(share, 0, 1);
+      if (Math.hypot(a[0] + dx * t - x, a[2] + dz * t - z) > half) return false;
+      return Math.abs(a[1] + (b[1] - a[1]) * t - y) < LEVEL;
+    });
+  const { run, length } = measureBridge(points);
+  const columns = columnsOf(length);
+  const along = (hand: 1 | -1): Span[] => {
+    const spans: [number, number][] = [];
+    let i = 0;
+    for (let j = 0; j < columns; j++) {
+      const s = ((j + 0.5) / columns) * length;
+      while (i < run.length - 2 && s > run[i + 1]!) i++;
+      const [a, b] = [points[i]!, points[i + 1]!];
+      const long = run[i + 1]! - run[i]! || 1;
+      const t = (s - run[i]!) / long;
+      const out = (hand * width) / 2 / long;
+      const x = lerp(a[0], b[0], t) - (b[2] - a[2]) * out;
+      const z = lerp(a[2], b[2], t) + (b[0] - a[0]) * out;
+      if (!isOpen(x, lerp(a[1], b[1], t), z)) continue;
+      const last = spans.at(-1);
+      if (last && last[1] === j / columns) last[1] = (j + 1) / columns;
+      else spans.push([j / columns, (j + 1) / columns]);
+    }
+    return spans;
+  };
+  return [along(1), along(-1)];
+}
 
 /** Finds the parts of all streets that are carried by a bridge. */
 export function planBridges({ streets }: Pick<CityPlan, 'streets'>): Bridge[] {
@@ -43,6 +134,7 @@ export function planBridges({ streets }: Pick<CityPlan, 'streets'>): Bridge[] {
         z: middle[2],
         points,
         width,
+        gaps: findGaps(points, width, streets),
         grand: kind === 'avenue',
         timber: kind === 'lane',
       });
@@ -59,14 +151,8 @@ interface Side {
 }
 
 export function buildBridge(out: SurfaceBuilder, bridge: Bridge, lod: 0 | 1 | 2 | 3): void {
-  const { points, width, grand, timber } = bridge;
-  const run: number[] = [0];
-  for (let i = 1; i < points.length; i++) {
-    const [ax, , az] = points[i - 1]!;
-    const [bx, , bz] = points[i]!;
-    run.push(run[i - 1]! + Math.hypot(bx - ax, bz - az));
-  }
-  const length = run.at(-1)!;
+  const { points, width, gaps, grand, timber } = bridge;
+  const { run, length } = measureBridge(points);
   if (length < 1) return;
   const deck = (t: number): number => {
     const s = Math.min(1, Math.max(0, t)) * length;
@@ -94,7 +180,7 @@ export function buildBridge(out: SurfaceBuilder, bridge: Bridge, lod: 0 | 1 | 2 
   const shell: Paint = timber
     ? paint('timber', [1.1, 0.95, 0.8], 0.4)
     : paint(grand ? 'ceramic' : 'limestone', [1, 0.97, 0.91], 0.35);
-  const columns = Math.max(3, Math.ceil(length / [1, 2.2, 5, 12][lod]!));
+  const columns = columnsOf(length, [1, 2.2, 5, 12][lod]!);
   // The belly is thin in the middle and grows towards the banks.
   const belly = (t: number): number => {
     const k = Math.abs(2 * t - 1);
@@ -127,9 +213,25 @@ export function buildBridge(out: SurfaceBuilder, bridge: Bridge, lod: 0 | 1 | 2 
       const share = (j: number): number => (hand > 0 ? j / columns : 1 - j / columns);
       const s = (j: number): number => (j / columns) * length;
       const level = (j: number): number => deck(share(j));
+      const open = gaps[hand > 0 ? 0 : 1];
+      const isOpen = (t: number): boolean => open.some(([from, to]) => t > from && t < to);
+      // Columns between two gaps, as [first, last + 1].
+      const runs: [number, number][] = [];
+      for (let j = 0; j < columns; j++) {
+        if (isOpen(share(j + 0.5))) continue;
+        if (runs.at(-1)?.[1] === j) runs.at(-1)![1] = j + 1;
+        else runs.push([j, j + 1]);
+      }
+      const flat = (j: number): boolean => !runs.some(([from, to]) => j >= from && j <= to);
       const rows = section(0).length - 1;
       use(pen, shell, 0.95, 0.4);
-      const parts = Array.from({ length: columns + 1 }, (_, j) => section(share(j)));
+      // Where a street comes in, the edge is as low as the deck.
+      const parts = Array.from({ length: columns + 1 }, (_, j) =>
+        section(share(j)).map(([o, y]): readonly [number, number] => [
+          o,
+          flat(j) && y > -0.06 ? 0.2 * (half + green - 0.14 - o) : y,
+        ]),
+      );
       pen.grid(
         rows,
         columns,
@@ -159,7 +261,11 @@ export function buildBridge(out: SurfaceBuilder, bridge: Bridge, lod: 0 | 1 | 2 
       // Half of the deck. Wide bridges have a timber walk on each side of the road.
       const walk = grand && lod < 2 ? half - 2.6 : 0;
       use(pen, paint(grand && lod > 1 ? 'paving' : 'timber', [1, 0.95, 0.9], 0.5), 0.95, 0.3);
-      pen.grid(1, columns, (i, j): Spot => [s(j), level(j), i === 0 ? half + 0.06 : walk]);
+      pen.grid(1, columns, (i, j): Spot => [
+        s(j),
+        level(j),
+        i === 0 ? half + (flat(j) ? green + 0.1 : 0.06) : walk,
+      ]);
       if (walk > 0) {
         use(pen, paint('paving', [1, 0.97, 0.92], 0.4), 0.95, 0.3);
         pen.grid(1, columns, (i, j): Spot => [s(j), level(j), i === 0 ? walk : 0]);
@@ -171,19 +277,35 @@ export function buildBridge(out: SurfaceBuilder, bridge: Bridge, lod: 0 | 1 | 2 
       if (grand) drawArch(pen, length, deck, hand, half + green, lod);
       if (lod === 3) return;
       const seed = points[0]![0] + hand;
-      const grown = growOnEdge(pen, length, (t) => deck(share(t * columns)), half, green, seed);
+      const grown = growOnEdge(
+        pen,
+        length,
+        (t) => deck(share(t * columns)),
+        (t) => isOpen(share(t * columns)),
+        half,
+        green,
+        seed,
+      );
       const soil = grown
         ? paint('earth', [0.62, 0.55, 0.5], 0.4)
         : paint('planter', [1, 1, 1], 0.5);
       use(pen, soil, 0.92, 0.5);
       const beds = lod === 0 ? 3 : 1;
-      pen.grid(beds, columns, (i, j): Spot => {
-        const wave = (grand ? 0.34 : 0.2) + 0.1 * Math.sin(j * 1.7 + i + seed);
-        // Real plants stand in low soil.
-        const mound = i === 0 ? 0.12 : i === beds ? -0.02 : grown ? 0.14 : wave;
-        return [s(j), level(j) + mound, lerp(half + green - 0.12, half + 0.02, i / beds)];
-      });
-      drawParapet(pen, bridge, columns, s, level, half, lod);
+      for (const [from, to] of runs) {
+        pen.grid(beds, to - from, (i, k): Spot => {
+          const j = from + k;
+          const wave = (grand ? 0.34 : 0.2) + 0.1 * Math.sin(j * 1.7 + i + seed);
+          // Real plants stand in low soil.
+          const mound = i === 0 ? 0.12 : i === beds ? -0.02 : grown ? 0.14 : wave;
+          return [s(j), level(j) + mound, lerp(half + green - 0.12, half + 0.02, i / beds)];
+        });
+        const own = {
+          s: (k: number): number => s(from + k),
+          level: (k: number) => level(from + k),
+        };
+        drawParapet(pen, bridge, to - from, own.s, own.level, half, lod);
+        use(pen, soil, 0.92, 0.5);
+      }
       if (lod === 0) {
         if (!grown) drawTrails(pen, columns, s, level, half + green + 0.1, seed);
         use(pen, LIGHT, 1, 0.55);
@@ -239,6 +361,7 @@ function growOnEdge(
   pen: Pen,
   length: number,
   deck: (t: number) => number,
+  isOpen: (t: number) => boolean,
   half: number,
   green: number,
   seed: number,
@@ -277,12 +400,13 @@ function growOnEdge(
   };
   for (let s = 0.4; s < length - 0.4; s += rng.range(0.22, 0.4)) {
     const drift = Math.sin(s * 0.55 + seed) + rng.range(-0.5, 0.5);
+    if (isOpen(s / length)) continue;
     const kind = low[drift > 0.35 ? 0 : drift > -0.4 ? 1 : 2];
     put(kind, s, 0.06, half + green * 0.52, rng.range(0.4, 0.66), rng.range(0, 6.28));
   }
   for (let s = 0.6; s < length - 0.6; s += rng.range(0.7, 1.5)) {
     const patch = Math.sin(s * 0.83 + seed) + 0.55 * Math.sin(s * 0.31 + seed * 3);
-    if (patch < -0.35) continue;
+    if (patch < -0.35 || isOpen(s / length)) continue;
     put(
       'trailing',
       s,
