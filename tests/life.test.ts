@@ -5,6 +5,7 @@ import { buildAirLoops, buildDroneLanes, buildFlocks } from '../src/world/life/a
 import { Crowd } from '../src/world/life/crowd.ts';
 import { createLook, has } from '../src/world/life/people.ts';
 import { bakeClips, step, STRIDE } from '../src/world/life/poses.ts';
+import { along, isStation, toStation } from '../src/world/life/stations.ts';
 import { emptySample, sampleRoute, type Route } from '../src/world/life/routes.ts';
 import { Bikes, Boats } from '../src/world/life/traffic.ts';
 import { mustWait, sampleTrack, Trams } from '../src/world/life/tram.ts';
@@ -244,6 +245,22 @@ describe('traffic', () => {
     expect(bikes).toHaveLength(38);
     const routes = new Set(bikes.map(({ route }) => route));
     expect(share(routes, (x, _, z) => plan.streetEdge.sample(x, z) > 0)).toBeLessThan(0.01);
+  });
+
+  it('keeps bicycles away from the open doors of the trams', () => {
+    const { bikes } = new Bikes(plan, new Actors(), 38);
+    const stations = plan.furniture.filter(isStation);
+    const gaps: number[] = [];
+    for (const { x, z } of new Set(bikes.map(({ route }) => route)))
+      for (const station of stations)
+        for (let i = 0; i < x.length; i++) {
+          const [a, b] = toStation(station, x[i]!, z[i]!);
+          const gap = along(station.edge, b) - a;
+          // The end of the line is where some of them cross the track.
+          if (Math.abs(b) < 8 && Math.abs(gap) < 3.7 && station.z < 300) gaps.push(gap);
+        }
+    expect(gaps.length).toBeGreaterThan(50);
+    expect(Math.min(...gaps)).toBeGreaterThan(1);
   });
 
   it('keeps boats on the water', () => {

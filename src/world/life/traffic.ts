@@ -69,8 +69,14 @@ export class Bikes {
     for (let tries = 0; this.bikes.length < count && tries < count * 6; tries++) {
       const { street, at } = rng.pick(places);
       // Between the tracks and the pavement on avenues, near the middle elsewhere.
-      const route = planner.loop(rng, street, at, rng.range(380, 760), (half) =>
-        half > 6 ? 4.15 : half > 3 ? 0.62 : 0.5,
+      const route = planner.loop(
+        rng,
+        street,
+        at,
+        rng.range(380, 760),
+        (half) => (half > 6 ? 4.15 : half > 3 ? 0.62 : 0.5),
+        1.2,
+        1.15,
       );
       if (!route) continue;
       for (let i = 0; i < 2 && this.bikes.length < count; i++) {

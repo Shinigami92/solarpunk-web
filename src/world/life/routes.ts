@@ -136,6 +136,8 @@ export class RoutePlanner {
     length: number,
     offset: (half: number) => number,
     step = 1.2,
+    /** Distance to the edge of platforms, where the doors of the trams open. */
+    doors = 0,
   ): Route | undefined {
     const way = this.wander(rng, street, at, length);
     if (way.length < 8) return undefined;
@@ -152,7 +154,7 @@ export class RoutePlanner {
     for (const mark of ring) this.keepOnStreet(mark);
     for (let pass = 0; pass < 3; pass++) {
       relax(ring, true);
-      for (const mark of ring) this.passFurniture(mark);
+      for (const mark of ring) this.passFurniture(mark, doors);
     }
     relax(ring, true);
     return this.finish(ring, step);
@@ -228,14 +230,14 @@ export class RoutePlanner {
   }
 
   /** Leads around benches, stalls and planters. */
-  private passFurniture(mark: Mark): void {
+  private passFurniture(mark: Mark, doors: number): void {
     this.around(mark);
     if (Math.hypot(mark[0], mark[1]) < 30) for (const foot of this.feet) leave(mark, foot);
     this.furniture.some(mark[0], mark[1], 8, (item) => {
       leave(mark, { ...item, ...footprint(item.kind, item.size) });
       return false;
     });
-    const move = beside(this.stations, mark[0], mark[1]);
+    const move = beside(this.stations, mark[0], mark[1], doors);
     if (move) {
       mark[0] += move[0];
       mark[1] += move[1];

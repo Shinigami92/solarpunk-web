@@ -238,13 +238,14 @@ export function platformHeight(
 }
 
 /**
- * Leads a way around the bench and the pots of a stop. Returns how far a place has to move, or nothing where
- * the way is free.
+ * Leads a way around the bench and the pots of a stop, and past the doors of the trams at a distance of
+ * `doors`. Returns how far a place has to move, or nothing where the way is free.
  */
 export function beside(
   stations: readonly Station[],
   x: number,
   z: number,
+  doors = 0,
 ): readonly [dx: number, dz: number] | undefined {
   for (const station of stations) {
     if (Math.abs(station.x - x) > 12 || Math.abs(station.z - z) > 12) continue;
@@ -252,8 +253,9 @@ export function beside(
     const back = a - along(station.edge, b) + DEPTH;
     // Widest at the bench, then past the pots and the sign. Whoever walks behind the stop stays there.
     const free = lerp(1.55, 1.25, smoothstep(1.8, 5, Math.abs(b)));
-    if (Math.abs(b) > 10 || back < 0 || back >= free) continue;
-    const push = free - back;
+    if (Math.abs(b) > 10 || back < 0 || back > DEPTH) continue;
+    const push = Math.max(0, free - back) - Math.max(0, back - (DEPTH - doors));
+    if (push === 0) continue;
     return [Math.cos(station.angle) * push, Math.sin(station.angle) * push];
   }
   return undefined;

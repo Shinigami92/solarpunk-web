@@ -6,9 +6,10 @@ The game feels complete since 30 December 2026: no new mechanics and no new ridd
 
 ## Next: buildings, bugs and collisions
 
-- **Rest of the open houses.** 33 houses with 14 kinds of rooms and the halls of three skyscrapers can be entered, see below. All others are solid, and their rooms are only painted by the shader. A new room is one file in `src/world/rooms/kinds/` and one line in `src/world/rooms/houses.ts`. Upper floors stay closed, except in the library. The energy quarter has only a few, because hardly any house there stands on flat ground.
+- **Rest of the open houses.** 49 houses with 22 kinds of rooms and the halls of three skyscrapers can be entered, see below. All others are solid, and their rooms are only painted by the shader. A new room is one file in `src/world/rooms/kinds/` and one line in `src/world/rooms/houses.ts`. Upper floors stay closed, except in the library. The energy quarter has only a few, because hardly any house there stands on flat ground.
 - **Listening to the new sounds.** Every kind of room has its own quiet sounds and its own echo. They are measured, but nobody has listened to them.
-- **Known gaps in the collision.** Some posts of skybridges and hanging planters let the player through.
+- **Known gaps in the collision.** Hanging planters, handles of carts and some thin things that stick out let the player through. Guests in the houses do as well, because they come and go.
+- **Two large bare floors.** The sail loft and one of the indoor farms have room for more things.
 
 ## Then: a livelier city
 
@@ -40,7 +41,10 @@ Tests, scripts and pictures have checked these points, but nobody has played the
 - Hundreds of missing back sides and flickering surfaces on crossings, trams, boats, bicycles, stations and sites.
 - Residents walk around the bells, and starting over leaves nothing of the old game behind.
 - Water in pools and basins moves, water in the baths falls, and there is steam over warm pools and pots.
-- A second hour of play by a tester who saw only the screen: whoever lands too early in the lessons reads how to get back up, the marker stays clear of the counters, the winding stairs have solid railings, no lamp stands in a stone flower, and the map counts flowers instead of showing a misleading percentage.
+- **The game no longer loses memory.** Each part of the city that was exchanged for a finer or coarser one stayed in memory for good, about 0.8 GB for each kilometre. After a long walk the picture froze. Two rounds through the city need 0.5 GB now instead of 3.2 GB.
+- Two complete games by testers who saw only the screen, one up to the garden in the sky, and one through the 32 newest houses. What they found is fixed: evening falls while the camera of the finale flies, wooden decks close the gaps between the roofs of the great vine, riddles keep their task on the screen while a neighbour has a wish, the map shows the way to the pier after the finale, and no lawn shows between the slabs of the plazas.
+- The rings around the skybridges are solid, and so are the hosts in their houses. Cyclists keep away from the open doors of the trams.
+- An earlier hour of play by a tester: whoever lands too early in the lessons reads how to get back up, the marker stays clear of the counters, the winding stairs have solid railings, no lamp stands in a stone flower, and the map counts flowers instead of showing a misleading percentage.
 
 ## Done on 29 December 2026
 
