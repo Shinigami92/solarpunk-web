@@ -62,6 +62,13 @@ function solutions(
 }
 
 describe('goals', () => {
+  it('stand beside the lamps of the street, never around one', () => {
+    for (const { x, z } of goals.hearts) {
+      const lamp = Math.min(...plan.lamps.map((l) => Math.hypot(l.x - x, l.z - z)));
+      expect(lamp).toBeGreaterThan(2.7);
+    }
+  });
+
   it('gives every district its seeds and hearts, with seeds to spare', () => {
     for (const { id } of DISTRICTS) {
       expect(goals.seeds.filter((seed) => seed.district === id)).toHaveLength(SEEDS_PER_DISTRICT);

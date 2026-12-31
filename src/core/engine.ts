@@ -19,7 +19,7 @@ import { throatOf } from '../audio/speech.ts';
 import { BODIES } from '../world/life/people.ts';
 import { Random } from '../world/random.ts';
 import { LETTERS, readingTime, type Letter } from '../gameplay/story.ts';
-import { LESSONS } from '../gameplay/lessons.ts';
+import { LANDED, LESSONS } from '../gameplay/lessons.ts';
 import { Ride } from '../gameplay/ride.ts';
 import { Voyage } from '../gameplay/voyage.ts';
 import { Cistern } from '../gameplay/cistern.ts';
@@ -1417,6 +1417,7 @@ export async function createGame(
     // The tasks of the city wait outside.
     const indoors = (sound.audio.house?.inside ?? 0) > 0.5;
     const lesson = apart ? undefined : lessons.current;
+    const landed = director.landed && player.grounded && lessons.progress < 1;
     const next = {
       prompt,
       usable: !passive,
@@ -1459,8 +1460,8 @@ export async function createGame(
       lesson: lesson && {
         id: lesson.id,
         title: lesson.title,
-        text: lesson.text,
-        keys: [...lesson.keys],
+        text: landed ? LANDED : lesson.text,
+        keys: landed ? ['use'] : [...lesson.keys],
         progress: Math.round(lessons.progress * 50) / 50,
         step: lessons.step,
         steps: LESSONS.length,

@@ -485,4 +485,20 @@ export function spiralShape(b: Boxes, s: Spiral): void {
       s.y + ((i + 1) / parts) * s.count * s.rise,
     );
   add(s.count - 0.5, s.count + 0.12, s.y + s.count * s.rise);
+  // The railing begins at its first post, so that the lowest step can be entered from the side.
+  const rail = s.outer - 0.06;
+  for (let k = 1; k < s.count; k++) {
+    const a = s.from + s.step * (k + 0.5);
+    const foot = s.y + k * s.rise;
+    b.add(
+      s.x + Math.cos(a) * rail,
+      s.z + Math.sin(a) * rail,
+      0.04,
+      Math.tan(Math.abs(s.step) / 2) * rail + 0.02,
+      foot - 0.1,
+      foot + s.rise / 2 + 1.05,
+      false,
+      a,
+    );
+  }
 }

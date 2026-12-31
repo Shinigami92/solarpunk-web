@@ -55,7 +55,8 @@ export function bakeRoom(
     }
     // Light that comes back from floor and walls gets weaker towards the back.
     const deep = (x1 - x) / Math.max(1, x1 - x0);
-    const bounce = 0.36 - 0.1 * deep;
+    // What looks down sees a bright floor here, not the dark ground outside that the sky light knows.
+    const bounce = (0.36 - 0.1 * deep) * (1 + 1.35 * Math.max(0, -ny));
     let lamp = 0;
     for (const glow of glows) {
       const [dx, dy, dz] = [glow.x - x, glow.y - y, glow.z - z];
@@ -129,7 +130,9 @@ export function relight(
     );
     const own = v[12]!;
     brush.surface = v[11]!;
-    brush.color = [v[8]!, v[9]!, v[10]!];
+    // The light from below is the brown of the ground outside. Ceilings get the white of a room back.
+    const under = Math.max(0, -v[4]!);
+    brush.color = [v[8]! * (1 - 0.08 * under), v[9]!, v[10]! * (1 + 0.5 * under)];
     brush.wear = lamp * (0.35 + 0.65 * own);
     brush.seed = v[14]!;
     const index = out.vertex(

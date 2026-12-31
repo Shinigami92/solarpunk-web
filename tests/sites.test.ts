@@ -382,6 +382,26 @@ describe('ways on the sites', () => {
     expect(player.position.y - y).toBeGreaterThan(PLATFORM - 0.1);
   });
 
+  it('has railings that hold everybody on the winding stairs', () => {
+    const garden = site('garden');
+    const vine = climbTo(growthOf(garden.cuts!)).stairs;
+    for (const [{ x, y, z }, stairs] of [
+      [site('solar'), STAIRS],
+      [garden, vine],
+    ] as const) {
+      for (let k = 3; k < stairs.count - 1; k += 2) {
+        const a = stairs.from + stairs.step * k;
+        const [cx, cz] = [x + stairs.x, z + stairs.z];
+        const middle = (stairs.inner + stairs.outer) / 2;
+        const top = y + stairs.y + (k + 1) * stairs.rise;
+        player.teleport(cx + Math.cos(a) * middle, top + 0.3, cz + Math.sin(a) * middle);
+        walk(cx + Math.cos(a) * 9, cz + Math.sin(a) * 9, 0.3, 1.2);
+        const away = Math.hypot(player.position.x - cx, player.position.z - cz);
+        expect(away, `step ${k}`).toBeLessThan(stairs.outer);
+      }
+    }
+  });
+
   it('leads over the great vine to the first blossom', () => {
     const { x, y, z, cuts } = site('garden');
     const growth = growthOf(cuts!);

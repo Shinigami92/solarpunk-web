@@ -143,6 +143,14 @@ describe('lessons', () => {
     expect(gifts).toEqual(['bicycle', 'glider']);
     expect(player.position.y).toBeGreaterThan(tower.foot.y + 60);
 
+    // Whoever lands too early hears about the lift.
+    const { x: rx, y: ry, z: rz } = player.position;
+    expect(director.landed).toBe(false);
+    player.teleport(heart.x + 3, heart.y + 0.1, heart.z);
+    expect(director.landed).toBe(true);
+    expect(goal()).toMatchObject({ x: tower.foot.x, z: tower.foot.z });
+    player.teleport(rx, ry, rz);
+
     let ring = goal();
     until('fly', (t) => {
       if (player.mode !== 'glide') face(ring);

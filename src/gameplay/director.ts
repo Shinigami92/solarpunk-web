@@ -1148,11 +1148,20 @@ export class Director {
     }
   }
 
+  /** Whether a lesson of the air waits for somebody who is down on the ground. */
+  get landed(): boolean {
+    const { id } = this.lessons.current ?? {};
+    if (id !== 'fly' && id !== 'dive' && id !== 'climb' && id !== 'ring') return false;
+    const { mode, position } = this.player;
+    const { x, y, z } = position;
+    return mode !== 'glide' && mode !== 'lift' && y - this.plan.height.sample(x, z) <= 20;
+  }
+
   /** Rings that can be reached from here. On the ground, the lift is the way back up. */
   private flights(): Spot[] {
     const { x, y, z } = this.player.position;
     const flying = this.player.mode === 'glide';
-    if (!flying && y - this.plan.height.sample(x, z) <= 20) return this.awakeLifts();
+    if (this.landed) return this.awakeLifts();
     const open = this.rings.filter(
       (ring) =>
         !this.progress.rings.has(ring.id) && ring.y < y + (flying ? 3 : 8) && ring.y > y - 60,

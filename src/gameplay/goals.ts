@@ -198,7 +198,7 @@ export function createGoals(plan: CityPlan): Goals {
   };
   const firstSeed = nearest(seeds.filter(({ place }) => place === 'street'));
   const firstHeart = nearest(hearts);
-  Object.assign(firstSeed, ahead(13, 0.6));
+  Object.assign(firstSeed, ahead(13, -0.8));
   Object.assign(firstHeart, ahead(27, -4.5));
   // The next pair waits at the skyscraper where the first flight ends.
   const landing = buildings
@@ -228,6 +228,31 @@ export function createGoals(plan: CityPlan): Goals {
   bring(
     seeds.filter((seed) => seed.district === home && seed.place === 'street' && seed !== firstSeed),
     area.street,
+  );
+
+  // Nobody plants a flower around a lamp. Each one moves a few steps along the street.
+  const lamps = new SpatialHash<Spot>(16);
+  for (const lamp of plan.lamps) lamps.add(lamp.x, lamp.z, lamp);
+  const lit = ({ x, z }: Spot, margin: number): boolean =>
+    lamps.some(x, z, margin, (lamp) => Math.hypot(lamp.x - x, lamp.z - z) < margin);
+  const stepAside = (items: readonly Spot[], kind: 'heart' | 'street', margin: number): void => {
+    for (const item of items) {
+      if (!lit(item, margin)) continue;
+      const gap = (spot: Spot): number => Math.hypot(spot.x - item.x, spot.z - item.z);
+      const others = spots.get(districtAt(item.x, item.z).id)![kind];
+      const open = others.filter((spot) => gap(spot) < 30 && !lit(spot, margin));
+      if (open.length > 0)
+        Object.assign(
+          item,
+          open.reduce((x, y) => (gap(x) < gap(y) ? x : y)),
+        );
+    }
+  };
+  stepAside(hearts, 'heart', 2.8);
+  stepAside(
+    seeds.filter(({ place }) => place === 'street'),
+    'street',
+    1.6,
   );
 
   // Its lift leads to a sky garden, where the next seed waits.

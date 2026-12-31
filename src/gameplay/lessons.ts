@@ -137,7 +137,7 @@ export const LESSONS: readonly Lesson[] = [
     text: 'You fly where you look. Look down until the wind roars.',
     keys: ['look'],
     // A ring on the way teaches the same.
-    progress: ({ speed, rings }) => (rings > 0 ? 1 : (speed - 14) / 8),
+    progress: ({ speed, rings }) => (rings > 0 ? 1 : (speed - 14) / 5),
   },
   {
     id: 'climb',
@@ -149,7 +149,7 @@ export const LESSONS: readonly Lesson[] = [
   {
     id: 'ring',
     title: 'Fly through a ring',
-    text: 'Rings of light give you speed and wake the streets below. Take the lift again if you land too early.',
+    text: 'Rings of light give you speed and wake the streets below.',
     keys: ['look'],
     progress: ({ rings }) => done(rings > 0),
   },
@@ -157,6 +157,9 @@ export const LESSONS: readonly Lesson[] = [
 
 /** Gear that comes with the start of a lesson. */
 export const GIFTS: Partial<Record<LessonId, Gear>> = { ride: 'bicycle', fly: 'glider' };
+
+/** What the card says to somebody who stands on the ground again before a lesson of the air is over. */
+export const LANDED = 'You landed. Follow the marker back to the lift, and jump again up there.';
 
 /** Lessons that need rising air or speed and are easy to lose after landing. */
 const AIR: ReadonlySet<LessonId> = new Set(['dive', 'climb']);

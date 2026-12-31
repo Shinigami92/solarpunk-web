@@ -4,6 +4,8 @@ import type { GoalMark } from './bridge.ts';
 const spot = new Vector3();
 /** Share of the picture that the mark may use, so that it never sticks to the edge. */
 const LIMIT = 0.86;
+/** The lower edge belongs to the lessons and the seeds, so marks for places behind stay above. */
+const LOW = 0.54;
 
 /** Where a place appears on the screen. Places outside of the picture end up at its edge. */
 export function goalMark(
@@ -23,9 +25,9 @@ export function goalMark(
     x = -x;
     y = -Math.abs(y);
   }
-  const out = Math.max(Math.abs(x), Math.abs(y)) / LIMIT;
-  const visible = !behind && out <= 1;
+  const visible = !behind && Math.max(Math.abs(x), Math.abs(y)) <= LIMIT;
   if (!visible) {
+    const out = Math.max(Math.abs(x) / LIMIT, Math.abs(y) / (y < 0 ? LOW : LIMIT));
     const scale = behind && out < 1 ? 1 / Math.max(out, 0.05) : 1 / out;
     x *= scale;
     y *= scale;
