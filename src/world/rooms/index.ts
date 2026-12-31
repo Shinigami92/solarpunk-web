@@ -14,6 +14,12 @@ import { music } from './kinds/music.ts';
 import { pottery } from './kinds/pottery.ts';
 import { seeds } from './kinds/seeds.ts';
 import { study } from './kinds/study.ts';
+import { bath } from './kinds/bath.ts';
+import { herbs } from './kinds/herbs.ts';
+import { home } from './kinds/home.ts';
+import { kitchen } from './kinds/kitchen.ts';
+import { school } from './kinds/school.ts';
+import { theatre } from './kinds/theatre.ts';
 import { workshop } from './kinds/workshop.ts';
 import {
   DOOR,
@@ -25,6 +31,7 @@ import {
   type Furnish,
   type Room,
   type RoomPlan,
+  type Steam,
 } from './room.ts';
 import { drawBlinds, drawShell, leafBox, type Opening } from './shell.ts';
 
@@ -37,6 +44,12 @@ const FURNISH: Record<RoomKind, Furnish> = {
   seeds,
   study,
   workshop,
+  bath,
+  herbs,
+  home,
+  kitchen,
+  school,
+  theatre,
 };
 
 /** The same house always gets the same furniture, on the screen and for the collision. */
@@ -94,6 +107,18 @@ export function buildRoom(
   });
   bakeRoom(room, shell.build(), glows, out);
   bakeRoom(room, onlyLargeFar(own.build()), glows, out, COARSE);
+}
+
+/** Everything that steams in an open house, at its place in the city. */
+export function roomSteam(lot: Lot): Required<Steam>[] {
+  const { room, plan } = planRoom(lot);
+  return plan.pieces.flatMap(({ x, y = 0, z, turn = 0, steam }) => {
+    if (!steam) return [];
+    const { x: a = 0, z: b = 0 } = steam;
+    const [c, s] = [Math.cos(turn), Math.sin(turn)];
+    const [wx, , wz] = toWorld(room, [x + a * c - b * s, 0, z + a * s + b * c]);
+    return [{ ...steam, x: wx, y: lot.y + STEP + y + steam.y, z: wz }];
+  });
 }
 
 /** The people in an open house, at their places in the city. */

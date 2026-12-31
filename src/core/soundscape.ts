@@ -3,6 +3,7 @@ import { sandAt } from '../world/plan/beach.ts';
 import { AudioEngine, type AudioState, type ControlKind, type Surface } from '../audio/engine.ts';
 import type { SourceHandle } from '../audio/engine.ts';
 import type { Control, Director } from '../gameplay/director.ts';
+import { indoors, openHousesOf, type House } from '../gameplay/indoors.ts';
 import type { Mode, Player } from '../player/player.ts';
 import type { Vehicle } from '../rendering/life/index.ts';
 import { windStrength } from '../rendering/wind.ts';
@@ -49,6 +50,7 @@ export class Soundscape {
     openness: 0.6,
   };
   private readonly sources: { handle: SourceHandle; level: () => number }[] = [];
+  private readonly houses: readonly House[];
   private readonly moving: { handle: SourceHandle; vehicle: Vehicle }[] = [];
   private slow = SLOW_INTERVAL;
   private mode: Mode = 'walk';
@@ -56,6 +58,7 @@ export class Soundscape {
   constructor(plan: CityPlan, director: Director) {
     this.plan = plan;
     this.director = director;
+    this.houses = openHousesOf(plan.lots);
     this.audio.setSites(director.progress.sites.size);
     void this.audio.prepare();
     const add = (
@@ -92,6 +95,8 @@ export class Soundscape {
   /** What lies under the feet. */
   private surface(player: Player): Surface {
     const { x, y, z } = player.position;
+    const { house: near } = this.audio;
+    if (near && near.inside > 0) return near.house.floor;
     if (y - this.plan.height.sample(x, z) > 1.2) return 'stone';
     if (this.plan.water.edge.sample(x, z) < 1) return 'wood';
     const edge = this.plan.streetEdge.sample(x, z);
@@ -132,6 +137,7 @@ export class Soundscape {
         : Math.hypot(player.velocity.x, player.velocity.y, player.velocity.z);
     state.grounded = player.grounded;
     state.carried = player.carried;
+    audio.house = indoors(this.houses, player.position);
     state.dusk = dusk;
     this.slow += delta;
     if (this.slow > SLOW_INTERVAL) {

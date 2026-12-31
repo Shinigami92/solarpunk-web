@@ -45,7 +45,8 @@ export const cafe: Furnish = (room, rng) => {
   const half = Math.min(2.6, wide / 2 - 1.9);
   const bar = x0 + 1.6;
   pieces.push(counter(bar, middle, 0, half, accent));
-  pieces.push({ x: bar, y: 1.045, z: middle + half - 0.55, draw: machine });
+  const steam = { x: 0.05, y: 0.45, over: 0.12, wide: 0.2, tall: 0.5 };
+  pieces.push({ x: bar, y: 1.045, z: middle + half - 0.55, steam, draw: machine });
   pieces.push({ x: bar, y: 1.045, z: middle - half + 0.6, draw: cakes });
   pieces.push({
     x: bar,

@@ -244,3 +244,15 @@ Until 09:00, same rules as before. `BACKLOG.md` lists the result under "Done on 
 - **Trams** brake for whoever is close to the rails, and somebody at the edge of a platform had counted as well. Whoever stands higher than the rails now only counts within 0.3 m.
 - **The wing** stalled for whoever looked straight ahead (3.6 m/s and falling). It now keeps about 9.5 m/s unless the player looks up.
 - The work ended at 06:40 because the usage limit was nearly reached.
+
+## 30 December, 23:10 New Year's Eve shift
+
+The game counts as complete: no new mechanics and no new riddles. Order of work: lifts, thanks at the end, bugs and collisions, more buildings to go inside. Decisions and lessons that the code doesn't show:
+
+- **Rooms are planned from the design of their house.** Windows, door and floor come from the front that already existed, so no house had to change on the outside. One function furnishes each kind, and the same plan serves the picture, the collision, the residents and the sounds.
+- **Room light is baked per vertex** into the mesh of the block, with an occlusion value that tells the shader it is indoors. Real lights would have cost a pass for each house.
+- **Hosts are only people to talk to.** There is nothing to collect or to solve in the houses, on purpose.
+- **Collision and picture take gaps in bridge railings from one plan** (`gaps` in `planBridges`). Before, the picture showed a railing where the player could walk through.
+- **Back sides are measured without a browser** (`tests/soup.ts`): thousands of looks from places where eyes can be, and each one that meets a back side first counts. Pictures had found only the big ones.
+- **Changes that move street furniture move seeds and flowers.** Things that may not stand in front of a door are therefore left out at the very end of the plan.
+- **Agents:** ten at once burned the usage quota too fast and waited for each other most of the time. At most five, and the queue for the graphics card serves whoever came first.

@@ -68,19 +68,29 @@ export class RainSound {
 
   constructor(mixer: Mixer) {
     this.mixer = mixer;
-    const { ambience } = mixer.buses;
+    const { ambience, rooms } = mixer.buses;
     // The library is full, and most visits stay dry. So the loops look for this sound here.
     const library = { get: () => this.buffers };
     const own = Object.create(mixer, { library: { value: library } }) as Mixer;
     this.near = new Loop(own, 'rain', ambience, 9000, 0.12);
     this.wide = new Loop(own, 'rain', ambience, 5200, 0.25);
-    this.roof = new Loop(own, 'rain', ambience, 1300, 0.45);
+    // It is heard below the roof, so no wall may hold it back.
+    this.roof = new Loop(own, 'rain', rooms, 1300, 0.45);
     this.leaves = new Loop(mixer, 'leaves', ambience, 7000);
     this.painting = renderRain(new Random(2207));
   }
 
-  /** Called about fifteen times per second. */
-  update({ clouds, rain, wet, roof }: ShowerSound, state: AudioState, delta: number): void {
+  /**
+   * Called about fifteen times per second. `inside` is how far the player is in a house, and
+   * `tower` tells that it has many floors.
+   */
+  update(
+    { clouds, rain, wet, roof }: ShowerSound,
+    state: AudioState,
+    delta: number,
+    inside = 0,
+    tower = false,
+  ): void {
     const idle = clouds + rain + wet === 0;
     // One more turn after the end, so that all loops become silent.
     if (idle && this.idle) return;
@@ -92,7 +102,8 @@ export class RainSound {
       buffer.copyToChannel(value, 0);
       this.buffers = [buffer];
     }
-    this.covered += (roof - this.covered) * (1 - Math.exp(-delta / 0.35));
+    const target = Math.max(roof, inside);
+    this.covered += (target - this.covered) * (1 - Math.exp(-delta / 0.35));
     const { covered } = this;
     const open = 1 - covered;
     const high = clamp(state.height / 40, 0, 1);
@@ -104,7 +115,10 @@ export class RainSound {
       3200 + 5800 * open,
     );
     this.wide.set(level * (0.15 * open + 0.09 * covered), 0.71, 1700 + 3800 * open);
-    this.roof.set(level * 0.5 * covered, 0.4, 1300);
+    // A house has beams and rooms above the ceiling, which make the drops soft and deep.
+    // Of a roof high above, nothing is left but a murmur of water that runs down the front.
+    const above = 0.5 - (tower ? 0.45 : 0.36) * inside;
+    this.roof.set(level * above * covered, 0.4, 1300 - 650 * inside);
     this.leaves.set(level * 0.09 * open * (1 - high), 1.35, 6500);
     this.drip(rain, wet, delta);
     this.thunder(clouds, rain, delta);

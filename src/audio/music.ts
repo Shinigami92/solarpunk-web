@@ -43,6 +43,8 @@ export class Music {
   readonly mood: Mood = { bloom: 0, city: 0, sites: 0, dusk: 0 };
   /** Notes that were played, for the checks on the test page. */
   onNote: ((note: Note, chord: Chord, at: number) => void) | undefined;
+  /** Notes from now on are softer, for example in a house. */
+  level = 1;
   /** Only this layer plays, for the checks on the test page. */
   solo: Layer | undefined;
   private readonly mixer: Mixer;
@@ -68,6 +70,12 @@ export class Music {
 
   get chord(): Chord {
     return this.composer.chord;
+  }
+
+  /** The first half beat from a time on, for others who want to play along. */
+  beatFrom(at: number): number {
+    const half = BEAT / 2;
+    return this.barStart + Math.ceil((at - this.barStart) / half - 0.01) * half;
   }
 
   /** Stops for a moment, so that a cue can speak. Then the music starts with a new song. */
@@ -118,7 +126,8 @@ export class Music {
   private play(note: Note, chord: Chord, at: number): void {
     if (this.solo && this.solo !== note.layer) return;
     const { random, mixer } = this;
-    const { sample, gain, hall, pan, shape } = VOICINGS[note.layer];
+    const { sample, hall, pan, shape } = VOICINGS[note.layer];
+    const gain = VOICINGS[note.layer].gain * this.level;
     const loose = note.layer === 'pad' || note.layer === 'bass' ? 0 : random.range(0, 0.016);
     const shot: Shot = {
       name: sample,

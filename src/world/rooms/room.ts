@@ -35,6 +35,18 @@ export interface Room {
   windows: readonly { z: number; half: number; low: number; high: number }[];
 }
 
+/** Warm air that rises from something hot or wet. */
+export interface Steam {
+  x?: number;
+  y: number;
+  z?: number;
+  /** Radius of the place that it rises from. */
+  over: number;
+  /** Width of a cloud, and how high it gets until it is gone. */
+  wide: number;
+  tall: number;
+}
+
 /** One thing in a room, in its own frame: it looks along x. */
 export interface Piece {
   x: number;
@@ -57,6 +69,7 @@ export interface Piece {
   }[];
   /** Lamp light that it gives to the room, measured from its own place. */
   glow?: { x?: number; y: number; z?: number; power: number };
+  steam?: Steam;
   /** Large shapes that have to be seen from the other side of the street. */
   large?: boolean;
   draw(d: Draft, rng: Random): void;
@@ -112,6 +125,12 @@ const DEPTH: Record<RoomKind, number> = {
   music: 8,
   seeds: 10,
   study: 9,
+  home: 8.5,
+  school: 10,
+  kitchen: 10,
+  herbs: 8,
+  bath: 11,
+  theatre: 12,
 };
 
 export function measureRoom(d: Design): Room {
@@ -134,7 +153,8 @@ export function measureRoom(d: Design): Room {
   return {
     kind: lot.room,
     lot,
-    x0: Math.max(-hd + WALL, x1 - DEPTH[lot.room]),
+    // The frames of a glazed back stand out of its wall a little.
+    x0: Math.max(-hd + WALL + 0.05, x1 - DEPTH[lot.room]),
     x1,
     z0: -hw + WALL,
     z1: hw - WALL,

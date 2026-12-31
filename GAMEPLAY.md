@@ -86,6 +86,12 @@ The foot of the Solar Lily in the middle of the city is a glass hall with three 
 
 Whoever touches the rim of the table (E) sees a golden spark at every place where a seed is still hidden, for 18 seconds. A shelf keeps one jar for each seed, and the jars of found ones glow. Mira looks after the model and tells what is left.
 
+## Open houses
+
+Doors stand open all over the city. Behind them are cafés, bakeries, potteries, repair workshops, instrument makers, a library with a gallery, a seed house, the study of a naturalist, homes, schools, shared kitchens, herb rooms, bath houses and puppet theatres. A sign with a picture hangs over each door, and the map shows their names when it is close enough. Each house has a host who welcomes the player and has other things to tell before and after the quarter wakes up. There is nothing to solve or to collect: these are places to look around and to listen.
+
+Three skyscrapers have an open hall as well: **Cherry House**, **Spring House** and **Weavers House**. Their glass lifts wait inside.
+
 ## The living roots
 
 Once the rooftop garden runs, a round plate in the hall of the lily sinks to a lake between the roots, far below the city. The player carries a light over roots that lie between small islands. Every root may be used only once, some carry the light in one direction only, and all of them have to bloom. A plan at the edge of the screen shows what is left, and the light can be let go at any time to try again. There are eight levels: the first four give a crystal, each further one a seed.

@@ -1362,42 +1362,68 @@ add('tram', HALF, 1, (random, rate) => {
 
 // Rooms
 
-/** Impulse response: first echoes from the walls, then a dense tail that loses its treble. */
+interface Space {
+  seconds: number;
+  /** First echoes from the walls. */
+  echoes: readonly (readonly [delay: number, gain: number])[];
+  tailLevel: number;
+  build: number;
+  bright: number;
+  dark: number;
+}
+
+/**
+ * Impulse response: first echoes from the walls, then a dense tail that loses its treble. It comes
+ * in small pieces for those who can't use a worker.
+ */
+export function* renderSpace(
+  { seconds, echoes, tailLevel, build, bright, dark }: Space,
+  random: Random,
+  rate: number,
+): Generator<undefined, Samples[]> {
+  const channels: Samples[] = [];
+  for (const side of [0, 1]) {
+    const out = silence(seconds, rate);
+    const fall = decayFactor(seconds * 0.92, rate);
+    let level = tailLevel;
+    let low = 0;
+    let lower = 0;
+    for (let i = 0; i < out.length; i++) {
+      const t = i / out.length;
+      const cutoff = bright * (dark / bright) ** Math.min(1, t * 1.6);
+      const k = 1 - Math.exp((-Math.PI * 2 * cutoff) / rate);
+      low += k * (random.next() * 2 - 1 - low);
+      lower += k * (low - lower);
+      level *= fall;
+      out[i] = lower * level * Math.min(1, i / (build * rate)) * Math.sqrt(8000 / cutoff);
+      if (i % 12000 === 11999) yield undefined;
+    }
+    for (const [delay, gain] of echoes) {
+      const at = delay * (1 + (side === 0 ? -0.04 : 0.05) * random.range(0.5, 1));
+      const tap = silence(0.012, rate);
+      burst(tap, rate, random, { kind: 'lowpass', frequency: bright, decay: 0.01, gain });
+      mix(out, tap, at * rate, side === 0 ? 1 : 0.9);
+    }
+    channels.push(out);
+  }
+  let energy = 0;
+  for (const data of channels) for (const value of data) energy += (value * value) / 2;
+  return channels.map((data) => scale(data, 1 / Math.sqrt(energy)));
+}
+
 const room = (
   seconds: number,
-  echoes: readonly (readonly [delay: number, gain: number])[],
+  echoes: Space['echoes'],
   tailLevel: number,
   build: number,
   bright: number,
   dark: number,
 ) =>
   function render(random: Random, rate: number): Samples[] {
-    const channels = [0, 1].map((side) => {
-      const out = silence(seconds, rate);
-      const fall = decayFactor(seconds * 0.92, rate);
-      let level = tailLevel;
-      let low = 0;
-      let lower = 0;
-      for (let i = 0; i < out.length; i++) {
-        const t = i / out.length;
-        const cutoff = bright * (dark / bright) ** Math.min(1, t * 1.6);
-        const k = 1 - Math.exp((-Math.PI * 2 * cutoff) / rate);
-        low += k * (random.next() * 2 - 1 - low);
-        lower += k * (low - lower);
-        level *= fall;
-        out[i] = lower * level * Math.min(1, i / (build * rate)) * Math.sqrt(8000 / cutoff);
-      }
-      for (const [delay, gain] of echoes) {
-        const at = delay * (1 + (side === 0 ? -0.04 : 0.05) * random.range(0.5, 1));
-        const tap = silence(0.012, rate);
-        burst(tap, rate, random, { kind: 'lowpass', frequency: bright, decay: 0.01, gain });
-        mix(out, tap, at * rate, side === 0 ? 1 : 0.9);
-      }
-      return out;
-    });
-    let energy = 0;
-    for (const data of channels) for (const value of data) energy += (value * value) / 2;
-    return channels.map((data) => scale(data, 1 / Math.sqrt(energy)));
+    const work = renderSpace({ seconds, echoes, tailLevel, build, bright, dark }, random, rate);
+    let piece = work.next();
+    while (!piece.done) piece = work.next();
+    return piece.value;
   };
 
 const LANE = [

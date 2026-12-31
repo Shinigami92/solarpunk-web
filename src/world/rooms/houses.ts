@@ -12,7 +12,13 @@ export type RoomKind =
   | 'workshop'
   | 'music'
   | 'seeds'
-  | 'study';
+  | 'study'
+  | 'home'
+  | 'school'
+  | 'kitchen'
+  | 'herbs'
+  | 'bath'
+  | 'theatre';
 
 /** Names for the map. */
 export const ROOM_NAMES: Record<RoomKind, string> = {
@@ -24,6 +30,12 @@ export const ROOM_NAMES: Record<RoomKind, string> = {
   music: 'Instrument maker',
   seeds: 'Seed house',
   study: 'Wetland study',
+  home: 'Open home',
+  school: 'School',
+  kitchen: 'Shared kitchen',
+  herbs: 'Herb room',
+  bath: 'Bath house',
+  theatre: 'Puppet theatre',
 };
 
 export interface OpenHouse {
@@ -54,6 +66,22 @@ export const OPEN_HOUSES: readonly OpenHouse[] = [
   { kind: 'bakery', near: [-440, 349] },
   { kind: 'cafe', near: [-277, 738] },
   { kind: 'workshop', near: [-666, -143] },
+  { kind: 'home', near: [367, -559] },
+  { kind: 'home', near: [-505, 220] },
+  { kind: 'home', near: [-147, 595] },
+  { kind: 'home', near: [-77, 109] },
+  { kind: 'home', near: [493, 482] },
+  { kind: 'home', near: [492, -644] },
+  { kind: 'school', near: [125, 200] },
+  { kind: 'school', near: [660, 280] },
+  { kind: 'kitchen', near: [299, -7] },
+  { kind: 'kitchen', near: [-557, 264] },
+  { kind: 'herbs', near: [513, -565] },
+  { kind: 'herbs', near: [-451, 193] },
+  { kind: 'bath', near: [-366, 260] },
+  { kind: 'bath', near: [-559, 624] },
+  { kind: 'theatre', near: [59, 93] },
+  { kind: 'theatre', near: [596, 494] },
 ];
 
 /** Number of an open house among those of its kind, in the order of the list. */

@@ -155,7 +155,7 @@ export class Speech {
   say(syllables: readonly Syllable[], throat: Throat, place: Place, level = 1): void {
     const last = syllables.at(-1);
     if (!last) return;
-    const { context, now, buses, roomSend } = this.mixer;
+    const { context, now, buses, roomSend, beyond } = this.mixer;
     this.hush();
     const { wave, noise } = instruments(context);
     const start = now + 0.05;
@@ -223,7 +223,10 @@ export class Speech {
     panner.positionZ.value = place.z;
     mouth.connect(soft);
     air.connect(soft);
-    soft.connect(out).connect(panner).connect(buses.effects);
+    soft
+      .connect(out)
+      .connect(panner)
+      .connect(beyond?.(place) ?? buses.effects);
     const send = context.createGain();
     send.gain.value = 0.22;
     panner.connect(send).connect(roomSend);

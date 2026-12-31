@@ -1,3 +1,4 @@
+import { hostOf, type Host } from '../../gameplay/hosts.ts';
 import { halfAt, wayAt } from '../crossings/shape.ts';
 import { toCity, type Crossing } from '../plan/crossings.ts';
 import type { CityPlan, PlannedStreet } from '../plan/plan.ts';
@@ -85,6 +86,16 @@ const turnTo = (from: number, to: number): number => {
   const turn = to - from;
   return turn - Math.round(turn / (Math.PI * 2)) * Math.PI * 2;
 };
+
+/** The first one from the crowd who could have this name and age. */
+function lookOf({ look, old }: Host, seed: number): Look {
+  const rng = new Random(seed ^ 0x4057);
+  for (;;) {
+    const one = createLook(rng, 'stand');
+    // The first three bodies have the proportions of women.
+    if (one.body < 3 === (look === 'woman') && one.stoop > 0 === (old ?? false)) return one;
+  }
+}
 
 /** Somebody who has a name. */
 const isKnown = (r?: Resident): boolean => r?.neighbour !== undefined || r?.host !== undefined;
@@ -192,10 +203,10 @@ export class Crowd {
           // Those who talk take turns.
           step: i / 2,
           ...(does === 'talk' && { seed: together }),
-          ...(host && { host: { kind, index } }),
+          ...(host && { host: { kind, index }, look: lookOf(hostOf(kind, index), lot.seed) }),
         });
         // Nobody needs a hat or a parasol below a roof, and wheels don't fit between the tables.
-        person.look.wears &= ~wearing('chair', 'cane', 'parasol', 'basket', 'straw');
+        person.look.wears &= ~wearing('chair', 'cane', 'parasol', 'basket', 'straw', 'pack');
       });
     }
   }
@@ -772,7 +783,8 @@ export class Crowd {
     // Look at the player who passes by, as far as the neck allows.
     let look = 0;
     if (gap < 6 && r.role !== 'tend') {
-      const angle = turnTo(r.yaw, Math.atan2(dx, dz));
+      // The body of somebody who talks has turned already.
+      const angle = turnTo(r.yaw + r.turn, Math.atan2(dx, dz));
       if (Math.abs(angle) < 1.9) look = clamp(angle, -1.05, 1.05);
     }
     r.head += (look - r.head) * Math.min(1, delta * 4.5);

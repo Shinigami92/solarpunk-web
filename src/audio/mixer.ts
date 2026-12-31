@@ -2,7 +2,8 @@ import { clamp, Random, smoothstep } from '../world/random.ts';
 import type { SoundLibrary } from './library.ts';
 import { VoiceLimiter } from './voices.ts';
 
-export type Bus = 'music' | 'ambience' | 'effects' | 'cues';
+/** `rooms` is for what sounds inside of houses. The walls keep it away from the ambience outside. */
+export type Bus = 'music' | 'ambience' | 'rooms' | 'effects' | 'cues';
 
 export interface Shot {
   name: string;
@@ -50,6 +51,16 @@ interface Voice {
   end: number;
 }
 
+/**
+ * A filter forgets its state when a sound to one side joins sounds from the middle, or leaves them,
+ * because the number of channels changes. That is a click, so shared filters always have two.
+ */
+export function alwaysStereo<T extends AudioNode>(node: T): T {
+  node.channelCount = 2;
+  node.channelCountMode = 'explicit';
+  return node;
+}
+
 /** High enough to let everything pass. */
 const OPEN_EARS = 20000;
 
@@ -93,7 +104,17 @@ export class Mixer {
   private readonly musicDuck: GainNode;
   /** Set by the player, for the music and for its hall. */
   private readonly musicLevels: GainNode[];
-  private readonly ambienceDuck: GainNode;
+  private readonly ambienceDucks: GainNode[];
+  /** Walls between the listener and the street. They hold back its bright tones above all. */
+  private readonly wall: BiquadFilterNode;
+  private readonly wallLevel: GainNode;
+  /**
+   * Set close to open houses: the way for effects from the other side of the wall, or nothing for
+   * all others.
+   */
+  beyond: ((place: Place) => AudioNode | undefined) | undefined;
+  /** For tunes that somebody plays or hums in a room, outside of the music itself. */
+  musicVolume = 1;
   private readonly rooms: {
     gain: GainNode;
     name: string;
@@ -142,10 +163,17 @@ export class Mixer {
     };
     const musicLevel = gain(1, this.output);
     this.musicDuck = gain(1, musicLevel);
-    this.ambienceDuck = gain(1, this.output);
+    this.wallLevel = gain(1, this.output);
+    this.wall = context.createBiquadFilter();
+    // At half the sample rate the filter lets everything pass unchanged.
+    this.wall.frequency.value = context.sampleRate / 2;
+    this.wall.Q.value = 0.3;
+    alwaysStereo(this.wall).connect(this.wallLevel);
+    this.ambienceDucks = [gain(1, this.wall), gain(1, this.output)];
     this.buses = {
       music: gain(1, this.musicDuck),
-      ambience: gain(1, this.ambienceDuck),
+      ambience: gain(1, this.ambienceDucks[0]!),
+      rooms: gain(1, this.ambienceDucks[1]!),
       effects: gain(1, this.output),
       cues: gain(1, this.output),
     };
@@ -170,7 +198,8 @@ export class Mixer {
     this.rooms = ROOMS.map((name) => {
       const convolver = context.createConvolver();
       convolver.normalize = false;
-      const node = gain(0, this.output);
+      // These are the echoes of the street, so they stay outside as well.
+      const node = gain(0, this.wall);
       convolver.connect(node);
       return { gain: node, name: `room-${name}`, convolver, open: false };
     });
@@ -220,7 +249,8 @@ export class Mixer {
   }
 
   setMusic(value: number): void {
-    for (const { gain } of this.musicLevels) glide(gain, clamp(value, 0, 1) ** 1.6, this.now, 0.04);
+    this.musicVolume = clamp(value, 0, 1) ** 1.6;
+    for (const { gain } of this.musicLevels) glide(gain, this.musicVolume, this.now, 0.04);
   }
 
   fade(level: number, seconds: number): void {
@@ -232,13 +262,20 @@ export class Mixer {
     glide(this.ears.frequency, on ? 520 : OPEN_EARS, this.now, on ? 0.05 : 0.12);
   }
 
+  /** What the walls leave of the street. The cutoff is a share of what the ear can hear. */
+  setWalls(level: number, openness: number): void {
+    glide(this.wallLevel.gain, level, this.now, 0.12);
+    const { sampleRate } = this.context;
+    glide(this.wall.frequency, (sampleRate / 2) * openness, this.now, 0.12);
+  }
+
   /** Makes room for an important moment. */
   duck(music: number, ambience: number, hold: number, release: number): void {
     const { now } = this;
     for (const [param, level] of [
       [this.musicDuck.gain, music],
       [this.musicHall.gain, music],
-      [this.ambienceDuck.gain, ambience],
+      ...this.ambienceDucks.map((node) => [node.gain, ambience] as const),
     ] as const) {
       param.cancelScheduledValues(now);
       param.setTargetAtTime(level, now, 0.12);
@@ -328,7 +365,8 @@ export class Mixer {
       panner.pan.value = clamp(shot.pan, -1, 1);
       tail = tail.connect(panner);
     }
-    tail.connect(shot.output ?? this.buses[shot.bus]);
+    const far = shot.bus === 'effects' && shot.place && this.beyond?.(shot.place);
+    tail.connect(shot.output ?? (far || this.buses[shot.bus]));
     this.send(tail, shot.room, this.roomSend);
     this.send(tail, shot.hall, shot.bus === 'music' ? this.musicHall : this.hallSend);
     if (shot.vibrato) {

@@ -224,7 +224,7 @@ function bicycles(site: Site, tints: readonly Vec3[], shade: Vec3): void {
     x: bx - 0.72,
     z: bz - side * 0.2,
     turn: 0.1 * side,
-    does: 'tend',
+    does: 'stand',
     host: true,
   });
   site.add(
@@ -291,7 +291,7 @@ function rotors(site: Site, tints: readonly Vec3[]): void {
   const [a, , , e] = tints as [Vec3, Vec3, Vec3, Vec3];
   const [hx, hz] = [x1 - 2.2, site.at(-3.7)];
   site.add(helix(hx, hz, 0.4, a));
-  site.people.push({ x: hx - 0.85, z: hz, turn: 0, does: 'tend', host: true });
+  site.people.push({ x: hx - 0.85, z: hz, turn: 0, does: 'stand', host: true });
   site.light(hx - 0.6, hz, 2.4, 2.1);
   site.add(helix(x1 - 1.1, near + side * 0.8, 1.7, e));
   site.light(x1 - 1.9, near + side * 1.5, 2.45, 1.8);

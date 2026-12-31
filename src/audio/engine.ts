@@ -1,3 +1,4 @@
+import type { Nearby } from '../gameplay/indoors.ts';
 import { clamp, Random } from '../world/random.ts';
 import { Ambience } from './ambience.ts';
 import { Cave } from './cave.ts';
@@ -10,6 +11,7 @@ import { playMove, type MoveSound } from './moves.ts';
 import { Music } from './music.ts';
 import { playWish, type WishSound } from './wishes.ts';
 import { RainSound, type ShowerSound } from './rain.ts';
+import { RoomSound } from './rooms.ts';
 import { Sources, type SourceHandle, type SourceKind } from './sources.ts';
 import { Speech, syllablesOf, type Throat } from './speech.ts';
 
@@ -90,6 +92,7 @@ interface Core {
   speech: Speech;
   heights: Heights;
   rain: RainSound;
+  rooms: RoomSound;
 }
 
 /** All sound of the game. Without audio in the browser every method does nothing. */
@@ -112,6 +115,8 @@ export class AudioEngine {
   readonly depth = { inside: 0, ride: 0, awake: false };
   /** The summer shower. The caller changes the numbers. */
   readonly shower: ShowerSound = { clouds: 0, rain: 0, wet: 0, roof: 0 };
+  /** The open house around the player, or the one whose door is close. */
+  house: Nearby | undefined;
   /** The way to the space elevator. The caller keeps the object and changes its numbers. */
   journey: JourneySound = {
     island: 0,
@@ -168,6 +173,7 @@ export class AudioEngine {
       speech: new Speech(mixer),
       heights: new Heights(mixer, music),
       rain: new RainSound(mixer),
+      rooms: new RoomSound(mixer, music),
     };
     this.sources.attach(mixer);
     const loading = this.library.load(context.sampleRate).then(() => mixer.openRooms());
@@ -225,6 +231,7 @@ export class AudioEngine {
   silence(): void {
     this.core?.speech.hush();
     this.core?.mixer.silence();
+    this.core?.rooms.silence();
   }
 
   /** The city goes on quietly behind a screen that has sounds of its own. */
@@ -263,7 +270,8 @@ export class AudioEngine {
     core.ambience.update(state, elapsed);
     core.cave.update(this.depth.inside, this.depth.ride, this.depth.awake, elapsed);
     core.heights.update(this.journey, elapsed);
-    core.rain.update(this.shower, state, elapsed);
+    core.rain.update(this.shower, state, elapsed, this.house?.inside, this.house?.house.hall);
+    core.rooms.update(this.house, state, elapsed);
     this.sources.update(state, core.music.chord, elapsed);
   }
 
@@ -310,11 +318,13 @@ export class AudioEngine {
     const { random } = mixer;
     const { gain, room } = STEPS[surface];
     const force = clamp(strength, 0.1, 1.2);
+    // People tread more softly in a house, but hardly in a hall of stone.
+    const soft = 1 - (this.house?.house.hall ? 0.15 : 0.4) * (this.house?.inside ?? 0);
     this.foot = -this.foot;
     mixer.play({
       name: `step-${surface}`,
       bus: 'effects',
-      gain: gain * (0.45 + 0.75 * force) * random.range(0.8, 1.12),
+      gain: gain * soft * (0.45 + 0.75 * force) * random.range(0.8, 1.12),
       rate: (0.95 + 0.07 * force) * random.range(0.94, 1.06),
       pan: this.foot * random.range(0.06, 0.14),
       lowpass: 2800 + 6000 * force * random.range(0.8, 1.2),

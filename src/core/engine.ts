@@ -71,6 +71,7 @@ import { Movers } from '../player/movers.ts';
 import { DropView } from '../rendering/drops.ts';
 import { createPrepass, Pipeline } from '../rendering/pipeline.ts';
 import { Effects } from '../rendering/effects.ts';
+import { Steam } from '../rendering/steam.ts';
 import { MoveView } from '../rendering/moves.ts';
 import { SkyLife } from '../rendering/sky-life.ts';
 import { createSpaceElevator } from '../rendering/elevator.ts';
@@ -121,7 +122,7 @@ import { Soundscape } from './soundscape.ts';
 import { FixedStepper } from './loop.ts';
 import { bodyOf, Neighbourhood } from './wishes.ts';
 import { Hall, keeperLine } from '../gameplay/hall.ts';
-import { hostLine } from '../gameplay/hosts.ts';
+import { hostLine, hostOf } from '../gameplay/hosts.ts';
 import { Weather } from '../gameplay/weather.ts';
 import { WeatherView } from '../rendering/weather/index.ts';
 import { Lead } from '../gameplay/lead.ts';
@@ -606,10 +607,12 @@ export async function createGame(
   const moves = new MoveView(atmosphere.dusk);
   const turbines = new HillTurbines(city.plan);
   const elevator = createSpaceElevator(atmosphere);
+  const steam = new Steam(city.plan.lots, atmosphere.dusk);
   scene.add(
     sky.group,
     signs.mesh,
     effects.group,
+    steam.mesh,
     gear.group,
     motion.group,
     moves.group,
@@ -1402,7 +1405,7 @@ export async function createGame(
       wish?.prompt ||
       (courier
         ? 'Ask the drone for a seed'
-        : resident?.talk === 0
+        : listens(resident)
           ? 'Say hello'
           : apart
             ? ''
@@ -1411,6 +1414,8 @@ export async function createGame(
       (guide === cabin.prompt && guide !== '' && !cabin.usable) ||
       (guide === director.prompt && !director.works);
     const riddle = apart ? undefined : riddlePlan(director, input.yaw);
+    // The tasks of the city wait outside.
+    const indoors = (sound.audio.house?.inside ?? 0) > 0.5;
     const lesson = apart ? undefined : lessons.current;
     const next = {
       prompt,
@@ -1448,7 +1453,9 @@ export async function createGame(
                     stays: true,
                     help: wish.help !== undefined,
                   }
-                : (director.objective ?? call),
+                : indoors
+                  ? undefined
+                  : (director.objective ?? call),
       lesson: lesson && {
         id: lesson.id,
         title: lesson.title,
@@ -1487,6 +1494,9 @@ export async function createGame(
   };
   /** How often the player has talked to the host of an open house. */
   const visits = new Map<Resident, number>();
+  /** Hosts have more to say, so nobody waits until they are done with waving. */
+  const listens = (r: Resident | undefined): boolean =>
+    r !== undefined && (r.talk === 0 || (r.host !== undefined && r.talk < 3.6));
   /** People who have given all their sun drops. */
   const thanked = new Set<Resident>();
   /** Lets somebody say a text with their own voice. */
@@ -1510,7 +1520,9 @@ export async function createGame(
       const { kind, index } = person.host;
       const times = visits.get(person) ?? 0;
       visits.set(person, times + 1);
-      const { title, words } = hostLine(kind, index, times, director.bloom.at(x, z));
+      const host = hostOf(kind, index);
+      const { sites } = director.progress;
+      const { title, words } = hostLine(host, times, director.bloom.at(x, z), sites);
       utter(person, words);
       toast(title, words);
       return;
@@ -1849,7 +1861,7 @@ export async function createGame(
       if (visit === 'first')
         toast('The hall of the lily', 'The whole city, as it is at this moment.');
       if (intent.interact && courier) follow(courier);
-      else if (intent.interact && resident && resident.talk === 0) talk(resident);
+      else if (intent.interact && resident && listens(resident)) talk(resident);
       else if (intent.interact && !director.prompt && lily.use()) {
         sound.audio.move('sparks');
         const left = goals.seeds.length - director.progress.seeds.size;
@@ -1943,6 +1955,7 @@ export async function createGame(
     atmosphere.setDusk(shade);
     if (running) weather.update(step, { open: mayRain(), hold: photo.on });
     life.crowd.hurry = weather.rain;
+    steam.update(camera.position);
     weatherView.update(weather, camera, {
       delta: step,
       shelter: wet

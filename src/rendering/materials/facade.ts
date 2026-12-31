@@ -605,18 +605,18 @@ fn fcMirror(r: vec3f, s: f32, day: f32, dusk: f32) -> vec3f {
 
 /** A round pool: a tiled floor seen through clear water that moves around the jets. */
 const POOL = wgsl(/* wgsl */ `
-fn fcPool(uv: vec2f, pixel: vec2f, dir: vec3f, r: f32, day: f32, dusk: f32, awake: f32) -> vec3f {
+fn fcPool(uv: vec2f, pixel: vec2f, dir: vec3f, r: f32, day: f32, dusk: f32, awake: f32, t: f32) -> vec3f {
   let size = max(pixel.x, pixel.y);
   let near = smoothstep(0.30, 0.03, size);
   // Slow swell, and rings where the twelve jets of the fountain fall into the water.
-  var bend = 0.055 * vec2f(sin(uv.y * 4.3 + 1.8 * sin(uv.x * 1.9)), sin(uv.x * 3.9 + 1.7 * sin(uv.y * 2.3)));
-  bend += 0.030 * near * vec2f(sin(uv.y * 13.0 + 2.1 * sin(uv.x * 5.3)), sin(uv.x * 11.0 + 2.3 * sin(uv.y * 6.1)));
+  var bend = 0.055 * vec2f(sin(uv.y * 4.3 + 1.8 * sin(uv.x * 1.9 + t * 0.7) - t * 0.9), sin(uv.x * 3.9 + 1.7 * sin(uv.y * 2.3 - t * 0.6) + t * 0.8));
+  bend += 0.030 * near * vec2f(sin(uv.y * 13.0 + 2.1 * sin(uv.x * 5.3 - t * 1.3) + t * 1.7), sin(uv.x * 11.0 + 2.3 * sin(uv.y * 6.1 + t * 1.1) - t * 1.9));
   let k = floor((atan2(uv.y, uv.x) / 6.28319 + 1.0) * 12.0);
   let jet = (k + 0.5) * 0.523599;
   let reach = 0.15 + (r - 0.39) * select(0.62, 0.44, fract(k * 0.5) > 0.25);
   let off = uv - vec2f(cos(jet), sin(jet)) * reach;
   let drop = length(off);
-  bend += off / max(drop, 0.02) * sin(drop * 34.0) * exp(-drop * 3.6) * 0.16 * near;
+  bend += off / max(drop, 0.02) * sin(drop * 34.0 - t * 8.0) * exp(-drop * 3.6) * 0.16 * near;
 
   let d = normalize(vec3f(dir.xy + bend, max(dir.z, 0.03)));
   let under = d.xy * 0.75;
@@ -656,7 +656,7 @@ fn fcPool(uv: vec2f, pixel: vec2f, dir: vec3f, r: f32, day: f32, dusk: f32, awak
   let fresnel = 0.02 + 0.62 * pow(1.0 - d.z, 4.0);
   let seen = fcMirror(normalize(vec3f(d.x, d.z * 0.5, d.y)), 0.37, day, dusk) * vec3f(0.62, 0.80, 0.82);
   light = mix(light, seen, fresnel);
-  let foam = smoothstep(0.17, 0.03, drop + 0.05 * sin(atan2(off.y, off.x) * 5.0)) * near;
+  let foam = smoothstep(0.17, 0.03, drop + 0.05 * sin(atan2(off.y, off.x) * 5.0 + t * 2.3 + k)) * near;
   return mix(light, vec3f(0.78, 0.88, 0.86) * (day * 0.55 + dusk * 0.10), foam * 0.55);
 }
 `);
@@ -680,10 +680,10 @@ type Args = [
  * Result: light from inside with the reflection on the pane, and in w how much of the view a
  * curtain covers.
  */
-export const windowRoom = wgslFn<Args>(
+export const windowRoom = wgslFn<[...Args, time: import('three/webgpu').Node<'float'>]>(
   /* wgsl */ `
-fn windowRoom(uv: vec2f, pixel: vec2f, dir: vec3f, mark: f32, day: f32, dusk: f32, awake: f32) -> vec4f {
-  if (mark >= 8.0) { return vec4f(fcPool(uv, pixel, dir, mark - 8.0, day, dusk, awake), 0.0); }
+fn windowRoom(uv: vec2f, pixel: vec2f, dir: vec3f, mark: f32, day: f32, dusk: f32, awake: f32, time: f32) -> vec4f {
+  if (mark >= 8.0) { return vec4f(fcPool(uv, pixel, dir, mark - 8.0, day, dusk, awake, time), 0.0); }
   let kind = floor(mark * 0.5);
   let seed = mark - kind * 2.0;
   let s = floor(seed * 4093.0);

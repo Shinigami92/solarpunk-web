@@ -94,6 +94,9 @@ const SPECS: readonly Spec[] = [
   },
 ];
 
+/** So that nobody else gets the same name. */
+export const NAMES: readonly string[] = SPECS.map(({ name }) => name);
+
 function lookFor(spec: Spec, seed: number): Look {
   const rng = new Random(seed);
   for (let i = 0; i < 4000; i++) {

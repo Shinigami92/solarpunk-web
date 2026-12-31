@@ -25,6 +25,7 @@ import {
   specularColor,
   specularColorBlended,
   specularF90,
+  time,
   vec2,
   vec3,
   vec4,
@@ -438,6 +439,7 @@ export function createMaterial(sampler: Sampler, settings: Settings): MeshStanda
             daylight.mul(dusk.mul(0.92).oneMinus()),
             dusk.mul(lamplight),
             awake,
+            time,
           ) as Node<'vec4'>
         ).toVar();
         const film = albedo.x.toVar();

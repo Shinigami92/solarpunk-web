@@ -1,31 +1,44 @@
 # Backlog
 
-Feedback from four players of the live game on 27 and 28 December 2026, sorted by priority. What is done stands at the end.
+Feedback from four players of the live game between 27 and 30 December 2026, sorted by priority. What is done stands at the end.
 
-## Next: bugs and quick improvements
+The game feels complete since 30 December 2026: no new mechanics and no new riddles. What follows makes the existing city better.
 
-- **Rest of the back sides.** Street furniture is covered by a test. The machines of the five sites still have some thin parts without a back side (0.5 to 4 % of the views). Stone flowers, lifts, trams and glider have their own materials and were not checked.
+## Next: buildings, bugs and collisions
 
-- **Leftovers of the third night.** A review of the journey, the showers and the root hall for bugs was stopped before it found anything. Levels 6 and 7 of the root hall were only solved by tests, not walked in the browser. The light on the lily after the roots bloom is faint by day. The text at the tram stop is long, and the way to the wind turbine leads up a steep slope without a path.
+- **Rest of the open houses.** 33 houses with 14 kinds of rooms and the halls of three skyscrapers can be entered, see below. All others are solid, and their rooms are only painted by the shader. A new room is one file in `src/world/rooms/kinds/` and one line in `src/world/rooms/houses.ts`. Upper floors stay closed, except in the library. The energy quarter has only a few, because hardly any house there stands on flat ground.
+- **Listening to the new sounds.** Every kind of room has its own quiet sounds and its own echo. They are measured, but nobody has listened to them.
+- **Known gaps in the collision.** Some posts of skybridges and hanging planters let the player through.
 
-## Then: more to do and a livelier city
+## Then: a livelier city
 
 - **Rest of the models with more detail.** Residents, houses, street furniture, shops, trams, stations, trees, flowers, sites, bicycles, boats, skyscrapers and sky gardens were rebuilt. Still plain when seen closely: bark below 1 m. More variety between copies matters more now than more triangles.
 - **Rest of the new ways across the water.** Residents cross six of the nine now. The island and the stepping pads are still only for the player. The hanging bridge and the island draw more triangles than planned.
 - **Rest of the talks with residents.** They give hints, talk about their quarter and what they sell, have wishes and a voice. Missing: lines for children, and voices for the letters of Juna.
 - **Rest of the guidance in the world.** Signposts point to sites and districts and carry the names of their streets, and light on the ground runs to the next goal. Still open: symbols, and names at the borders of districts.
-- **Rest of the quick travel.** The map takes the player to every restored site and every stone flower that blooms. Squares, lifts and sky gardens can't be chosen yet. Think about what is left for the tram stops, which only offer the districts.
-- **Rest of the swimming.** Diving works, with fish, weeds and sun drops on the bed. Missing: something to discover below the sea in front of the beach.
+- **Rest of the quick travel.** The map takes the player to every restored site and every stone flower that blooms. Squares, lifts, sky gardens and open houses can't be chosen yet.
 - **Rest of the graphics settings.** "Custom" offers resolution, shadows, textures, grass, plants, residents and light effects, and the frame rate can be shown. A limit of 60 or 30 pictures a second saves battery. Missing: shadows, textures, residents and effects that change without a reload.
-- **Turbines with a task of their own.** The wind site wakes the turbines on the hills one after another now, and the message says why. Each of them could get its own short task instead, if all of them can be reached.
 
 ## Later: large items that need a plan
 
 - **More of the story.** Thirteen letters from Juna, the last gardener, tell why the city fell asleep, one after each big step. They are only text. The journey to the space elevator is the end of it now. Voices and places that belong to the letters are missing.
-- **More buildings to go inside.** The foot of the Solar Lily is the first one: a glass hall with the whole city as a model on its table. All other buildings are solid, and their rooms are only painted by the shader. Next could be the lobby of a tower with its lift, a library, a greenhouse or a café, each with something to find. `src/world/towers/hall.ts` and `src/rendering/hall/` show how geometry, light and collision fit together.
-- **More below the ground.** The old cistern below the water channel is the first hall under the city, with a lift and a riddle of its own. It is a world of its own (`src/rendering/cistern/`), so more halls can follow the same way: tunnels with roots, an underground garden, or a metro.
-- **Rest of the beach.** The south has sand, surf, dunes, parasols, boats, a fire, strollers, gulls and a city of sand now. Missing: a wooden walk, shells to collect, and something to do with the rowing boats.
+- **Rest of the beach.** The south has sand, surf, dunes, parasols, boats, a fire, strollers, gulls and a city of sand now. Missing: a wooden walk.
 - **Play on a phone.** "Can the game also be played on phone?" Not yet: there are no touch controls, only mouse, keyboard and gamepad. It needs a stick for walking, a drag to look around, buttons for jump, use, sense and map, menus and HUD for small screens, and landscape format. It also has to be tested on real phones, because even the Low preset, which draws at most 1280 x 720 pixels, takes 7 to 9 ms per frame on an M1 Max, and the game used 520 to 655 MB of graphics memory on High. A "Phone" preset will be necessary. Starting also calls `requestPointerLock` without checking that it exists (`src/player/input.ts`), so the game may already fail there.
+
+## Done on 30 and 31 December 2026
+
+Tests, scripts and pictures have checked these points, but nobody has played them yet.
+
+- 33 houses to go inside, all over the city: cafés, bakeries, potteries, repair workshops, instrument makers, a library with a gallery, a seed house, the study of a naturalist, homes, schools, shared kitchens, herb rooms, bath houses and puppet theatres. Each has furniture of its own, a host with a name who tells other things after the quarter has woken up, a sign over the door, and its name on the map.
+- Three skyscrapers with an open hall, where the lift waits inside.
+- Rooms sound like rooms: steps on the floor, a small echo, and the music and the street behind the walls.
+- After the last flower, the game says thanks for playing, and that the city stays open or can start over in the menu.
+- The glass lifts and the space elevator no longer shake.
+- Four footpaths lead straight to the places on the hills.
+- Columns, posts, railings and planters of the skyscrapers are solid, and so are mirrors, levers and winches. Two places where players got stuck for good have a way out.
+- Railings of bridges are open where another street meets them.
+- Hundreds of missing back sides and flickering surfaces on crossings, trams, boats, bicycles, stations and sites.
+- Residents walk around the bells, and starting over leaves nothing of the old game behind.
 
 ## Done on 29 December 2026
 
