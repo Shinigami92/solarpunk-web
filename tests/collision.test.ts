@@ -9,6 +9,12 @@ import { buildLamp } from '../src/world/street/lamps.ts';
 import { furnitureWalls } from '../src/world/street/walls.ts';
 import { SurfaceBuilder } from '../src/world/surface.ts';
 import { describeTower } from '../src/world/towers/design.ts';
+import {
+  bridgeHeight,
+  bridgeLength,
+  buildSkybridge,
+  skybridgeRings,
+} from '../src/world/towers/skybridge.ts';
 import { buildTower } from '../src/world/towers/tower.ts';
 import type { Volume } from '../src/world/towers/volumes.ts';
 import { towerProps } from '../src/world/towers/walls.ts';
@@ -232,6 +238,51 @@ describe('skyscrapers', () => {
     }
     expect(met.walker).toBeGreaterThan(10);
     expect(met.rider).toBeGreaterThan(10);
+  });
+});
+
+describe('skybridges', () => {
+  it('have rings that are solid where they are drawn, beside the walkway', () => {
+    for (const bridge of plan.skybridges) {
+      const { from, to } = bridge;
+      const length = bridgeLength(bridge);
+      const [ux, uz] = [(to.x - from.x) / length, (to.z - from.z) / length];
+      const out = new SurfaceBuilder();
+      buildSkybridge(out, bridge, 0);
+      const { position } = out.build();
+      for (const { x, z, bottom, top } of skybridgeRings(bridge)) {
+        const y = (bottom + top) / 2;
+        let near = Infinity;
+        for (let i = 0; i < position.length; i += 3)
+          near = Math.min(
+            near,
+            Math.hypot(position[i]! - x, (position[i + 1]! - y) / 3, position[i + 2]! - z),
+          );
+        expect(near).toBeLessThan(0.3);
+        const along = (x - from.x) * ux + (z - from.z) * uz;
+        const across = Math.abs((z - from.z) * ux - (x - from.x) * uz);
+        expect(across).toBeGreaterThan(bridge.width / 2 - 0.1);
+        expect(bottom).toBeLessThan(bridgeHeight(bridge, along / length) + 2.4);
+      }
+    }
+    const [bridge] = plan.skybridges;
+    physics.surround(bridge!.from.x, bridge!.from.z);
+    const post = skybridgeRings(bridge!).find(({ top }) => top > bridge!.from.y + 1)!;
+    const y = (post.bottom + post.top) / 2;
+    const { angle } = post;
+    // From the middle of the walkway to the side
+    const [nx, nz] = [Math.sin(angle), -Math.cos(angle)];
+    const side = Math.sign((post.x - bridge!.from.x) * nx + (post.z - bridge!.from.z) * nz);
+    const hit = physics.ray(
+      post.x - nx * side * 2,
+      y,
+      post.z - nz * side * 2,
+      nx * side,
+      0,
+      nz * side,
+      3,
+    );
+    expect(hit).toBeCloseTo(2 - post.width / 2, 1);
   });
 });
 

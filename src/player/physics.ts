@@ -26,7 +26,7 @@ import { forEachDeck, lotHeight } from '../world/greybox.ts';
 import { isStation, platformSlabs } from '../world/life/stations.ts';
 import { roomVolumes } from '../world/rooms/index.ts';
 import { landmarkVolumes } from '../world/towers/landmark.ts';
-import { skybridgeVolumes } from '../world/towers/skybridge.ts';
+import { skybridgeRings, skybridgeVolumes } from '../world/towers/skybridge.ts';
 import type { Volume } from '../world/towers/volumes.ts';
 import { towerHulls, towerProps } from '../world/towers/walls.ts';
 import type { CityPlan } from '../world/plan/plan.ts';
@@ -247,7 +247,7 @@ export class Physics {
     for (const bridge of plan.skybridges) {
       const { x, z } = bridge.from;
       if (chunkIndex(x) !== cx || chunkIndex(z) !== cz) continue;
-      result.push(...skybridgeVolumes(bridge).map(cuboid));
+      result.push(...[...skybridgeVolumes(bridge), ...skybridgeRings(bridge)].map(cuboid));
     }
     if (chunkIndex(0) === cx && chunkIndex(0) === cz) {
       result.push(...landmarkVolumes(plan.height.sample(0, 0), true).map(cuboid));

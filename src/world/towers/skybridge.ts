@@ -185,6 +185,25 @@ const LOOK: Pick<Palette, 'shell' | 'accent' | 'light' | 'glow'> = {
   glow: [1, 0.62, 0.28],
 };
 
+const halfWidth = ({ width }: Skybridge, t: number): number =>
+  width / 2 + 0.75 * Math.sin(t * Math.PI);
+
+/** Distance between two rings around the walkway. */
+const RING_GAP = 5.2;
+const ringCount = (length: number, gap: number): number => Math.max(2, Math.round(length / gap));
+
+/** A point on a ring, along the bridge, up and across. It goes once around with `a`. */
+function ringPoint(bridge: Skybridge, length: number, count: number, k: number, a: number): Vec3 {
+  const t = (k + 0.5) / count;
+  const c = Math.cos(a);
+  const n = Math.sin(a);
+  return [
+    t * length + n * 1.1 * (k % 2 ? 1 : -1),
+    bridgeHeight(bridge, t) + 1.35 + n * 2.75,
+    Math.sign(c) * Math.abs(c) ** 0.85 * (halfWidth(bridge, t) + 0.55),
+  ];
+}
+
 export function buildSkybridge(out: SurfaceBuilder, bridge: Skybridge, lod: 0 | 1 | 2 | 3): void {
   const { from, to } = bridge;
   const length = bridgeLength(bridge);
@@ -192,7 +211,7 @@ export function buildSkybridge(out: SurfaceBuilder, bridge: Skybridge, lod: 0 | 
   const rng = new Random(bridge.seed);
   const rows = Math.max(2, Math.round(length / d.by(2.4, 4.5, 11, 24)));
   // The walkway is widest in the middle, like a leaf.
-  const half = (t: number): number => bridge.width / 2 + 0.75 * Math.sin(t * Math.PI);
+  const half = (t: number): number => halfWidth(bridge, t);
   const height = (t: number): number => bridgeHeight(bridge, t);
 
   // Hull: from one rim under the walkway to the other
@@ -304,19 +323,9 @@ export function buildSkybridge(out: SurfaceBuilder, bridge: Skybridge, lod: 0 | 
   }
 
   // Rings lean in turn and carry glass on one shoulder.
-  const count = Math.max(2, Math.round(length / d.by(5.2, 5.2, 10, 20)));
+  const count = ringCount(length, d.by(RING_GAP, RING_GAP, 10, 20));
   const steps = d.by(20, 12, 8, 6);
-  const ring = (k: number, a: number): Vec3 => {
-    const t = (k + 0.5) / count;
-    const lean = Math.sin(a) * 1.1 * (k % 2 ? 1 : -1);
-    const c = Math.cos(a);
-    const n = Math.sin(a);
-    return [
-      t * length + lean,
-      height(t) + 1.35 + n * 2.75,
-      Math.sign(c) * Math.abs(c) ** 0.85 * (half(t) + 0.55),
-    ];
-  };
+  const ring = (k: number, a: number): Vec3 => ringPoint(bridge, length, count, k, a);
   for (let k = 0; k < count; k++) {
     const line: Vec3[] = [];
     for (let i = 0; i <= steps; i++) line.push(ring(k, (i / steps) * Math.PI * 2));
@@ -395,5 +404,40 @@ export function skybridgeVolumes(bridge: Skybridge): Volume[] {
       walkable: true,
     });
   }
+  return result;
+}
+
+/** The rings around a bridge, as short posts one above the other. */
+export function skybridgeRings(bridge: Skybridge): Volume[] {
+  const { from, to } = bridge;
+  const length = bridgeLength(bridge);
+  const angle = Math.atan2(to.z - from.z, to.x - from.x);
+  const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+  const count = ringCount(length, RING_GAP);
+  const result: Volume[] = [];
+  const steps = 5;
+  for (let k = 0; k < count; k++)
+    for (const side of [0, Math.PI])
+      for (let i = 0; i < steps; i++) {
+        // From the walkway to above the head of a player
+        const at = (share: number): Vec3 => {
+          const a = -0.56 + share * 1.0;
+          return ringPoint(bridge, length, count, k, side ? Math.PI - a : a);
+        };
+        const low = at(i / steps);
+        const high = at((i + 1) / steps);
+        const along = (low[0] + high[0]) / 2;
+        const across = (low[2] + high[2]) / 2;
+        result.push({
+          x: from.x + along * cos - across * sin,
+          z: from.z + along * sin + across * cos,
+          angle,
+          depth: 0.24 + Math.abs(high[0] - low[0]),
+          width: 0.24 + Math.abs(high[2] - low[2]),
+          bottom: low[1],
+          top: high[1],
+          walkable: false,
+        });
+      }
   return result;
 }
