@@ -188,6 +188,7 @@ async function render(
   const engine = new AudioEngine({ createContext: () => context, library, seed });
   engine.setSites(scene.sites ?? 0);
   engine.setVolume(1);
+  engine.setMusic(1);
   await engine.unlock();
   const { mixer, music } = engine.debug!;
   const notes: Played[] = [];

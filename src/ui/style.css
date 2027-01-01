@@ -318,11 +318,12 @@ kbd {
   text-align: left;
   background: rgb(var(--night) / 40%);
 }
-.settings output {
+.settings .value {
   margin-left: auto;
+  font-variant-numeric: tabular-nums;
   opacity: 0.8;
 }
-.settings output + input[type='range'] {
+.settings .value + input[type='range'] {
   max-width: 9rem;
   margin-left: 0;
 }

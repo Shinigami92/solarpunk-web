@@ -1,15 +1,14 @@
 <script setup lang="ts">
 import { storeToRefs } from 'pinia';
-import { useSettings } from './settings.ts';
+import { percent, useSettings } from './settings.ts';
 
 const { values } = storeToRefs(useSettings());
-const percent = (share: number): string => `${Math.round(share * 100)} %`;
 </script>
 
 <template>
   <form class="settings settings--graphics" @submit.prevent>
     <label>
-      Resolution <output>{{ values.custom.lines }}p</output>
+      Resolution <span class="value">{{ values.custom.lines }}p</span>
       <input v-model.number="values.custom.lines" type="range" min="540" max="2160" step="90" />
     </label>
     <label>
@@ -28,15 +27,15 @@ const percent = (share: number): string => `${Math.round(share * 100)} %`;
       </select>
     </label>
     <label>
-      Grass <output>{{ percent(values.custom.grass) }}</output>
+      Grass <span class="value">{{ percent(values.custom.grass) }}</span>
       <input v-model.number="values.custom.grass" type="range" min="0.1" max="1" step="0.05" />
     </label>
     <label>
-      Plant details <output>{{ percent(values.custom.plants) }}</output>
+      Plant details <span class="value">{{ percent(values.custom.plants) }}</span>
       <input v-model.number="values.custom.plants" type="range" min="0.3" max="1" step="0.05" />
     </label>
     <label>
-      Residents <output>{{ percent(values.custom.life) }}</output>
+      Residents <span class="value">{{ percent(values.custom.life) }}</span>
       <input v-model.number="values.custom.life" type="range" min="0.1" max="1" step="0.05" />
     </label>
     <label><input v-model="values.custom.occlusion" type="checkbox" /> Soft shade in corners</label>

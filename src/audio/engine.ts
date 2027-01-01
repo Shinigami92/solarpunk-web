@@ -6,6 +6,7 @@ import { RootSound } from './roots.ts';
 import { Heights, type JourneySound } from './heights.ts';
 import { Cues, type ControlKind } from './cues.ts';
 import { SoundLibrary } from './library.ts';
+import { DEFAULT_SLIDERS } from './loudness.ts';
 import { Mixer, type Place } from './mixer.ts';
 import { playMove, type MoveSound } from './moves.ts';
 import { Music } from './music.ts';
@@ -103,8 +104,8 @@ export class AudioEngine {
   private context: BaseAudioContext | undefined;
   private core: Core | undefined;
   private ready: Promise<void> | undefined;
-  private volume = 0.8;
-  private music = 1;
+  private volume = DEFAULT_SLIDERS.volume;
+  private music = DEFAULT_SLIDERS.music;
   private sites = 0;
   private timer = 0;
   private foot = 1;

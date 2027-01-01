@@ -1,5 +1,6 @@
 import { clamp, Random, smoothstep } from '../world/random.ts';
 import type { SoundLibrary } from './library.ts';
+import { musicGain, volumeGain } from './loudness.ts';
 import { VoiceLimiter } from './voices.ts';
 
 /** `rooms` is for what sounds inside of houses. The walls keep it away from the ambience outside. */
@@ -244,12 +245,11 @@ export class Mixer {
   }
 
   setVolume(value: number): void {
-    // The limiter keeps loud moments in check, so the quiet city may come close to usual music.
-    glide(this.output.gain, 4.4 * clamp(value, 0, 1) ** 1.6, this.now, 0.04);
+    glide(this.output.gain, volumeGain(value), this.now, 0.04);
   }
 
   setMusic(value: number): void {
-    this.musicVolume = clamp(value, 0, 1) ** 1.6;
+    this.musicVolume = musicGain(value);
     for (const { gain } of this.musicLevels) glide(gain, this.musicVolume, this.now, 0.04);
   }
 

@@ -1,14 +1,22 @@
 import { useStorage } from '@vueuse/core';
 import { defineStore } from 'pinia';
+import { DEFAULT_SLIDERS, fromOldSliders } from '../audio/loudness.ts';
 import type { Settings } from '../core/bridge.ts';
 import { qualityOf, type Quality } from '../rendering/quality.ts';
 
-const DEFAULTS: Settings = {
+interface StoredSettings extends Settings {
+  /** Curve that the two sliders for the sound were saved for. The first one had no number. */
+  soundCurve: number;
+}
+
+const SOUND_CURVE = 2;
+
+const DEFAULTS: StoredSettings = {
   sensitivity: 1,
   fov: 72,
   invertY: false,
-  volume: 0.8,
-  music: 1,
+  ...DEFAULT_SLIDERS,
+  soundCurve: SOUND_CURVE,
   uiScale: 1,
   quality: 'high',
   custom: {
@@ -32,17 +40,21 @@ const DEFAULTS: Settings = {
 };
 
 export const useSettings = defineStore('settings', () => {
-  const values = useStorage<Settings>('solarpunk-city-settings', DEFAULTS, localStorage, {
+  const values = useStorage<StoredSettings>('solarpunk-city-settings', DEFAULTS, localStorage, {
     mergeDefaults: (stored, defaults) => ({
       ...defaults,
       ...stored,
       custom: { ...defaults.custom, ...stored.custom },
+      ...(stored.soundCurve === SOUND_CURVE ? {} : fromOldSliders(stored)),
+      soundCurve: SOUND_CURVE,
     }),
     onError: () => {},
   });
   const reset = (): void => void (values.value = { ...DEFAULTS });
   return { values, reset };
 });
+
+export const percent = (share: number): string => `${Math.round(share * 100)} %`;
 
 let loaded: Quality | undefined;
 

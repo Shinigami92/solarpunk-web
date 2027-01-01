@@ -2,7 +2,7 @@
 import { storeToRefs } from 'pinia';
 import { computed } from 'vue';
 import { needsReload, qualityOf } from '../rendering/quality.ts';
-import { useLoadedQuality, useSettings } from './settings.ts';
+import { percent, useLoadedQuality, useSettings } from './settings.ts';
 
 const { values } = storeToRefs(useSettings());
 /** Quality that the running game was built with. */
@@ -54,12 +54,12 @@ const reload = computed(() => needsReload(loaded, qualityOf(values.value)));
       <input v-model.number="values.uiScale" type="range" min="0.8" max="1.6" step="0.05" />
     </label>
     <label>
-      Volume
+      Volume <span class="value">{{ percent(values.volume) }}</span>
       <input v-model.number="values.volume" type="range" min="0" max="1" step="0.01" />
     </label>
     <label>
-      Music
-      <input v-model.number="values.music" type="range" min="0" max="1" step="0.05" />
+      Music <span class="value">{{ percent(values.music) }}</span>
+      <input v-model.number="values.music" type="range" min="0" max="1" step="0.01" />
     </label>
     <label><input v-model="values.invertY" type="checkbox" /> Invert vertical look</label>
     <label><input v-model="values.reducedMotion" type="checkbox" /> Reduce camera motion</label>

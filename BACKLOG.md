@@ -26,6 +26,10 @@ The game feels complete since 30 December 2026: no new mechanics and no new ridd
 - **Rest of the beach.** The south has sand, surf, dunes, parasols, boats, a fire, strollers, gulls and a city of sand now. Missing: a wooden walk.
 - **Play on a phone.** "Can the game also be played on phone?" Not yet: there are no touch controls, only mouse, keyboard and gamepad. It needs a stick for walking, a drag to look around, buttons for jump, use, sense and map, menus and HUD for small screens, and landscape format. It also has to be tested on real phones, because even the Low preset, which draws at most 1280 x 720 pixels, takes 7 to 9 ms per frame on an M1 Max, and the game used 520 to 655 MB of graphics memory on High. A "Phone" preset will be necessary. Starting also calls `requestPointerLock` without checking that it exists (`src/player/input.ts`), so the game may already fail there.
 
+## Done on 1 January 2027
+
+- The sound was far too loud. Volume and music start at 40 %, which sounds like 10 % and 20 % did before, and 100 % is as loud as it was. Saved sliders are converted, and whoever never touched them gets the new start values. The menu shows both in percent, in steps of 1 %.
+
 ## Done on 30 and 31 December 2026
 
 Tests, scripts and pictures have checked these points, but nobody has played them yet.
